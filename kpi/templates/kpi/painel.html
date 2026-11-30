@@ -1275,6 +1275,39 @@
             el('anAjudaRascunho').textContent = novos.length ? novos.length + ' card(s) trazido(s) dos registros do período. Ajuste antes de salvar.' : 'Todos os registros do período já estão nos cards.';
         });
 
+        // Pop-ups arrastáveis pelo cabeçalho (para ver o gráfico e os motivos atrás enquanto analisa).
+        function arrastavel(alvo, alca) {
+            var x = 0, y = 0, ini = null;
+            alca.style.cursor = 'move'; alca.style.touchAction = 'none'; alca.style.userSelect = 'none';
+            alca.title = 'Arraste para mover';
+            alvo.style.transition = 'none';   // o Bootstrap anima o transform do modal; no arrasto tem de seguir o mouse na hora
+            alca.addEventListener('pointerdown', function (ev) {
+                if (ev.button > 0 || ev.target.closest('button, a, input, .btn-close')) return;
+                ini = {px: ev.clientX, py: ev.clientY, x: x, y: y};
+                alca.setPointerCapture(ev.pointerId);
+            });
+            alca.addEventListener('pointermove', function (ev) {
+                if (!ini) return;
+                var r = alca.getBoundingClientRect();
+                var nx = ini.x + ev.clientX - ini.px, ny = ini.y + ev.clientY - ini.py;
+                // mantém o cabeçalho dentro da janela
+                var dx = nx - x, dy = ny - y;
+                if (r.left + dx < 40 - r.width) nx = x + (40 - r.width - r.left);
+                if (r.left + dx > window.innerWidth - 40) nx = x + (window.innerWidth - 40 - r.left);
+                if (r.top + dy < 0) ny = y - r.top;
+                if (r.top + dy > window.innerHeight - 40) ny = y + (window.innerHeight - 40 - r.top);
+                x = nx; y = ny;
+                alvo.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+            });
+            function soltar() { ini = null; }
+            alca.addEventListener('pointerup', soltar);
+            alca.addEventListener('pointercancel', soltar);
+            return function reiniciar() { x = 0; y = 0; ini = null; alvo.style.transform = ''; };
+        }
+        var reiniciarModal = arrastavel(document.querySelector('#kpiAnaliseModal .modal-dialog'), document.querySelector('#kpiAnaliseModal .modal-header'));
+        el('kpiAnaliseModal').addEventListener('show.bs.modal', reiniciarModal);
+        var reiniciarMotivos = arrastavel(document.querySelector('#anMotivosPop .card'), document.querySelector('#anMotivosPop .card-header'));
+
         function removerCardsEmBranco() {
             Array.prototype.slice.call(el('anCards').children).forEach(function (card) {
                 if (!card.querySelector('.an-c').value.trim() && !card.querySelector('.an-n-texto') && !card.querySelectorAll('.an-oc:checked').length) card.remove();
@@ -1312,6 +1345,7 @@
             }).join('') || '<div class="text-muted small">Nenhum motivo registrado neste período.</div>';
             el('anMotivosTodos').checked = false;
             atualizarMotivosN();
+            reiniciarMotivos();
             el('anMotivosPop').style.display = 'flex';
         }
         function fecharMotivos() { el('anMotivosPop').style.display = 'none'; }
