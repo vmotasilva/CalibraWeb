@@ -334,7 +334,9 @@ def itens_compartilhados_do_usuario(user, dia: date, hoje: date):
 
 
 def pendencias_anteriores(user, hoje: date, janela: int = JANELA_PENDENCIAS):
-    """O que ficou sem marcar nos últimos `janela` dias (só checklists recorrentes e de eventos), do mais recente ao mais antigo.
+    """O que ficou sem marcar nos últimos `janela` dias, do mais recente ao mais antigo — só itens AVULSOS.
+
+    Itens fixos dos checklists recorrentes/de eventos não geram pendência: cada dia é uma folha nova e o histórico fica no dia.
 
     Cada entrada é uma ocorrência com os itens que faltam: {dia, titulo, tipo, id, origem, cor, faltam: [item...], total}.
     """
@@ -345,11 +347,7 @@ def pendencias_anteriores(user, hoje: date, janela: int = JANELA_PENDENCIAS):
         total, feitos = _contagem(o)
         if feitos >= total:
             continue
-        faltam = (
-            [i for i in o["itens"] if not i["feito"] and i.get("vigente", True)]  # item removido depois não cobra mais
-            if o["itens"]
-            else [{"id": None, "texto": o["titulo"], "grupo": ""}]
-        )
+        faltam = [i for i in o["itens"] if i.get("avulso") and not i["feito"]]
         if not faltam:
             continue
         saida.append(
