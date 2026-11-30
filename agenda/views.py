@@ -319,6 +319,15 @@ def checklist_view(request):
     )
 
 
+def _desejado(request):
+    """Estado pedido pelo cliente ("feito": true/false); None = alternar (compatível com o comportamento antigo)."""
+    try:
+        v = json.loads(request.body or "{}").get("feito")
+    except ValueError:
+        return None
+    return v if isinstance(v, bool) else None
+
+
 @login_required
 @require_POST
 def api_checklist_toggle(request, evento_id):
@@ -332,11 +341,13 @@ def api_checklist_toggle(request, evento_id):
     # a data precisa ser uma ocorrência real do evento
     if not any(o["id"] == ev.id for o in ocorrencias(request.user, dia, dia, so_checklist=True)):
         return JsonResponse({"success": False, "error": "O item não ocorre nesta data."}, status=400)
+    desejado = _desejado(request)
     obj, criado = EventoConclusao.objects.get_or_create(evento=ev, usuario=request.user, data=dia)
-    if not criado:
+    feito = desejado if desejado is not None else criado
+    if not feito:
         obj.delete()
     _invalida_inbox(None, request.user)
-    return JsonResponse({"success": True, "feito": criado})
+    return JsonResponse({"success": True, "feito": feito})
 
 
 @login_required
@@ -356,11 +367,13 @@ def api_item_toggle(request, evento_id, item_id):
         return JsonResponse({"success": False, "error": "O item não ocorre nesta data."}, status=400)
     if item.id not in {i["id"] for i in ocorr["itens"]}:  # agrupamento com condição especial que não vale neste dia
         return JsonResponse({"success": False, "error": "Este item não vale nesta data (condição do agrupamento)."}, status=400)
+    desejado = _desejado(request)
     obj, criado = ItemConclusao.objects.get_or_create(evento=ev, item=item, usuario=request.user, data=dia)
-    if not criado:
+    feito = desejado if desejado is not None else criado
+    if not feito:
         obj.delete()
     _invalida_inbox(None, request.user)
-    return JsonResponse({"success": True, "feito": criado})
+    return JsonResponse({"success": True, "feito": feito})
 
 
 # ----------------------------------------------------------------------------------------------
@@ -464,11 +477,13 @@ def api_diario_toggle(request, checklist_id, item_id):
         return JsonResponse({"success": False, "error": "O checklist não vale nesta data."}, status=400)
     if item.id not in {i["id"] for i in ocorr["itens"]}:  # agrupamento com condição especial que não vale neste dia
         return JsonResponse({"success": False, "error": "Este item não vale nesta data (condição do agrupamento)."}, status=400)
+    desejado = _desejado(request)
     obj, criado = ChecklistDiarioConclusao.objects.get_or_create(item=item, usuario=request.user, data=dia)
-    if not criado:
+    feito = desejado if desejado is not None else criado
+    if not feito:
         obj.delete()
     _invalida_inbox(None, request.user)
-    return JsonResponse({"success": True, "feito": criado})
+    return JsonResponse({"success": True, "feito": feito})
 
 
 def _dados_ref(request, d):
@@ -1062,7 +1077,8 @@ def _tarefa_do_membro(request, tarefa_id):
 @require_POST
 def api_tarefa_toggle(request, tarefa_id):
     t = _tarefa_do_membro(request, tarefa_id)
-    t.concluida = not t.concluida
+    desejado = _desejado(request)
+    t.concluida = (not t.concluida) if desejado is None else desejado
     t.concluida_por, t.concluida_em = (request.user, timezone.now()) if t.concluida else (None, None)
     t.save(update_fields=["concluida", "concluida_por", "concluida_em"])
     if t.concluida:  # cobranças pendentes dessa item perdem o sentido

@@ -19,16 +19,19 @@
         </div>
     </div>
 
+    <div id="ckTopo">
     <div class="progress mb-3" style="height: 10px;">
-        <div class="progress-bar bg-success" id="ckBarra" style="width: {% if total %}{% widthratio feitos total 100 %}{% else %}0{% endif %}%"></div>
+        <div class="progress-bar bg-success" id="ckBarra" style="transition: width .25s ease; width: {% if total %}{% widthratio feitos total 100 %}{% else %}0{% endif %}%"></div>
     </div>
     <p class="text-muted small mb-1"><span id="ckFeitos">{{ feitos }}</span> de {{ total }} concluídos</p>
     <div class="d-flex flex-wrap gap-2 mb-3 small" id="ckResumo">
         <span class="badge text-bg-light border"><i class="bi bi-arrow-repeat me-1"></i>Recorrentes e eventos <span id="ckResRec">{{ feitos_dia }}/{{ total_dia }}</span></span>
         <span class="badge text-bg-light border"><i class="bi bi-people-fill me-1"></i>Compartilhados comigo <span id="ckResComp">{{ feitos_compartilhados }}/{{ total_compartilhados }}</span></span>
-        {% if eh_hoje %}<span class="badge {% if pendencias_total %}text-bg-warning{% else %}text-bg-light border{% endif %}" id="ckResPend"><i class="bi bi-clock-history me-1"></i>Pendências anteriores <span id="ckPendTotal">{{ pendencias_total }}</span></span>{% endif %}
+        {% if eh_hoje %}<span class="badge {% if pendencias_total %}text-bg-warning{% else %}text-bg-light border{% endif %}" id="ckResPend"><i class="bi bi-clock-history me-1"></i>Avulsos pendentes <span id="ckPendTotal">{{ pendencias_total }}</span></span>{% endif %}
+    </div>
     </div>
 
+    <div id="ckCorpo">
     {% if itens or not compartilhados %}
     <ul class="list-group shadow-sm" id="ckLista">
     {% for i in itens %}
@@ -70,7 +73,9 @@
     {% endfor %}
     </ul>
     {% endif %}
+    </div>
 
+    <div id="ckComp">
     {% if compartilhados %}
     <h6 class="mt-4 mb-2"><i class="bi bi-people-fill me-1"></i>Compartilhados comigo</h6>
     {% for l in compartilhados %}
@@ -93,6 +98,7 @@
     </ul>
     {% endfor %}
     {% endif %}
+    </div>
 
     {% if not somente_leitura %}
     <div class="card shadow-sm mt-4"><div class="card-body">
@@ -114,9 +120,10 @@
     </div></div>
     {% endif %}
 
+    <div id="ckPendBloco">
     {% if pendencias %}
-    <h6 class="mt-4 mb-1"><i class="bi bi-clock-history me-1"></i>Pendências dos últimos 7 dias</h6>
-    <p class="small text-muted mb-2">O que ficou sem marcar. Você pode regularizar aqui; vale para o dia de origem.</p>
+    <h6 class="mt-4 mb-1"><i class="bi bi-clock-history me-1"></i>Itens avulsos pendentes (últimos 7 dias)</h6>
+    <p class="small text-muted mb-2">Itens avulsos que ficaram sem marcar. Você pode regularizar aqui; vale para o dia de origem. Itens fixos não geram pendência.</p>
     <ul class="list-group shadow-sm mb-3" id="ckPend">
     {% for p in pendencias %}
         <li class="list-group-item py-2 bg-light d-flex align-items-center gap-2 ck-ttl">
@@ -136,6 +143,7 @@
     {% endfor %}
     </ul>
     {% endif %}
+    </div>
 </div>
 
 <div class="modal fade" id="ntModal" tabindex="-1" aria-hidden="true">
@@ -178,7 +186,19 @@
     const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     let _nt = null, ntRef = null, ntMudou = false;
     const ntModal = { show() { (_nt = _nt || new bootstrap.Modal(document.getElementById("ntModal"))).show(); } };
-    document.getElementById("ntModal").addEventListener("hidden.bs.modal", () => { if (ntMudou) location.reload(); });
+    // atualização "suave": busca a página de novo e troca só os blocos dinâmicos (sem recarregar nem perder rolagem/foco)
+    const BLOCOS = ["ckTopo", "ckCorpo", "ckComp", "ckPendBloco"];
+    let _ref = 0;
+    async function suave() {
+        const meu = ++_ref;
+        try {
+            const r = await fetch(location.href, {credentials: "same-origin", headers: {"X-Requested-With": "fetch"}});
+            if (!r.ok || meu !== _ref || document.querySelector(".ck-box[data-busy]")) return;  // não sobrepõe um toque em andamento
+            const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+            BLOCOS.forEach(id => { const novo = doc.getElementById(id), at = document.getElementById(id); if (novo && at) at.innerHTML = novo.innerHTML; });
+        } catch (e) { /* mantém o que está na tela */ }
+    }
+    document.getElementById("ntModal").addEventListener("hidden.bs.modal", () => { if (ntMudou) { ntMudou = false; suave(); } });
     async function ntCarregar() {
         const q = new URLSearchParams({tipo: ntRef.tipo, ref: ntRef.ref, data: ntRef.data}); if (ALVO) q.set("usuario", ALVO);
         const r = await fetch(NT.notas + "?" + q, {credentials: "same-origin"}); const j = await r.json().catch(() => ({success: false}));
@@ -196,12 +216,13 @@
         document.getElementById("ntFormComentario").classList.toggle("d-none", RO);
         document.getElementById("ntFormOcorrencia").classList.toggle("d-none", RO);
     }
-    document.querySelectorAll(".ck-nota").forEach(b => b.addEventListener("click", () => {
+    document.addEventListener("click", e => {
+        const b = e.target.closest(".ck-nota"); if (!b) return;
         ntRef = {tipo: b.dataset.tipo, ref: b.dataset.ref, data: b.dataset.dia}; ntMudou = false;
         document.getElementById("ntTexto").value = ""; document.getElementById("ntOcDescricao").value = "";
         document.getElementById("ntOcTitulo").value = ""; document.getElementById("ntOcTitulo").placeholder = b.dataset.titulo || "Título";
         ntModal.show(); ntCarregar();
-    }));
+    });
     async function ntPost(url, corpo) {
         const r = await fetch(url, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-CSRFToken": CSRF}, body: JSON.stringify(corpo)});
         const j = await r.json().catch(() => ({success: false, error: "Erro inesperado."}));
@@ -235,17 +256,26 @@
         };
         avSel.addEventListener("change", atualizarGrupos); atualizarGrupos();
         document.getElementById("avAdd").addEventListener("click", async () => {
+            const btn = document.getElementById("avAdd"); if (btn.disabled) return; btn.disabled = true;
             const j = await postJson(urlAvCriar, {texto: document.getElementById("avTexto").value, data: DIA, ate: document.getElementById("avAte").value || null,
                 checklist_id: avSel.value || null, grupo: document.getElementById("avGrupo").value});
-            if (!j.success) { const e = document.getElementById("avErro"); e.textContent = j.error || "Não foi possível adicionar."; e.classList.remove("d-none"); return; }
-            location.reload();
+            btn.disabled = false;
+            const e = document.getElementById("avErro");
+            if (!j.success) { e.textContent = j.error || "Não foi possível adicionar."; e.classList.remove("d-none"); return; }
+            e.classList.add("d-none");
+            document.getElementById("avTexto").value = ""; document.getElementById("avTexto").focus();
+            await suave();
         });
         document.getElementById("avTexto").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); document.getElementById("avAdd").click(); } });
     }
-    document.querySelectorAll(".ck-avulso-del").forEach(b => b.addEventListener("click", async () => {
+    document.addEventListener("click", async e => {
+        const b = e.target.closest(".ck-avulso-del"); if (!b || b.disabled) return;
         if (!confirm("Remover este item avulso?")) return;
-        const j = await postJson(urlAvExcluir(b.dataset.item)); if (j.success) location.reload();
-    }));
+        const li = b.closest("li"); li.style.opacity = ".4"; b.disabled = true;  // some na hora; reverte se falhar
+        const j = await postJson(urlAvExcluir(b.dataset.item));
+        if (!j.success) { li.style.opacity = ""; b.disabled = false; return; }
+        li.remove(); atualizarGrupos(); atualizarResumo(); suave();
+    });
     const urlTarefa = id => "{% url 'agenda:api_tarefa_toggle' 0 %}".replace(/0\/toggle\/$/, id + "/toggle/");
     const urlEv = id => "{% url 'agenda:api_checklist_toggle' 0 %}".replace(/0\/toggle\/$/, id + "/toggle/");
     const urlDiario = (ck, it) => "{% url 'agenda:api_diario_toggle' 0 0 %}".replace(/0\/item\/0\/diario\/$/, ck + "/item/" + it + "/diario/");
@@ -269,19 +299,43 @@
         const pend = document.querySelectorAll(".ck-pend"), falta = [...pend].filter(b => !b.checked).length;
         const t = document.getElementById("ckPendTotal"); if (t) { t.textContent = falta; document.getElementById("ckResPend").className = "badge " + (falta ? "text-bg-warning" : "text-bg-light border"); }
     }
-    document.querySelectorAll(".ck-box").forEach(box => box.addEventListener("change", async () => {
+    function marcarLinha(box) {
+        const alvo = box.closest("li").querySelector(".flex-grow-1");
+        alvo.classList.toggle("text-decoration-line-through", box.checked);
+        alvo.classList.toggle("text-muted", box.checked);
+        if (box.classList.contains("ck-pend")) {  // pendência regularizada: sai da lista (e o cabeçalho vazio também)
+            const li = box.closest("li");
+            li.style.transition = "opacity .25s"; li.style.opacity = box.checked ? ".35" : "";
+        }
+    }
+    // fila por caixa: cada clique atualiza a tela na hora e envia o ESTADO desejado (idempotente); respostas fora de ordem não bagunçam
+    const fila = new WeakMap();
+    document.addEventListener("change", e => {
+        const box = e.target.closest && e.target.closest(".ck-box"); if (!box || box.disabled) return;
         const url = box.dataset.tarefa ? urlTarefa(box.dataset.tarefa) : box.dataset.checklist ? urlDiario(box.dataset.checklist, box.dataset.item)
             : box.dataset.item ? urlItem(box.dataset.evento, box.dataset.item) : urlEv(box.dataset.evento);
-        const r = await fetch(url, {method: "POST", credentials: "same-origin",
-            headers: {"Content-Type": "application/json", "X-CSRFToken": CSRF}, body: JSON.stringify({data: box.dataset.dia || DIA})});
-        const j = await r.json().catch(() => ({success: false}));
-        if (!j.success) { box.checked = !box.checked; return; }
-        const alvo = box.closest("li").querySelector(".flex-grow-1");
-        alvo.classList.toggle("text-decoration-line-through", j.feito);
-        alvo.classList.toggle("text-muted", j.feito);
-        atualizarGrupos();
-        atualizarResumo();
-    }));
+        marcarLinha(box); atualizarGrupos(); atualizarResumo();
+        const desejado = box.checked; box.dataset.busy = "1";
+        const anterior = fila.get(box) || Promise.resolve();
+        const atual = anterior.then(async () => {
+            let j;
+            try {
+                const r = await fetch(url, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-CSRFToken": CSRF},
+                    body: JSON.stringify({data: box.dataset.dia || DIA, feito: desejado})});
+                j = await r.json().catch(() => ({success: false}));
+            } catch (err) { j = {success: false}; }
+            if (fila.get(box) !== atual) return;  // há um clique mais novo na fila: ele decide o estado final
+            delete box.dataset.busy;
+            if (!j.success) { box.checked = !desejado; marcarLinha(box); atualizarGrupos(); atualizarResumo(); aviso("Não foi possível salvar. Tente novamente."); }
+            else if (box.classList.contains("ck-pend")) setTimeout(suave, 400);  // regularizada: some da lista de pendências
+        });
+        fila.set(box, atual);
+    });
+    function aviso(msg) {
+        let t = document.getElementById("ckAviso");
+        if (!t) { t = document.createElement("div"); t.id = "ckAviso"; t.className = "alert alert-danger py-2 small position-fixed bottom-0 start-50 translate-middle-x mb-3 shadow"; t.style.zIndex = 2000; document.body.appendChild(t); }
+        t.textContent = msg; t.classList.remove("d-none"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add("d-none"), 3500);
+    }
 })();
 </script>
 {% endblock %}

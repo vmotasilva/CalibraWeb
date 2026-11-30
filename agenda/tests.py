@@ -1311,6 +1311,48 @@ class MeuChecklistTests(_Base):
             CompartilhadoTarefa.objects.create(lista=lista, texto=f"{titulo} tarefa {n + 1}", ordem=n, responsavel=responsavel, prazo=prazo)
         return lista
 
+
+    def test_marcar_e_desmarcar_com_estado_desejado_e_idempotente(self):
+        """A tela atualiza na hora e envia o estado desejado: repetir ou reordenar pedidos não inverte o resultado."""
+        from agenda.models import ChecklistDiarioConclusao
+
+        c = self._recorrente(self.ana, "Fluido", itens=1)
+        item = c.itens.first()
+        self.client.force_login(self.ana)
+        url = reverse("agenda:api_diario_toggle", args=[c.id, item.id])
+        hoje = timezone.localdate().isoformat()
+
+        def post(feito):
+            corpo = {"data": hoje} if feito is None else {"data": hoje, "feito": feito}
+            return self.client.post(url, json.dumps(corpo), content_type="application/json").json()
+
+        self.assertTrue(post(True)["feito"])
+        self.assertTrue(post(True)["feito"])  # repetido: continua marcado
+        self.assertEqual(ChecklistDiarioConclusao.objects.filter(item=item).count(), 1)
+        self.assertFalse(post(False)["feito"])
+        self.assertFalse(post(False)["feito"])  # repetido: continua desmarcado
+        self.assertEqual(ChecklistDiarioConclusao.objects.filter(item=item).count(), 0)
+        self.assertTrue(post(None)["feito"])  # sem estado informado: alterna (compatível)
+        self.assertFalse(post(None)["feito"])
+
+    def test_tarefa_compartilhada_com_estado_desejado(self):
+        lista = self._compartilhado(self.lider, self.ana, tarefas=1)
+        t = lista.tarefas.first()
+        self.client.force_login(self.ana)
+        url = reverse("agenda:api_tarefa_toggle", args=[t.id])
+        post = lambda f: self.client.post(url, json.dumps({"feito": f}), content_type="application/json").json()  # noqa: E731
+        self.assertTrue(post(True)["feito"])
+        self.assertTrue(post(True)["feito"])
+        self.assertFalse(post(False)["feito"])
+
+    def test_pagina_tem_blocos_para_atualizacao_sem_recarregar(self):
+        self._recorrente(self.ana, "Bloco", itens=1)
+        self.client.force_login(self.ana)
+        html = self.client.get(reverse("agenda:checklist")).content.decode()
+        for bloco in ("ckTopo", "ckCorpo", "ckComp", "ckPendBloco"):
+            self.assertIn(f'id="{bloco}"', html)
+        self.assertNotIn("location.reload()", html)
+
     def test_reune_recorrentes_eventos_recebidos_e_compartilhados_num_progresso_so(self):
         from agenda.models import ChecklistCompartilhamento, Evento
         from agenda.services import acompanhamento
@@ -1367,18 +1409,22 @@ class MeuChecklistTests(_Base):
         from agenda.services import acompanhamento
 
         hoje = timezone.localdate()
+        from agenda.models import ChecklistItem
+
         c = self._recorrente(self.ana, "Abertura", itens=2, desde=hoje - timedelta(days=3))
+        # itens fixos não geram pendência; só o avulso (válido de 3 dias atrás até ontem) cobra
+        item = ChecklistItem.objects.create(checklist=c, texto="Avulso", ordem=9, avulso=True, valido_desde=hoje - timedelta(days=3), valido_ate=hoje - timedelta(days=1))
         ac = acompanhamento(self.ana, hoje)
         self.assertEqual([p["dia"] for p in ac["pendencias"]], [hoje - timedelta(days=1), hoje - timedelta(days=2), hoje - timedelta(days=3)])
-        self.assertEqual(ac["pendencias_total"], 6)  # 3 dias x 2 itens
+        self.assertEqual(ac["pendencias_total"], 3)  # 3 dias x 1 avulso
+        self.assertTrue(all(i["avulso"] for p in ac["pendencias"] for i in p["faltam"]))
         self.assertEqual((ac["total"], ac["feitos"]), (2, 0))  # as pendências não entram no progresso de hoje
-        # regulariza um item de anteontem: vale para aquele dia
+        # regulariza o avulso de anteontem: vale para aquele dia
         self.client.force_login(self.ana)
-        item = c.itens.first()
         anteontem = (hoje - timedelta(days=2)).isoformat()
         self.assertTrue(self.post("agenda:api_diario_toggle", {"data": anteontem}, [c.id, item.id]).json()["feito"])
         ac = acompanhamento(self.ana, hoje)
-        self.assertEqual(ac["pendencias_total"], 5)
+        self.assertEqual(ac["pendencias_total"], 2)
         self.assertEqual(Checklist.objects.get().id, c.id)
         # fora de hoje não há pendências anteriores na tela
         self.assertEqual(acompanhamento(self.ana, hoje - timedelta(days=1))["pendencias"], [])
@@ -1387,12 +1433,15 @@ class MeuChecklistTests(_Base):
         from agenda.services import acompanhamento
 
         hoje = timezone.localdate()
-        self._recorrente(self.ana, "Antigo", itens=1, desde=hoje - timedelta(days=30))
+        from agenda.models import ChecklistItem
+
+        c = self._recorrente(self.ana, "Antigo", itens=1, desde=hoje - timedelta(days=30))
+        ChecklistItem.objects.create(checklist=c, texto="Avulso", ordem=9, avulso=True, valido_desde=hoje - timedelta(days=30), valido_ate=hoje - timedelta(days=1))
         ac = acompanhamento(self.ana, hoje)
         self.assertEqual(len(ac["pendencias"]), 7)
         self.assertEqual(min(p["dia"] for p in ac["pendencias"]), hoje - timedelta(days=7))
 
-    def test_pendencia_de_evento_com_checklist_simples(self):
+    def test_evento_com_checklist_simples_nao_gera_pendencia(self):
         from agenda.models import Evento
         from agenda.services import acompanhamento
 
@@ -1400,25 +1449,27 @@ class MeuChecklistTests(_Base):
         Evento.objects.create(titulo="Backup", criado_por=self.ana, inicio=timezone.now() - timedelta(days=2), dia_inteiro=True,
                               recorrencia="diaria", checklist=True)
         ac = acompanhamento(self.ana, hoje)
-        self.assertTrue(ac["pendencias"])
-        self.assertTrue(all(p["faltam"][0]["id"] is None and p["tipo"] == "evento" for p in ac["pendencias"]))
+        self.assertEqual(ac["pendencias"], [])  # só itens avulsos cobram pendência
 
     def test_pagina_mostra_as_secoes_e_marcacao_de_compartilhado(self):
         hoje = timezone.localdate()
-        self._recorrente(self.ana, "Abertura", itens=2, desde=hoje - timedelta(days=1))
+        ck = self._recorrente(self.ana, "Abertura", itens=2, desde=hoje - timedelta(days=1))
         self._compartilhado(self.lider, self.ana, tarefas=1, prazo=hoje - timedelta(days=2))
+        from agenda.models import ChecklistItem
+
+        ChecklistItem.objects.create(checklist=ck, texto="Avulso de ontem", ordem=9, avulso=True, valido_desde=hoje - timedelta(days=1), valido_ate=hoje - timedelta(days=1))
         self.client.force_login(self.ana)
         r = self.client.get(reverse("agenda:checklist"))
         self.assertContains(r, "Meu checklist")
         self.assertContains(r, "Compartilhados comigo")
         self.assertContains(r, "Auditoria tarefa 1")
         self.assertContains(r, "atrasado")
-        self.assertContains(r, "Pendências dos últimos 7 dias")
+        self.assertContains(r, "Itens avulsos pendentes (últimos 7 dias)")
         self.assertContains(r, '<span id="ckFeitos">0</span> de 3 concluídos')  # 2 recorrentes + 1 compartilhado
         self.assertContains(r, 'id="ckResComp">0/1')
         # outro dia: sem seção de pendências
         ontem = (hoje - timedelta(days=1)).isoformat()
-        self.assertNotContains(self.client.get(reverse("agenda:checklist"), {"data": ontem}), "Pendências dos últimos 7 dias")
+        self.assertNotContains(self.client.get(reverse("agenda:checklist"), {"data": ontem}), "Itens avulsos pendentes (últimos 7 dias)")
 
     def test_pagina_vazia_orienta_a_criar(self):
         self.client.force_login(self.ana)
@@ -1426,12 +1477,15 @@ class MeuChecklistTests(_Base):
 
     def test_chefia_vistoria_o_mesmo_acompanhamento_somente_leitura(self):
         hoje = timezone.localdate()
-        self._recorrente(self.ana, "Abertura", itens=2, desde=hoje - timedelta(days=1))
+        ck = self._recorrente(self.ana, "Abertura", itens=2, desde=hoje - timedelta(days=1))
+        from agenda.models import ChecklistItem
+
+        ChecklistItem.objects.create(checklist=ck, texto="Avulso de ontem", ordem=9, avulso=True, valido_desde=hoje - timedelta(days=1), valido_ate=hoje - timedelta(days=1))
         self._compartilhado(self.lider, self.ana, tarefas=2)
         self.client.force_login(self.lider)
         r = self.client.get(reverse("agenda:checklist"), {"usuario": self.ana.id})
         self.assertContains(r, "Compartilhados comigo")
-        self.assertContains(r, "Pendências dos últimos 7 dias")
+        self.assertContains(r, "Itens avulsos pendentes (últimos 7 dias)")
         self.assertContains(r, "vistoriando")
         import re
 
@@ -1453,7 +1507,7 @@ class MeuChecklistTests(_Base):
         linhas = {l["nome"]: l for l in self.client.get(reverse("agenda:equipe")).context["linhas"]}
         ana = linhas["Pessoa ana"]
         self.assertEqual((ana["total"], ana["feitos"]), (3, 0))  # 2 recorrentes + 1 compartilhado
-        self.assertEqual(ana["pendencias"], 4)  # 2 dias anteriores x 2 itens
+        self.assertEqual(ana["pendencias"], 0)  # itens fixos de dias anteriores não viram pendência
         self.assertEqual(ana["situacao"], "pendente")
         self.assertEqual(linhas["Pessoa bia"]["total"], 0)
 
@@ -1551,18 +1605,16 @@ class ItensComValidadeTests(_Base):
         self.assertIsNone(ChecklistItem.objects.get().valido_desde)
         self.assertEqual(self._textos(timezone.localdate() - timedelta(days=2)), ["A"])
 
-    def test_pendencias_anteriores_nao_cobram_item_removido(self):
+    def test_itens_fixos_de_dias_anteriores_nao_viram_pendencia(self):
         from agenda.services import acompanhamento
 
         hoje = timezone.localdate()
         c = self._checklist_antigo(dias=2)
         a, b = list(c.itens.all())
         self.client.force_login(self.ana)
-        self.assertEqual(acompanhamento(self.ana, hoje)["pendencias_total"], 4)  # 2 dias x 2 itens
+        self.assertEqual(acompanhamento(self.ana, hoje)["pendencias_total"], 0)
         self._salvar([{"id": b.id, "texto": "B"}], id=c.id)
-        ac = acompanhamento(self.ana, hoje)
-        self.assertEqual(ac["pendencias_total"], 2)  # só o B continua cobrando
-        self.assertTrue(all(i["texto"] == "B" for p in ac["pendencias"] for i in p["faltam"]))
+        self.assertEqual(acompanhamento(self.ana, hoje)["pendencias_total"], 0)
 
     def test_editor_e_cartao_mostram_so_os_itens_vigentes(self):
         c = self._checklist_antigo(itens=("A", "B", "C"))
@@ -1890,7 +1942,10 @@ class ComentariosEOcorrenciasTests(_Base):
     def test_pendencia_anterior_comenta_no_dia_de_origem(self):
         from agenda.services import acompanhamento
 
+        from agenda.models import ChecklistItem
+
         ontem = (self.hoje - timedelta(days=1)).isoformat()
+        self.item = ChecklistItem.objects.create(checklist=self.c, texto="Avulso de ontem", ordem=5, avulso=True, valido_desde=self.hoje - timedelta(days=1), valido_ate=self.hoje - timedelta(days=1))
         self.post("agenda:comentario_salvar", self._ref(data=ontem, texto="faltou ontem"))
         pend = acompanhamento(self.ana, self.hoje)["pendencias"]
         ontem_pend = next(p for p in pend if p["dia"].isoformat() == ontem)
