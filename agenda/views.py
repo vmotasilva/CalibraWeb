@@ -32,7 +32,7 @@ from agenda.models import (
 from agenda import regras
 from agenda.hierarquia import equipe_de, liderados_ids, nome_do_usuario, papel_sobre, pode_gerir
 from agenda.notas import resolver_ref
-from agenda.services import acompanhamento, agenda_do_periodo, checklist_do_dia, checklists_diarios, ocorrencias
+from agenda.services import acompanhamento, agenda_do_periodo, calendario_do_periodo, checklist_do_dia, checklists_diarios, ocorrencias
 from shared.permissions import user_has_nav_perm
 
 User = get_user_model()
@@ -87,6 +87,9 @@ def _parse_data(valor, padrao=None):
 def _serializa(o):
     return {
         "tipo": o["tipo"],
+        "camada": {"evento": "evento", "checklist_grupo": "grupo"}.get(o["tipo"], "colega" if o.get("origem") else "meu"),
+        "origem": o.get("origem", ""),
+        "href": reverse("agenda:compartilhado_detalhe", args=[o["id"]]) if o["tipo"] == "checklist_grupo" else "",
         "id": o["id"],
         "titulo": o["titulo"],
         "descricao": o["descricao"],
@@ -131,7 +134,7 @@ def api_eventos(request):
     ate = _parse_data(request.GET.get("fim"), de + timedelta(days=30))
     if ate < de or (ate - de).days > MAX_INTERVALO_DIAS:
         return JsonResponse({"success": False, "error": "Intervalo inválido."}, status=400)
-    return JsonResponse({"success": True, "eventos": [_serializa(o) for o in agenda_do_periodo(_alvo(request), de, ate, editor=request.user)]})
+    return JsonResponse({"success": True, "eventos": [_serializa(o) for o in calendario_do_periodo(_alvo(request), de, ate, editor=request.user)]})
 
 
 @login_required

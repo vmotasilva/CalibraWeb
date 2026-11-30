@@ -277,6 +277,53 @@ def agenda_do_periodo(user, de: date, ate: date, editor=None):
     return todos
 
 
+def compartilhados_do_periodo(user, de: date, ate: date):
+    """Checklists de preenchimento em grupo com tarefas vencendo no intervalo: um chip por lista e dia de prazo."""
+    from agenda.models import ChecklistCompartilhado
+
+    listas = ChecklistCompartilhado.visiveis_para(user).filter(arquivado=False).prefetch_related("tarefas")
+    saida = []
+    for lista in listas:
+        por_dia = {}
+        for t in lista.tarefas.all():
+            if t.prazo and de <= t.prazo <= ate:
+                por_dia.setdefault(t.prazo, []).append(t)
+        for dia, tarefas in por_dia.items():
+            itens = [{"id": t.id, "texto": t.texto, "grupo": t.grupo, "feito": t.concluida, "avulso": False, "ate": None, "vigente": True} for t in tarefas]
+            saida.append(
+                {
+                    "tipo": "checklist_grupo",
+                    "origem": "",
+                    "checklist_id": lista.id,
+                    "id": lista.id,
+                    "titulo": lista.titulo,
+                    "descricao": lista.descricao,
+                    "local": "",
+                    "escopo": Evento.ESCOPO_PESSOAL,
+                    "cor": lista.cor,
+                    "dia": dia,
+                    "hora_inicio": None,
+                    "hora_fim": None,
+                    "dia_inteiro": True,
+                    "checklist": True,
+                    "checklist_titulo": lista.titulo,
+                    "itens": itens,
+                    "grupos": [],
+                    "feito": all(i["feito"] for i in itens),
+                    "recorrente": False,
+                    "editavel": False,
+                }
+            )
+    return saida
+
+
+def calendario_do_periodo(user, de: date, ate: date, editor=None):
+    """Tudo o que o calendário pode mostrar: eventos, todos os checklists recorrentes (próprios e recebidos) e prazos dos de grupo."""
+    todos = ocorrencias(user, de, ate, editor=editor) + checklists_diarios(user, de, ate) + compartilhados_do_periodo(user, de, ate)
+    todos.sort(key=lambda o: (o["dia"], o["hora_inicio"] or datetime.min.time(), o["titulo"]))
+    return todos
+
+
 def checklist_do_dia(user, dia: date):
     """Checklists recorrentes e de eventos de um dia: eventos com checklist + checklists recorrentes (com ou sem agenda)."""
     todos = ocorrencias(user, dia, dia, so_checklist=True) + checklists_diarios(user, dia, dia)
