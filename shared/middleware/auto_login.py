@@ -18,6 +18,11 @@ class AutoLoginMiddleware:
         if getattr(settings, 'DEBUG', False) and not request.user.is_authenticated:
             if request.method != 'GET' or request.path.startswith(self.SKIP_PREFIXES):
                 return self.get_response(request)
+            # Apenas navegacao de pagina (HTML): favicon, AJAX e afins nao devem
+            # chamar login(), pois isso rotaciona o CSRF e quebra o form de login.
+            if (request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+                    or 'text/html' not in request.headers.get('Accept', '')):
+                return self.get_response(request)
 
             user = User.objects.filter(is_superuser=True, is_active=True).first()
             if user:

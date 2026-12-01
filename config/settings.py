@@ -445,6 +445,7 @@ SESSION_COOKIE_NAME = "calibraweb_sessionid"
 # requisições AJAX do frontend (que buscam 'csrftoken') e evitar incompatibilidade
 # de token no login.
 CSRF_COOKIE_NAME = "csrftoken"
+CSRF_FAILURE_VIEW = "shared.csrf.csrf_failure"
 
 # Configurações do Two-Factor Authentication (2FA)
 TWO_FACTOR_PATCH_ADMIN = True  # Adiciona 2FA ao admin
