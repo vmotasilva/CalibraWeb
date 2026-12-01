@@ -148,7 +148,7 @@
         excluir: id => "{% url 'agenda:evento_excluir' 0 %}".replace(/0\/excluir\/$/, id + "/excluir/"),
         convite: id => "{% url 'agenda:api_responder_convite' 0 %}".replace(/0\/convite\/$/, id + "/convite/"),
     };
-    const CSRF = "{{ csrf_token }}", ALVO = "{{ alvo_id }}";
+    const CSRF = "{{ csrf_token }}", ALVO = "{{ alvo_id }}", ALVO_NOME = "{{ alvo_nome|escapejs }}";
     const USUARIOS = JSON.parse(document.getElementById("agUsuarios").textContent);
     const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
     const DOW = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
@@ -184,8 +184,10 @@
         const ck = e.checklist ? (e.feito ? "✔ " : "☐ ") : "";
         const fixo = e.tipo !== "evento";
         const quem = e.origem ? " · de " + e.origem : "";
+        // checklists aparecem com o nome do usuário dono (o meu ou o de quem enviou); o título fica na dica
+        const rotulo = e.camada === "meu" ? ALVO_NOME : e.camada === "colega" ? e.origem : e.titulo;
         const icone = e.camada === "grupo" ? "👥 " : e.camada === "colega" ? "↪ " : "";
-        return `<span class="ag-ev ${e.feito ? "feito" : ""} ${fixo ? "fixo" : ""}" style="background:${esc(e.cor)}" data-id="${e.id}" data-fixo="${fixo ? e.dia : ""}" data-href="${esc(e.href)}" title="${esc(e.titulo)}${quem}${e.escopo === "comum" ? " (comum)" : ""}">${ck}${icone}${esc(hora)}${esc(e.titulo)}${prog}</span>`;
+        return `<span class="ag-ev ${e.feito ? "feito" : ""} ${fixo ? "fixo" : ""}" style="background:${esc(e.cor)}" data-id="${e.id}" data-fixo="${fixo ? e.dia : ""}" data-href="${esc(e.href)}" title="${esc(e.titulo)}${quem}${e.escopo === "comum" ? " (comum)" : ""}">${ck}${icone}${esc(hora)}${esc(rotulo || e.titulo)}${prog}</span>`;
     }
 
     function desenhar() {
