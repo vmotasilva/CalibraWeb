@@ -57,7 +57,16 @@
             </div>
             <a class="btn btn-sm btn-outline-success" href="{% url 'agenda:checklist' %}{{ alvo_qs }}"><i class="bi bi-check2-square me-1"></i>Meu checklist</a>
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'agenda:checklists' %}{{ alvo_qs }}"><i class="bi bi-list-check me-1"></i>{% if gerindo %}Checklists dele(a){% else %}Meus checklists{% endif %}</a>
-            <button class="btn btn-sm btn-primary" id="agNovo"><i class="bi bi-plus-lg me-1"></i>Novo evento</button>
+            {% if visoes_recebidas %}
+            <div class="dropdown">
+                <button class="btn btn-sm btn-outline-dark dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-eye me-1"></i>Compartilhadas comigo</button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    {% for v in visoes_recebidas %}<li><a class="dropdown-item {% if alvo_id == v.id %}active{% endif %}" href="?usuario={{ v.id }}">{{ v.nome }}</a></li>{% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+            {% if not gerindo %}<button class="btn btn-sm btn-outline-dark" id="agCompartilhar"><i class="bi bi-share me-1"></i>Compartilhar visualização</button>{% endif %}
+            {% if not so_visao %}<button class="btn btn-sm btn-primary" id="agNovo"><i class="bi bi-plus-lg me-1"></i>Novo evento</button>{% endif %}
         </div>
     </div>
     <div id="agCalendario"></div>
@@ -134,6 +143,23 @@
     </div>
   </div>
 </div>
+
+{% if not gerindo %}
+<div class="modal fade" id="vzModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">Compartilhar visualização</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+      <div class="modal-body">
+        <div id="vzErro" class="alert alert-danger d-none"></div>
+        <p class="text-muted small">As pessoas marcadas poderão <strong>ver</strong> a sua agenda e os seus checklists (somente leitura), em "Compartilhadas comigo". Elas não conseguem editar nem marcar nada por você.</p>
+        <input class="form-control form-control-sm mb-2" id="vzBusca" placeholder="Filtrar usuários...">
+        <div class="border rounded p-2" id="vzLista" style="max-height:320px; overflow:auto;"></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button><button class="btn btn-primary" id="vzSalvar">Salvar</button></div>
+    </div>
+  </div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
@@ -148,7 +174,7 @@
         excluir: id => "{% url 'agenda:evento_excluir' 0 %}".replace(/0\/excluir\/$/, id + "/excluir/"),
         convite: id => "{% url 'agenda:api_responder_convite' 0 %}".replace(/0\/convite\/$/, id + "/convite/"),
     };
-    const CSRF = "{{ csrf_token }}", ALVO = "{{ alvo_id }}", ALVO_NOME = "{{ alvo_nome|escapejs }}";
+    const CSRF = "{{ csrf_token }}", ALVO = "{{ alvo_id }}", ALVO_NOME = "{{ alvo_nome|escapejs }}", SO_VISAO = {{ so_visao|yesno:"true,false" }};
     const USUARIOS = JSON.parse(document.getElementById("agUsuarios").textContent);
     const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
     const DOW = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
@@ -314,12 +340,35 @@
         if (ev && ev.dataset.fixo) { location.href = URLS.checklistDia + "?data=" + ev.dataset.fixo + (ALVO ? "&usuario=" + ALVO : ""); return; }  // atividade fixa = checklist diário
         if (ev) return abrirPorId(ev.dataset.id);
         if (goto) { const [y, m, d] = goto.dataset.goto.split("-").map(Number); ref = new Date(y, m-1, d); view = "dia"; localStorage.setItem("agView", view); return carregar(); }
-        if (cel) abrir(null, cel.dataset.dia);
+        if (cel && !SO_VISAO) abrir(null, cel.dataset.dia);
     });
 
     $("agPrev").onclick = () => mover(-1); $("agNext").onclick = () => mover(1);
     $("agHoje").onclick = () => { ref = new Date(); ref.setHours(0,0,0,0); carregar(); };
-    $("agNovo").onclick = () => abrir(null);
+    if ($("agNovo")) $("agNovo").onclick = () => abrir(null);
+
+    // --- compartilhar visualização (somente leitura) com outros usuários
+    if ($("agCompartilhar")) {
+        let vzModal = null, vzSel = new Set();
+        const vzDesenhar = () => {
+            const q = $("vzBusca").value.toLowerCase();
+            $("vzLista").innerHTML = USUARIOS.filter(u => u.nome.toLowerCase().includes(q) || vzSel.has(u.id)).map(u =>
+                `<div class="form-check"><input class="form-check-input" type="checkbox" id="vz${u.id}" value="${u.id}" ${vzSel.has(u.id) ? "checked" : ""}><label class="form-check-label" for="vz${u.id}">${esc(u.nome)}</label></div>`).join("") || '<span class="text-muted small">Nenhum usuário</span>';
+        };
+        $("vzLista").addEventListener("change", e => { const id = Number(e.target.value); e.target.checked ? vzSel.add(id) : vzSel.delete(id); });
+        $("vzBusca").addEventListener("input", vzDesenhar);
+        $("agCompartilhar").onclick = async () => {
+            $("vzErro").classList.add("d-none"); $("vzBusca").value = "";
+            const j = await (await fetch("{% url 'agenda:api_visao' %}", {credentials: "same-origin"})).json();
+            vzSel = new Set(j.success ? j.usuarios : []); vzDesenhar();
+            (vzModal = vzModal || new bootstrap.Modal($("vzModal"))).show();
+        };
+        $("vzSalvar").onclick = async () => {
+            const j = await post("{% url 'agenda:api_visao' %}", {usuarios: [...vzSel]});
+            if (!j.success) { $("vzErro").textContent = j.error || "Não foi possível salvar."; $("vzErro").classList.remove("d-none"); return; }
+            vzModal.hide();
+        };
+    }
     $("agViews").addEventListener("click", e => { if (e.target.dataset.view) { view = e.target.dataset.view; localStorage.setItem("agView", view); carregar(); } });
     $("agCamadas").addEventListener("click", e => {
         const b = e.target.closest("button"); if (!b) return;

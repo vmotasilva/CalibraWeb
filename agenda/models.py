@@ -456,3 +456,17 @@ class ComentarioChecklist(models.Model):
     class Meta:
         ordering = ["criado_em"]
         indexes = [models.Index(fields=["usuario", "data"])]
+
+
+class VisaoCompartilhada(models.Model):
+    """O dono compartilha a visualização (somente leitura) da sua agenda e checklists com outro usuário."""
+
+    dono = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="agenda_visoes_dadas")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="agenda_visoes_recebidas")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("dono", "usuario")]
+
+    def __str__(self):
+        return f"{self.dono} → {self.usuario}"

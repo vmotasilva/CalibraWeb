@@ -63,6 +63,23 @@ def pode_gerir(user, alvo):
     return alvo.pk in liderados_ids(user)
 
 
+def pode_ver(user, alvo):
+    """True se `user` pode ver (só leitura) a agenda/checklists de `alvo`: quem pode gerir ou quem recebeu a visualização."""
+    if pode_gerir(user, alvo):
+        return True
+    from agenda.models import VisaoCompartilhada
+
+    return VisaoCompartilhada.objects.filter(dono=alvo, usuario=user).exists()
+
+
+def visoes_recebidas(user):
+    """Donos que compartilharam a visualização da agenda com `user`: lista de {id, nome}, ordenada por nome."""
+    from agenda.models import VisaoCompartilhada
+
+    donos = [v.dono for v in VisaoCompartilhada.objects.filter(dono__is_active=True, usuario=user).select_related("dono")]
+    return sorted(({"id": d.pk, "nome": nome_do_usuario(d)} for d in donos), key=lambda x: x["nome"].lower())
+
+
 def papel_sobre(user, alvo):
     if user.pk == alvo.pk:
         return ""

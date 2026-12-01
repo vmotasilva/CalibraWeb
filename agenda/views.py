@@ -28,9 +28,10 @@ from agenda.models import (
     EventoParticipante,
     ItemConclusao,
     OcorrenciaChecklist,
+    VisaoCompartilhada,
 )
 from agenda import regras
-from agenda.hierarquia import equipe_de, liderados_ids, nome_do_usuario, papel_sobre, pode_gerir
+from agenda.hierarquia import equipe_de, liderados_ids, nome_do_usuario, papel_sobre, pode_gerir, pode_ver, visoes_recebidas
 from agenda.notas import resolver_ref
 from agenda.services import acompanhamento, agenda_do_periodo, calendario_do_periodo, checklist_do_dia, checklists_diarios, ocorrencias
 from shared.permissions import user_has_nav_perm
@@ -44,13 +45,16 @@ def _nome(u):
     return u.get_full_name() or u.username
 
 
-def _alvo(request, valor=None):
-    """Usuário cuja agenda/checklists estão em foco: o próprio ou um liderado (para quem é chefia)."""
+def _alvo(request, valor=None, escrita=False):
+    """Usuário cuja agenda/checklists estão em foco: o próprio, um liderado (chefia) ou quem compartilhou a visualização.
+
+    Com `escrita=True` (criar/ajustar em nome do outro), só vale para o próprio ou a chefia: a visualização compartilhada é só leitura.
+    """
     bruto = valor if valor is not None else request.GET.get("usuario")
     if not str(bruto or "").isdigit() or int(bruto) == request.user.pk:
         return request.user
     alvo = User.objects.filter(pk=int(bruto), is_active=True).first()
-    if not alvo or not pode_gerir(request.user, alvo):
+    if not alvo or not (pode_gerir if escrita else pode_ver)(request.user, alvo):
         raise PermissionDenied
     return alvo
 
@@ -58,11 +62,14 @@ def _alvo(request, valor=None):
 def _ctx_alvo(request, alvo):
     """Contexto comum das telas: de quem é a agenda e se o usuário é chefia (para o banner e links)."""
     gerindo = alvo.pk != request.user.pk
+    so_visao = gerindo and not pode_gerir(request.user, alvo)  # visualização compartilhada: sem ajustar nada
     return {
+        "so_visao": so_visao,
+        "visoes_recebidas": visoes_recebidas(request.user),
         "alvo": alvo,
         "alvo_nome": nome_do_usuario(alvo),
         "gerindo": gerindo,
-        "alvo_papel": papel_sobre(request.user, alvo) if gerindo else "",
+        "alvo_papel": papel_sobre(request.user, alvo) if gerindo and not so_visao else "",
         "alvo_qs": f"?usuario={alvo.pk}" if gerindo else "",
         "alvo_id": alvo.pk if gerindo else "",
         "eh_chefia": request.user.is_superuser or bool(equipe_de(request.user)),
@@ -221,7 +228,7 @@ def evento_salvar(request):
         if not ev.pode_editar(request.user):
             return JsonResponse({"success": False, "error": "Só o criador ou a chefia dele pode editar este evento."}, status=403)
     else:
-        ev = Evento(criado_por=_alvo(request, d.get("usuario") or ""))  # chefia cria direto na agenda do liderado
+        ev = Evento(criado_por=_alvo(request, d.get("usuario") or "", escrita=True))  # chefia cria direto na agenda do liderado
 
     modelo = None
     if d.get("checklist_modelo"):
@@ -436,6 +443,30 @@ def equipe_view(request):
                 "pct_geral": round(100 * sum(l["feitos"] for l in com_checklist) / sum(l["total"] for l in com_checklist)) if com_checklist else 0,
             },
         },
+    )
+
+
+@login_required
+def api_visao(request):
+    """Compartilhar visualização: GET devolve com quem a minha agenda está compartilhada; POST substitui a lista."""
+    if request.method == "POST":
+        try:
+            ids = {int(x) for x in (json.loads(request.body or "{}").get("usuarios") or [])}
+        except (ValueError, TypeError):
+            return JsonResponse({"success": False, "error": "Pedido inválido."}, status=400)
+        ids.discard(request.user.pk)
+        validos = set(User.objects.filter(pk__in=ids, is_active=True).values_list("pk", flat=True))
+        with transaction.atomic():
+            VisaoCompartilhada.objects.filter(dono=request.user).exclude(usuario_id__in=validos).delete()
+            existentes = set(VisaoCompartilhada.objects.filter(dono=request.user).values_list("usuario_id", flat=True))
+            VisaoCompartilhada.objects.bulk_create(
+                [VisaoCompartilhada(dono=request.user, usuario_id=u) for u in validos - existentes]
+            )
+        return JsonResponse({"success": True, "usuarios": sorted(validos)})
+    if request.method != "GET":
+        return JsonResponse({"success": False, "error": "Método não permitido."}, status=405)
+    return JsonResponse(
+        {"success": True, "usuarios": list(VisaoCompartilhada.objects.filter(dono=request.user).values_list("usuario_id", flat=True))}
     )
 
 
@@ -796,7 +827,7 @@ def checklist_salvar(request):
         if d.get("id"):
             c = _checklist_do_usuario(request, d["id"])
         else:
-            c = Checklist(criado_por=_alvo(request, d.get("usuario") or ""))  # chefia cria para o liderado
+            c = Checklist(criado_por=_alvo(request, d.get("usuario") or "", escrita=True))  # chefia cria para o liderado
         c.titulo, c.descricao = titulo[:200], (d.get("descricao") or "").strip()
         eram_diario = c.diario
         c.diario = bool(d.get("diario"))

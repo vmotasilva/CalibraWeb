@@ -1,11 +1,12 @@
 {% if gerindo %}
 <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 mb-3" role="status">
     <div><i class="bi bi-person-badge me-1"></i>
-        Você está {% if somente_leitura %}vistoriando{% else %}vendo e ajustando{% endif %} a agenda de <strong>{{ alvo_nome }}</strong>{% if alvo_papel %} <span class="text-muted">(você é {{ alvo_papel }})</span>{% endif %}.
-        {% if somente_leitura %}<span class="text-muted">As marcações do checklist são dele(a).</span>{% endif %}
+        {% if so_visao %}Você está vendo a agenda que <strong>{{ alvo_nome }}</strong> compartilhou com você <span class="text-muted">(somente leitura)</span>.
+        {% else %}Você está {% if somente_leitura %}vistoriando{% else %}vendo e ajustando{% endif %} a agenda de <strong>{{ alvo_nome }}</strong>{% if alvo_papel %} <span class="text-muted">(você é {{ alvo_papel }})</span>{% endif %}.
+        {% if somente_leitura %}<span class="text-muted">As marcações do checklist são dele(a).</span>{% endif %}{% endif %}
     </div>
     <div class="d-flex gap-2">
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'agenda:equipe' %}"><i class="bi bi-people me-1"></i>Equipe</a>
+        {% if not so_visao %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'agenda:equipe' %}"><i class="bi bi-people me-1"></i>Equipe</a>{% endif %}
         <a class="btn btn-sm btn-outline-dark" href="?">Voltar à minha agenda</a>
     </div>
 </div>

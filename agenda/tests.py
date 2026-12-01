@@ -1994,3 +1994,45 @@ class ComentariosEOcorrenciasTests(_Base):
         invalidar_counts()
         self.post("agenda:ocorrencia_criar", self._ref(descricao="d"))
         self.assertEqual(contar_ocorrencias(self.ana)["minhas"], 1)
+
+
+class VisaoCompartilhadaTests(TestCase):
+    def setUp(self):
+        self.dono = User.objects.create_user("dono", password="x")
+        self.amigo = User.objects.create_user("amigo", password="x")
+        self.outro = User.objects.create_user("outro", password="x")
+        Evento.objects.create(titulo="Reunião", criado_por=self.dono, inicio=timezone.now())
+
+    def _compartilhar(self, *usuarios):
+        self.client.force_login(self.dono)
+        r = self.client.post(reverse("agenda:api_visao"), json.dumps({"usuarios": [u.pk for u in usuarios]}), content_type="application/json")
+        self.assertTrue(r.json()["success"])
+
+    def test_dono_compartilha_e_lista(self):
+        self._compartilhar(self.amigo, self.dono)  # a si mesmo é ignorado
+        r = self.client.get(reverse("agenda:api_visao"))
+        self.assertEqual(r.json()["usuarios"], [self.amigo.pk])
+        self._compartilhar()  # lista vazia remove
+        self.assertEqual(self.client.get(reverse("agenda:api_visao")).json()["usuarios"], [])
+
+    def test_quem_recebeu_ve_a_agenda_em_somente_leitura(self):
+        self._compartilhar(self.amigo)
+        self.client.force_login(self.amigo)
+        hoje = timezone.localdate()
+        r = self.client.get(reverse("agenda:api_eventos"), {"usuario": self.dono.pk, "inicio": hoje.isoformat(), "fim": hoje.isoformat()})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Reunião", [e["titulo"] for e in r.json()["eventos"]])
+        # mas não cria evento na agenda do dono
+        r = self.client.post(
+            reverse("agenda:evento_salvar"),
+            json.dumps({"titulo": "X", "usuario": self.dono.pk, "inicio": timezone.localtime().strftime("%Y-%m-%dT%H:%M"), "escopo": "pessoal"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(Evento.objects.filter(titulo="X").exists())
+
+    def test_quem_nao_recebeu_nao_ve(self):
+        self._compartilhar(self.amigo)
+        self.client.force_login(self.outro)
+        r = self.client.get(reverse("agenda:api_eventos"), {"usuario": self.dono.pk})
+        self.assertEqual(r.status_code, 403)

@@ -7,11 +7,11 @@
 <div class="container py-3" style="max-width: 900px;">
     {% include "agenda/_alvo_banner.html" %}
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-        <p class="text-muted mb-0">Crie seus checklists. Marque como <strong>diário</strong> para que apareça todo dia no Meu checklist (e, se quiser, no calendário como atividade fixa), ou associe a um evento da Agenda.</p>
+        <p class="text-muted mb-0">{% if so_visao %}Checklists de <strong>{{ alvo_nome }}</strong> (somente leitura).{% else %}Crie seus checklists. Marque como <strong>diário</strong> para que apareça todo dia no Meu checklist (e, se quiser, no calendário como atividade fixa), ou associe a um evento da Agenda.{% endif %}</p>
         <div class="d-flex gap-2">
             <a class="btn btn-sm btn-outline-primary" href="{% url 'agenda:calendario' %}{{ alvo_qs }}"><i class="bi bi-calendar3 me-1"></i>Calendário</a>
             <a class="btn btn-sm btn-outline-success" href="{% url 'agenda:checklist' %}{{ alvo_qs }}"><i class="bi bi-check2-square me-1"></i>Meu checklist</a>
-            <button class="btn btn-sm btn-primary" id="ckNovo"><i class="bi bi-plus-lg me-1"></i>Novo checklist</button>
+            {% if not so_visao %}<button class="btn btn-sm btn-primary" id="ckNovo"><i class="bi bi-plus-lg me-1"></i>Novo checklist</button>{% endif %}
         </div>
     </div>
 
@@ -35,8 +35,8 @@
                         {% for i in c.itens_vigentes|slice:":4" %}<li>{% if i.grupo %}<span class="text-muted">{{ i.grupo }} ›</span> {% endif %}{{ i.texto }}</li>{% endfor %}
                         {% if c.itens_vigentes|length > 4 %}<li class="text-muted">+{{ c.itens_vigentes|length|add:"-4" }} mais</li>{% endif %}
                     </ul>
-                    <button class="btn btn-sm btn-outline-primary ck-editar" data-id="{{ c.id }}"><i class="bi bi-pencil me-1"></i>Editar</button>
-                    <button class="btn btn-sm btn-outline-secondary ck-copiar" data-id="{{ c.id }}" title="Criar uma cópia deste checklist"><i class="bi bi-copy me-1"></i>Duplicar</button>
+                    {% if not so_visao %}<button class="btn btn-sm btn-outline-primary ck-editar" data-id="{{ c.id }}"><i class="bi bi-pencil me-1"></i>Editar</button>
+                    <button class="btn btn-sm btn-outline-secondary ck-copiar" data-id="{{ c.id }}" title="Criar uma cópia deste checklist"><i class="bi bi-copy me-1"></i>Duplicar</button>{% endif %}
                 </div>
             </div>
         </div>
@@ -304,7 +304,7 @@
         else if (e.target.classList.contains("ck-rg-dias")) { sincronizar(); }
     });
     $("ckAddGrupo").onclick = () => { sincronizar(); grupos.push({nome: "", itens: [], regra: {tipo: "sempre"}}); desenhar(); const b = document.querySelectorAll("#ckGrupos [data-g]"); b[b.length - 1].querySelector(".ck-gnome").focus(); };
-    $("ckNovo").onclick = () => abrir(null);
+    if ($("ckNovo")) $("ckNovo").onclick = () => abrir(null);
     document.querySelectorAll(".ck-editar").forEach(b => b.addEventListener("click", async () => {
         const r = await fetch(U.detalhe(b.dataset.id), {credentials: "same-origin"}); const j = await r.json();
         if (j.success) abrir(j.checklist);
