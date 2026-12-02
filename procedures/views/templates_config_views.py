@@ -11,6 +11,7 @@ from django.contrib import messages
 from django.http import HttpResponse, Http404, JsonResponse
 from django.db import transaction
 from procedures.models import TemplateDocumentoTreinamento
+from procedures.services.controle_treinamento_service import TAGS_DOCUMENTO as TAGS_CONTROLE_TREINAMENTO
 
 
 # Guia de Tags de Referência para Orientação do Usuário
@@ -99,6 +100,7 @@ TAGS_REFERENCIA = {
         {'tag': '{{DATA_ADMISSAO}}', 'descricao': 'Data de Início da Integração'},
         {'tag': '{{ITENS_INTEGRACAO}}', 'descricao': 'Lista de Módulos e Procedimentos de Integração'},
     ],
+    'CONTROLE_TREINAMENTO': [{'tag': t, 'descricao': d} for t, d in TAGS_CONTROLE_TREINAMENTO],
     'OUTROS': [
         {'tag': '{{TITULO}}', 'descricao': 'Título Genérico do Documento'},
         {'tag': '{{DATA}}', 'descricao': 'Data Atual'},

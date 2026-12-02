@@ -150,6 +150,21 @@
         </div>
     </form>
 
+    <!-- TAGS DINÂMICAS -->
+    <div class="ct-card bg-white p-4 mb-4">
+        <h5 class="fw-bold mb-1"><i class="bi bi-code-slash text-primary me-1"></i> Tags dinâmicas do documento</h5>
+        <p class="text-muted small mb-3">Digite a tag em qualquer célula, título, cabeçalho ou rodapé do arquivo (ex.: <code>Período: {% templatetag openvariable %}PERIODO{% templatetag closevariable %}</code>). Na extração ela é trocada pelo valor. Clique para copiar. Dados de treinamento e colaboradores continuam entrando pelos <strong>campos definidos</strong> (passos 1 a 3).</p>
+        <div class="row g-2">
+            {% for tag, desc in tags_documento %}
+            <div class="col-md-6 col-lg-4"><div class="ct-field h-100">
+                <code role="button" style="cursor:pointer" onclick="navigator.clipboard && navigator.clipboard.writeText('{{ tag }}'); this.classList.add('text-success')" title="Copiar">{{ tag }}</code>
+                <div class="text-muted" style="font-size:.78rem;">{{ desc }}</div>
+            </div></div>
+            {% endfor %}
+        </div>
+        <div class="text-muted small mt-2">Dica: se o Excel quebrar a tag em partes de formatação diferentes, digite-a de novo com um único formato.</div>
+    </div>
+
     <!-- 4. EXTRAÇÃO -->
     <div class="ct-card bg-white p-4 mb-5">
         <div class="d-flex align-items-center gap-2 mb-1"><span class="ct-step">4</span><h5 class="mb-0 fw-bold">Extrair período</h5></div>

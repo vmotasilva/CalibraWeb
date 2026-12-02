@@ -108,6 +108,43 @@ CATALOGO = OrderedDict([
     }),
 ])
 
+# Tags de documento: digitadas em qualquer célula/título/cabeçalho/rodapé do arquivo, são trocadas na extração.
+TAGS_DOCUMENTO = [
+    ('{{PERIODO}}', 'Período extraído (ex.: 01/06/2026 a 30/06/2026)'),
+    ('{{PERIODO_INICIO}}', 'Data inicial do período (dd/mm/aaaa)'),
+    ('{{PERIODO_FIM}}', 'Data final do período (dd/mm/aaaa)'),
+    ('{{MES_REFERENCIA}}', 'Mês/ano da data inicial (ex.: junho/2026)'),
+    ('{{ANO}}', 'Ano da data inicial'),
+    ('{{DATA_EMISSAO}}', 'Data em que a planilha foi gerada'),
+    ('{{EMITIDO_POR}}', 'Usuário que gerou a planilha'),
+    ('{{TOTAL_TREINAMENTOS}}', 'Quantidade de linhas de treinamento no período'),
+    ('{{TOTAL_PARTICIPANTES}}', 'Quantidade de participantes distintos'),
+    ('{{TOTAL_HORAS}}', 'Soma da carga horária de todas as linhas (h:mm)'),
+    ('{{TOTAL_CUSTO}}', 'Soma do custo dos treinamentos (R$)'),
+]
+
+_MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro',
+          'outubro', 'novembro', 'dezembro']
+
+
+def valores_tags(inicio, fim, dados, usuario=''):
+    horas = sum(l['carga_horaria'] or 0 for l in dados['linhas']) * 24
+    h, m = int(horas), int(round((horas - int(horas)) * 60))
+    if m == 60:
+        h, m = h + 1, 0
+    custo = sum(l['custo'] or 0 for l in dados['linhas'])
+    return {
+        '{{PERIODO}}': f'{inicio:%d/%m/%Y} a {fim:%d/%m/%Y}',
+        '{{PERIODO_INICIO}}': f'{inicio:%d/%m/%Y}', '{{PERIODO_FIM}}': f'{fim:%d/%m/%Y}',
+        '{{MES_REFERENCIA}}': f'{_MESES[inicio.month - 1]}/{inicio.year}', '{{ANO}}': str(inicio.year),
+        '{{DATA_EMISSAO}}': f'{date.today():%d/%m/%Y}', '{{EMITIDO_POR}}': usuario or '',
+        '{{TOTAL_TREINAMENTOS}}': str(len(dados['linhas'])),
+        '{{TOTAL_PARTICIPANTES}}': str(len(dados['participantes'])),
+        '{{TOTAL_HORAS}}': f'{h}:{m:02d}',
+        '{{TOTAL_CUSTO}}': f'{custo:,.2f}'.replace(',', 'X').replace('.', ',').replace('X', '.'),
+    }
+
+
 OPCOES_PADRAO = {'cpf_formato': 'numero'}  # 'numero' replica o template (sem zeros à esquerda) | 'texto'
 
 
@@ -362,6 +399,29 @@ class Planilha:
                          lambda d: d.group(1) + str(max(int(d.group(2)), ult)) + d.group(3), xml, count=1)
         self._txt[self.aba(nome)['parte']] = xml
         return sorted(ignoradas)
+
+    def substituir_tags(self, valores):
+        """Troca {{TAG}} em textos compartilhados, textos diretos, cabeçalho/rodapé e comentários. Retorna nº de trocas."""
+        total = 0
+
+        def aplica(txt):
+            nonlocal total
+            for tag, val in valores.items():
+                if tag in txt:
+                    total += txt.count(tag)
+                    txt = txt.replace(tag, _esc(_CTRL.sub('', str(val))))
+            return txt
+
+        if 'xl/sharedStrings.xml' in self.partes:
+            self.partes['xl/sharedStrings.xml'] = aplica(self.partes['xl/sharedStrings.xml'].decode('utf-8')).encode('utf-8')
+        for a in self.abas:
+            xml = self.xml_aba(a['nome'])
+            if '{{' in xml:
+                self._txt[a['parte']] = aplica(xml)
+        for nome in list(self.partes):
+            if re.match(r'xl/(comments\d*\.xml|drawings/drawing\d+\.xml)$', nome):
+                self.partes[nome] = aplica(self.partes[nome].decode('utf-8')).encode('utf-8')
+        return total
 
     def salvar(self):
         """Gera o .xlsx final: força recálculo ao abrir, atualiza tabela dinâmica e descarta calcChain."""
@@ -658,7 +718,7 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
 # GERAÇÃO
 # ==============================================================================
 
-def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date):
+def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date, usuario=''):
     """Preenche o template com os treinamentos do período. Retorna (bytes, resumo)."""
     pl = Planilha(dados_xlsx)
     erros = [p for p in validar_mapeamento(pl, mapa) if p['nivel'] == 'erro']
@@ -707,4 +767,5 @@ def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date):
                     vals[col] = v
             valores[ini + i] = vals
         resumo['ignoradas'] += pl.escrever_aba(aba, ini, set(cols.values()), valores, estilos)
+    resumo['tags'] = pl.substituir_tags(valores_tags(inicio, fim, dados, usuario))
     return pl.salvar(), resumo

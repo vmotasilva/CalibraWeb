@@ -166,3 +166,27 @@ class ControleTreinamentoTests(TestCase):
         wb = openpyxl.load_workbook(io.BytesIO(r.content))
         self.assertEqual(wb['Controle de Treinamento']['P4'].value, 'DOC.032 - Política da Qualidade - REV01')
         self.assertIsNone(wb['Controle de Treinamento']['L4'].value)  # campo não marcado não é preenchido
+
+    def test_tags_dinamicas_do_documento(self):
+        _, m = self._mapa_base()
+        # coloca tags no título do Dashboard (texto compartilhado do arquivo)
+        zin, buf = zipfile.ZipFile(BASE), io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zout:
+            for n in zin.namelist():
+                d = zin.read(n)
+                if n == 'xl/sharedStrings.xml':
+                    d = d.decode().replace('CONTROLE DE TREINAMENTO',
+                                           'CONTROLE {{PERIODO}} | {{TOTAL_TREINAMENTOS}} | {{TOTAL_HORAS}} | {{EMITIDO_POR}}').encode()
+                zout.writestr(n, d)
+        saida, resumo = svc.gerar_controle(buf.getvalue(), m, date(2026, 6, 1), date(2026, 6, 30), usuario='Ana & Cia')
+        self.assertGreaterEqual(resumo['tags'], 4)
+        wb = openpyxl.load_workbook(io.BytesIO(saida))
+        txt = wb['Dashboard']['F3'].value
+        self.assertEqual(txt, 'CONTROLE 01/06/2026 a 30/06/2026 | 3 | 1:40 | Ana & Cia')
+        self.assertNotIn('{{', txt)
+
+    def test_guia_de_tags_lista_controle_de_treinamento(self):
+        self.client.login(username='adm', password='pw')
+        r = self.client.get(reverse('procedures:templates_config'))
+        self.assertContains(r, '{{TOTAL_TREINAMENTOS}}')
+        self.assertContains(r, '{{PERIODO_INICIO}}')
