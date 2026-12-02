@@ -11,6 +11,9 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Treinamentos)
+- **Controle de Treinamento (FOR.092) com campos definidos**: nova tela em *Templates de Documentos › Controle de Treinamento*. Antes do upload, marcam-se os campos do Calibra que alimentam a planilha (parâmetros do período, treinamentos e Banco de Dados dos participantes); ao enviar o arquivo, a aba/coluna de cada campo é detectada pelo cabeçalho e pode ser ajustada. **Extrai qualquer período**: todo treinamento cadastrado (colaboradores e participantes externos) cuja data cai no intervalo entra na planilha, com a formatação, fórmulas, validações, gráficos e tabela dinâmica do arquivo original preservados (preenchimento direto no XML; recálculo ao abrir no Excel). **Nova revisão do formulário**: basta substituir o arquivo — os campos marcados são realinhados pelo texto do cabeçalho e o que não for encontrado fica sinalizado. Migração aditiva `procedures.0053` (`TemplateDocumentoTreinamento.mapeamento_campos`).
+
 ### ✨ Adicionado (Agenda)
 - **Meu checklist mais fluido**: marcar um item atualiza a tela na hora (barra, contadores e agrupamentos), sem esperar o servidor; se falhar, o item volta ao estado anterior com um aviso. Adicionar/remover item avulso, comentar e abrir ocorrência não recarregam mais a página (só os blocos são atualizados, mantendo rolagem e foco). As marcações enviam o estado desejado (idempotente), então cliques rápidos não se invertem.
 - **Pendências só de itens avulsos**: a seção de pendências dos últimos 7 dias passa a listar apenas itens avulsos não marcados; itens fixos de checklists recorrentes e de eventos não geram pendência (cada dia é uma folha nova).

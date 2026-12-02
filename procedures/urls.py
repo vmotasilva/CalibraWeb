@@ -23,6 +23,7 @@ from .views import (
     template_mapeamento_views,
     acompanhamento_views,
     templates_config_views,
+    controle_treinamento_views,
     avaliacao_eficacia_views,
     perguntas_avaliacao_views,
 )
@@ -338,6 +339,11 @@ urlpatterns = [
     path('configuracoes/templates/<int:template_id>/download/', templates_config_views.template_config_download_view, name='template_config_download'),
     path('configuracoes/templates/<int:template_id>/substituir-arquivo/', templates_config_views.template_config_replace_file_view, name='template_config_replace_file'),
     path('configuracoes/templates/<int:template_id>/ativar/', templates_config_views.template_config_toggle_active_view, name='template_config_toggle_active'),
+    path('configuracoes/controle-treinamento/', controle_treinamento_views.controle_config_view, name='controle_treinamento_config'),
+    path('configuracoes/controle-treinamento/upload/', controle_treinamento_views.controle_upload_view, name='controle_treinamento_upload'),
+    path('configuracoes/controle-treinamento/estrutura/', controle_treinamento_views.controle_estrutura_api, name='controle_treinamento_estrutura'),
+    path('configuracoes/controle-treinamento/previa/', controle_treinamento_views.controle_previa_api, name='controle_treinamento_previa'),
+    path('configuracoes/controle-treinamento/gerar/', controle_treinamento_views.controle_gerar_view, name='controle_treinamento_gerar'),
     path('configuracoes/templates/<int:template_id>/deletar/', templates_config_views.template_config_delete_view, name='template_config_delete'),
 
     # ==========================

@@ -1367,6 +1367,7 @@ class TemplateDocumentoTreinamento(models.Model):
         ('PLANEJAMENTO_MATRIZ', 'Planejamento de Treinamento / Cronograma (FOR.133 - Excel)'),
         ('AUTO_AVALIACAO', 'Auto-Avaliação de Treinamento Crítico (FOR.141 - Excel)'),
         ('AVALIACAO_EFICACIA', 'Avaliação de Eficácia de Treinamento (FOR.142 - Excel)'),
+        ('CONTROLE_TREINAMENTO', 'Controle de Treinamento (FOR.092 - Excel, campos definidos)'),
         ('CERTIFICADO', 'Certificado de Conclusão'),
         ('INTEGRACAO', 'Checklist de Integração'),
         ('OUTROS', 'Outros Templates e Formulários'),
@@ -1421,6 +1422,11 @@ class TemplateDocumentoTreinamento(models.Model):
         default=True,
         verbose_name="Template Padrão/Ativo?",
         help_text="Se ativado, será o template utilizado automaticamente na geração deste tipo de documento"
+    )
+    mapeamento_campos = models.JSONField(
+        default=dict, blank=True,
+        verbose_name="Campos Definidos e Posições",
+        help_text="Campos do Calibra marcados para o template e a posição (aba/coluna/célula) de cada um no arquivo"
     )
     tags_disponiveis = models.TextField(
         null=True, blank=True,
