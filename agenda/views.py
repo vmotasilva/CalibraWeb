@@ -28,6 +28,7 @@ from agenda.models import (
     EventoParticipante,
     ItemConclusao,
     OcorrenciaChecklist,
+    SolicitacaoVisao,
     VisaoCompartilhada,
 )
 from agenda import regras
@@ -126,6 +127,7 @@ def calendario_view(request):
         "agenda/calendario.html",
         {
             "usuarios": [{"id": u.id, "nome": _nome(u)} for u in usuarios],
+            **_ctx_visao(request),
             "pode_criar_comum": user_has_nav_perm(request.user, PERM_CRIAR_COMUM),
             "checklists": [{"id": c.id, "titulo": c.titulo} for c in Checklist.objects.filter(criado_por=alvo)],
             **_ctx_alvo(request, alvo),
@@ -304,6 +306,7 @@ def checklist_view(request):
         "agenda/checklist.html",
         {
             **_ctx_alvo(request, alvo),
+            **_ctx_visao(request),
             "somente_leitura": alvo.pk != request.user.pk,
             "dia": dia,
             "anterior": dia - timedelta(days=1),
@@ -446,6 +449,58 @@ def equipe_view(request):
     )
 
 
+def _ctx_visao(request):
+    """Contexto do botão "Compartilhar visualização": usuários possíveis e pedidos aguardando resposta."""
+    usuarios = User.objects.filter(is_active=True).exclude(pk=request.user.pk).order_by("first_name", "username")
+    return {
+        "usuarios_visao": [{"id": u.id, "nome": _nome(u)} for u in usuarios],
+        "visao_pendentes": SolicitacaoVisao.objects.filter(dono=request.user, status=SolicitacaoVisao.PENDENTE).count(),
+    }
+
+
+@login_required
+@require_POST
+def api_visao_solicitar(request):
+    """Pede ao `dono` para ver a agenda e os checklists dele (somente leitura)."""
+    try:
+        dono_id = int(json.loads(request.body or "{}").get("dono"))
+    except (ValueError, TypeError):
+        return JsonResponse({"success": False, "error": "Pedido inválido."}, status=400)
+    dono = User.objects.filter(pk=dono_id, is_active=True).first()
+    if not dono or dono.pk == request.user.pk:
+        return JsonResponse({"success": False, "error": "Usuário inválido."}, status=400)
+    if pode_ver(request.user, dono):
+        return JsonResponse({"success": False, "error": "Você já tem acesso a esta agenda."}, status=400)
+    pedido, criado = SolicitacaoVisao.objects.get_or_create(solicitante=request.user, dono=dono)
+    if not criado:
+        if pedido.status == SolicitacaoVisao.PENDENTE:
+            return JsonResponse({"success": False, "error": "Já existe um pedido aguardando resposta."}, status=400)
+        pedido.status, pedido.respondido_em = SolicitacaoVisao.PENDENTE, None  # pedir de novo após recusa/revogação
+        pedido.criado_em = timezone.now()
+        pedido.save(update_fields=["status", "respondido_em", "criado_em"])
+    _invalida_inbox(None, dono)
+    return JsonResponse({"success": True})
+
+
+@login_required
+@require_POST
+def api_visao_responder(request, pedido_id):
+    """O dono aprova (passa a compartilhar a visualização) ou recusa um pedido recebido."""
+    pedido = get_object_or_404(SolicitacaoVisao, pk=pedido_id, dono=request.user, status=SolicitacaoVisao.PENDENTE)
+    try:
+        aprovar = bool(json.loads(request.body or "{}").get("aprovar"))
+    except ValueError:
+        return JsonResponse({"success": False, "error": "Pedido inválido."}, status=400)
+    with transaction.atomic():
+        pedido.status = SolicitacaoVisao.APROVADA if aprovar else SolicitacaoVisao.RECUSADA
+        pedido.respondido_em = timezone.now()
+        pedido.save(update_fields=["status", "respondido_em"])
+        if aprovar:
+            VisaoCompartilhada.objects.get_or_create(dono=request.user, usuario=pedido.solicitante)
+    _invalida_inbox(None, request.user)
+    return JsonResponse({"success": True})
+
+
 @login_required
 def api_visao(request):
     """Compartilhar visualização: GET devolve com quem a minha agenda está compartilhada; POST substitui a lista."""
@@ -462,11 +517,37 @@ def api_visao(request):
             VisaoCompartilhada.objects.bulk_create(
                 [VisaoCompartilhada(dono=request.user, usuario_id=u) for u in validos - existentes]
             )
+            # pedidos pendentes de quem acabou de ser liberado ficam atendidos
+            SolicitacaoVisao.objects.filter(dono=request.user, solicitante_id__in=validos, status=SolicitacaoVisao.PENDENTE).update(
+                status=SolicitacaoVisao.APROVADA, respondido_em=timezone.now()
+            )
+        _invalida_inbox(None, request.user)
         return JsonResponse({"success": True, "usuarios": sorted(validos)})
     if request.method != "GET":
         return JsonResponse({"success": False, "error": "Método não permitido."}, status=405)
+    pendentes = SolicitacaoVisao.objects.filter(dono=request.user, status=SolicitacaoVisao.PENDENTE).select_related("solicitante")
+    enviadas = SolicitacaoVisao.objects.filter(solicitante=request.user).select_related("dono")
+    ja_vejo = [v["id"] for v in visoes_recebidas(request.user)]
     return JsonResponse(
-        {"success": True, "usuarios": list(VisaoCompartilhada.objects.filter(dono=request.user).values_list("usuario_id", flat=True))}
+        {
+            "success": True,
+            "usuarios": list(VisaoCompartilhada.objects.filter(dono=request.user).values_list("usuario_id", flat=True)),
+            "pendentes": [
+                {"id": p.id, "nome": _nome(p.solicitante), "quando": timezone.localtime(p.criado_em).strftime("%d/%m %H:%M")}
+                for p in pendentes
+            ],
+            "enviadas": [
+                {
+                    "id": e.id,
+                    "dono_id": e.dono_id,
+                    "nome": _nome(e.dono),
+                    # aprovado e depois revogado pelo dono deixa de valer
+                    "status": e.status if e.status != SolicitacaoVisao.APROVADA or e.dono_id in ja_vejo else SolicitacaoVisao.RECUSADA,
+                }
+                for e in enviadas
+            ],
+            "ja_vejo": ja_vejo,
+        }
     )
 
 

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from agenda.models import Checklist, ChecklistItem, Evento, EventoConclusao, EventoParticipante, VisaoCompartilhada
+from agenda.models import Checklist, ChecklistItem, Evento, EventoConclusao, EventoParticipante, SolicitacaoVisao, VisaoCompartilhada
 
 
 class ParticipanteInline(admin.TabularInline):
@@ -35,3 +35,9 @@ class ChecklistAdmin(admin.ModelAdmin):
 class VisaoCompartilhadaAdmin(admin.ModelAdmin):
     list_display = ("dono", "usuario", "criado_em")
     search_fields = ("dono__username", "usuario__username")
+
+
+@admin.register(SolicitacaoVisao)
+class SolicitacaoVisaoAdmin(admin.ModelAdmin):
+    list_display = ("solicitante", "dono", "status", "criado_em")
+    list_filter = ("status",)

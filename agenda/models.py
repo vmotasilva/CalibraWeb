@@ -470,3 +470,23 @@ class VisaoCompartilhada(models.Model):
 
     def __str__(self):
         return f"{self.dono} → {self.usuario}"
+
+
+class SolicitacaoVisao(models.Model):
+    """Pedido de `solicitante` para ver (somente leitura) a agenda e os checklists de `dono`; o dono aprova ou recusa."""
+
+    PENDENTE, APROVADA, RECUSADA = "pendente", "aprovada", "recusada"
+    STATUS = [(PENDENTE, "Pendente"), (APROVADA, "Aprovada"), (RECUSADA, "Recusada")]
+
+    solicitante = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="agenda_pedidos_visao")
+    dono = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="agenda_pedidos_visao_recebidos")
+    status = models.CharField(max_length=10, choices=STATUS, default=PENDENTE)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    respondido_em = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = [("solicitante", "dono")]
+        ordering = ["-criado_em"]
+
+    def __str__(self):
+        return f"{self.solicitante} → {self.dono} ({self.status})"
