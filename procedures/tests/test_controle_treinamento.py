@@ -235,3 +235,35 @@ class ControleTreinamentoTests(TestCase):
         cob = {c['campo']: c for c in resumo['cobertura'] if c['bloco'] == 'TREINAMENTO'}
         self.assertEqual(cob['facilitador']['vazios'], cob['facilitador']['total'] - cob['facilitador']['preenchidos'])
         self.assertEqual(cob['cpf']['vazios'], 1)  # o colaborador sem CPF do setUpTestData
+
+    def test_caracteres_invalidos_em_xml_sao_removidos(self):
+        """Nomes com caracteres de controle/U+FFFE deixavam a aba corrompida (o Excel 'reparava' e apagava dados)."""
+        Colaborador.objects.create(nome_completo='ZE\x0b\ufffe\x85 RUIM', matricula='777', cpf='555.666.777-88',
+                                   grupo='Produtivo', is_active=True)
+        RegistroTreinamento.objects.create(colaborador=Colaborador.objects.get(matricula='777'), procedimento=self.proc,
+                                           tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 10),
+                                           observacoes='obs\x00\x1f ok')
+        _, m = self._mapa_base()
+        saida, _ = svc.gerar_controle(open(BASE, 'rb').read(), m, date(2026, 6, 1), date(2026, 6, 30))
+        wb = openpyxl.load_workbook(io.BytesIO(saida))
+        nomes = {wb['Banco de Dados'].cell(r, 2).value for r in range(2, 10)}
+        self.assertIn('ZE RUIM', nomes)
+
+    def test_template_que_ja_traz_dados_pode_ser_reutilizado(self):
+        """Limpar e regravar a mesma célula (template com extração anterior) não pode quebrar."""
+        _, m = self._mapa_base()
+        primeira, _ = svc.gerar_controle(open(BASE, 'rb').read(), m, date(2026, 6, 1), date(2026, 6, 30))
+        segunda, resumo = svc.gerar_controle(primeira, m, date(2026, 7, 1), date(2026, 7, 31))
+        self.assertEqual(resumo['registros'], 1)
+        ws = openpyxl.load_workbook(io.BytesIO(segunda))['Controle de Treinamento']
+        self.assertEqual(ws['T4'].value.date(), date(2026, 7, 2))
+        self.assertIsNone(ws['P5'].value)  # sobras da extração anterior foram limpas
+
+    def test_avisos_de_cpf_agrupados_por_pessoa(self):
+        sem_cpf = Colaborador.objects.get(matricula='900')
+        for d in (22, 23, 24):
+            RegistroTreinamento.objects.create(colaborador=sem_cpf, procedimento=self.proc, tipo='PROCEDIMENTO',
+                                               data_treinamento=date(2026, 6, d))
+        d = svc.coletar_dados(date(2026, 6, 1), date(2026, 6, 30))
+        self.assertEqual(len(d['avisos']), 1)
+        self.assertIn('4 treinamentos', d['avisos'][0])

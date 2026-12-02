@@ -119,8 +119,6 @@ def controle_config_view(request):
                 novos[b] = [c['key'] for c in d['campos'] if c['key'] in escolhidos]
             mapa['campos_marcados'] = novos
             mapa['personalizado'] = True
-            mapa['fixos'] = {k: request.POST.get(f'fixo__{k}', '').strip()
-                             for k in ('estado_unidade', 'empresa', 'vinculo')}
             fmt = request.POST.get('cpf_formato', 'numero')
             mapa['opcoes']['cpf_formato'] = fmt if fmt in ('numero', 'texto') else 'numero'
             for b in svc.CATALOGO:  # descarta posição de campo desmarcado
@@ -135,6 +133,13 @@ def controle_config_view(request):
             t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
             messages.success(request, 'Campos definidos salvos.' + (
                 '' if planilha else ' Envie o arquivo base para definir a posição de cada campo.'))
+
+        elif acao == 'salvar_fixos':
+            for k in ('estado_unidade', 'empresa', 'vinculo'):
+                mapa['fixos'][k] = request.POST.get(f'fixo__{k}', '').strip()
+            t.mapeamento_campos = mapa
+            t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
+            messages.success(request, 'Valores fixos salvos.')
 
         elif acao == 'marcar_todos':
             mapa['campos_marcados'] = svc.todos_os_campos()

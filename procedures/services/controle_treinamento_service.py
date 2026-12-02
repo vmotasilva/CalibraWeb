@@ -198,7 +198,8 @@ def num_para_col(n):
     return s
 
 
-_CTRL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
+# tudo que XML 1.0 não admite (controles, surrogates soltos, U+FFFE/U+FFFF): removido antes de gravar
+_CTRL = re.compile('[^\x09\x0a\x0d\x20-\x7e\xa0-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]')
 _ATTR = lambda nome, attrs: (re.search(r'(?:^|\s)%s="([^"]*)"' % re.escape(nome), attrs) or [None, None])[1]
 
 
@@ -366,14 +367,14 @@ class Planilha:
                 c = cels.get(col)
                 if c and not re.search(r'<%sf\b' % pe, c[1]) and re.search(r'<%s(v|is)\b' % pe, c[1]):
                     s = _ATTR('s', c[0])
-                    cels[col] = [None, '', f'<{p}c r="{col}{n}"' + (f' s="{s}"' if s else '') + '/>']
+                    cels[col] = [c[0], '', f'<{p}c r="{col}{n}"' + (f' s="{s}"' if s else '') + '/>']
                     mudou = True
             for col, v in vals.items():
                 c = cels.get(col)
                 if c and re.search(r'<%sf\b' % pe, c[1]):
                     ignoradas.add(col)
                     continue
-                s = _ATTR('s', c[0]) if c else estilos.get(col)
+                s = _ATTR('s', c[0] or '') if c else estilos.get(col)
                 cels[col] = [None, '', nova_celula(f'{col}{n}', s, v)]
                 mudou = True
             if not mudou:
@@ -646,7 +647,7 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
             return None
         return int(d) if opcoes['cpf_formato'] == 'numero' else d.zfill(11)
 
-    linhas, pessoas, avisos = [], OrderedDict(), []
+    linhas, pessoas, avisos, sem_cpf = [], OrderedDict(), [], OrderedDict()
     for r in qs:
         col, ext, proc = r.colaborador, r.participante_externo, r.procedimento
         if col:
@@ -674,9 +675,7 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
             grupo = None
         pessoas.setdefault(chave, pessoa)
         if not cpf:
-            avisos.append(f'Sem CPF: "{nome or "(sem nome)"}" em {r.data_treinamento:%d/%m/%Y} - '
-                          f'{(proc.codigo if proc else r.titulo_treinamento) or "treinamento"}. '
-                          f'A linha é gravada, mas as colunas de busca por CPF ficarão vazias.')
+            sem_cpf[nome or '(sem nome)'] = sem_cpf.get(nome or '(sem nome)', 0) + 1
 
         revisao = r.revisao_treinada or (proc.numero_revisao if proc else None)
         titulo = r.titulo_treinamento
@@ -715,6 +714,9 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
             'necessita_eficacia': 'Sim' if r.necessita_avaliacao_eficacia else 'Não',
             'resultado': resultado, 'observacao': r.observacoes or None,
         })
+    for nome, qtd in sem_cpf.items():
+        avisos.append(f'Sem CPF no cadastro: {nome} ({qtd} treinamento{"s" if qtd > 1 else ""}). '
+                      f'As linhas são gravadas, mas nome/cargo não serão buscados no Banco de Dados da planilha.')
     participantes = sorted(pessoas.values(), key=lambda p: (p['nome'] or '').lower())
     return {'linhas': linhas, 'participantes': participantes, 'avisos': avisos}
 
