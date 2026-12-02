@@ -125,7 +125,17 @@ def templates_config_list_view(request):
     funcoes_choices = TemplateDocumentoTreinamento.FUNCAO_CHOICES
     tipos_choices = TemplateDocumentoTreinamento.TIPO_ARQUIVO_CHOICES
 
+    # Grupos de tags (um por tipo de documento), recolhíveis; abre o do filtro ativo
+    rotulos = dict(funcoes_choices)
+    tags_grupos = [
+        {'funcao': f, 'label': rotulos.get(f, f.replace('_', ' ').title()), 'tags': tags,
+         'aberto': bool(funcao_filtro) and f == funcao_filtro}
+        for f, tags in TAGS_REFERENCIA.items()
+    ]
+    tags_grupos.sort(key=lambda g: not g['aberto'])  # o grupo do filtro ativo vem primeiro (sort é estável)
+
     context = {
+        'tags_grupos': tags_grupos,
         'templates': templates,
         'total_templates': total_templates,
         'total_ativos': total_ativos,

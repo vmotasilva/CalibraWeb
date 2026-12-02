@@ -267,3 +267,15 @@ class ControleTreinamentoTests(TestCase):
         d = svc.coletar_dados(date(2026, 6, 1), date(2026, 6, 30))
         self.assertEqual(len(d['avisos']), 1)
         self.assertIn('4 treinamentos', d['avisos'][0])
+
+    def test_guia_de_tags_agrupado_e_recolhivel(self):
+        self.client.login(username='adm', password='pw')
+        r = self.client.get(reverse('procedures:templates_config'), {'funcao': 'CONTROLE_TREINAMENTO'})
+        grupos = r.context['tags_grupos']
+        self.assertEqual([g['funcao'] for g in grupos if g['aberto']], ['CONTROLE_TREINAMENTO'])
+        self.assertTrue(grupos[0]['aberto'])  # o do filtro ativo aparece primeiro
+        self.assertTrue(all(g['label'] and g['tags'] for g in grupos))
+        self.assertContains(r, 'data-bs-toggle="collapse"')
+        self.assertContains(r, 'Configurar Controle de Treinamento')  # estado vazio aponta para a tela própria
+        r = self.client.get(reverse('procedures:templates_config'))
+        self.assertEqual([g for g in r.context['tags_grupos'] if g['aberto']], [])
