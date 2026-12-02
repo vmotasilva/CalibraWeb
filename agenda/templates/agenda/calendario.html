@@ -204,6 +204,20 @@
         desenhar();
     }
 
+    // Um chip só por usuário e dia: todos os checklists recorrentes do mesmo dono são mesclados (itens somados).
+    function unificar(lista) {
+        const grupos = new Map(), saida = [];
+        lista.forEach(e => {
+            if (e.tipo !== "checklist_diario") { saida.push(e); return; }
+            const dono = e.camada === "colega" ? e.origem : ALVO_NOME, k = e.dia + "|" + e.camada + "|" + dono;
+            let g = grupos.get(k);
+            if (!g) { g = Object.assign({}, e, {titulos: [], itens_total: 0, itens_feitos: 0, hora_inicio: null, rotulo: dono}); grupos.set(k, g); saida.push(g); }
+            g.titulos.push(e.titulo); g.itens_total += e.itens_total; g.itens_feitos += e.itens_feitos;
+        });
+        saida.forEach(g => { if (g.titulos) { g.feito = g.itens_total > 0 && g.itens_feitos === g.itens_total; g.titulo = g.titulos.join(" + "); } });
+        return saida;
+    }
+
     function chip(e) {
         const hora = e.hora_inicio ? e.hora_inicio + " " : "";
         const prog = e.itens_total ? " (" + e.itens_feitos + "/" + e.itens_total + ")" : "";
@@ -211,14 +225,14 @@
         const fixo = e.tipo !== "evento";
         const quem = e.origem ? " · de " + e.origem : "";
         // checklists aparecem com o nome do usuário dono (o meu ou o de quem enviou); o título fica na dica
-        const rotulo = e.camada === "meu" ? ALVO_NOME : e.camada === "colega" ? e.origem : e.titulo;
+        const rotulo = e.rotulo || (e.camada === "meu" ? ALVO_NOME : e.camada === "colega" ? e.origem : e.titulo);
         const icone = e.camada === "grupo" ? "👥 " : e.camada === "colega" ? "↪ " : "";
         return `<span class="ag-ev ${e.feito ? "feito" : ""} ${fixo ? "fixo" : ""}" style="background:${esc(e.cor)}" data-id="${e.id}" data-fixo="${fixo ? e.dia : ""}" data-href="${esc(e.href)}" title="${esc(e.titulo)}${quem}${e.escopo === "comum" ? " (comum)" : ""}">${ck}${icone}${esc(hora)}${esc(rotulo || e.titulo)}${prog}</span>`;
     }
 
     function desenhar() {
         const [a, b] = intervalo(), hoje = iso(new Date());
-        const lista = eventos.filter(e => camadas.has(e.camada) && (e.camada !== "evento" || filtro === "todas" || e.escopo === filtro));
+        const lista = unificar(eventos.filter(e => camadas.has(e.camada) && (e.camada !== "evento" || filtro === "todas" || e.escopo === filtro)));
         const porDia = {};
         lista.forEach(e => (porDia[e.dia] = porDia[e.dia] || []).push(e));
         let html = "";
