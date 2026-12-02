@@ -1073,8 +1073,24 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
                             sub_type="Meu checklist",
                         )
                     )
-            from agenda.models import CompartilhadoCobranca, CompartilhadoTarefa
+            from agenda.models import CompartilhadoCobranca, CompartilhadoTarefa, SolicitacaoVisao
 
+            for pv in SolicitacaoVisao.objects.filter(dono=user, status=SolicitacaoVisao.PENDENTE).select_related("solicitante"):
+                quem = pv.solicitante.get_full_name() or pv.solicitante.username
+                items.append(
+                    InboxItem(
+                        id=f"agenda_visao_{pv.id}",
+                        title=f"Pedido de acesso: {quem}",
+                        description=f"{quem} quer ver a sua agenda e os seus checklists",
+                        module="Agenda",
+                        icon="bi-eye",
+                        url=reverse("agenda:calendario"),
+                        action_text="Responder",
+                        date=timezone.localtime(pv.criado_em).date(),
+                        is_urgent=False,
+                        sub_type="Pedidos de acesso",
+                    )
+                )
             for cb in CompartilhadoCobranca.objects.filter(para=user, lida=False, tarefa__concluida=False).select_related(
                 "tarefa__lista", "de"
             ):

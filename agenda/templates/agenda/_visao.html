@@ -1,0 +1,101 @@
+{# Botão + janela "Compartilhar visualização" e "Pedir acesso". Requer `usuarios_visao` (lista {id, nome}) no contexto. #}
+{{ usuarios_visao|json_script:"vzUsuarios" }}
+<button class="btn btn-sm btn-outline-dark position-relative" id="vzAbrir"><i class="bi bi-share me-1"></i>Compartilhar visualização
+    <span class="badge text-bg-danger {% if not visao_pendentes %}d-none{% endif %}" id="vzBadge">{{ visao_pendentes }}</span></button>
+<template id="vzTpl">
+<div class="modal fade" id="vzModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">Visualização da agenda e dos checklists</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+      <div class="modal-body">
+        <ul class="nav nav-tabs mb-3" id="vzAbas">
+            <li class="nav-item"><button class="nav-link active" data-aba="dar">Compartilhar a minha <span class="badge text-bg-danger d-none" id="vzBadge2"></span></button></li>
+            <li class="nav-item"><button class="nav-link" data-aba="pedir">Pedir acesso</button></li>
+        </ul>
+        <div id="vzErro" class="alert alert-danger d-none"></div>
+        <div id="vzDar">
+            <div id="vzPend" class="mb-3"></div>
+            <p class="text-muted small">As pessoas marcadas poderão <strong>ver</strong> a sua agenda e os seus checklists (somente leitura), em "Compartilhadas comigo". Elas não editam nem marcam nada por você.</p>
+            <input class="form-control form-control-sm mb-2" id="vzBusca" placeholder="Filtrar usuários...">
+            <div class="border rounded p-2" id="vzLista" style="max-height:260px; overflow:auto;"></div>
+            <div class="text-end mt-3"><button class="btn btn-primary btn-sm" id="vzSalvar">Salvar</button></div>
+        </div>
+        <div id="vzPedir" class="d-none">
+            <p class="text-muted small">Peça para ver a agenda e os checklists de outro usuário. Ele recebe o pedido e decide se aprova.</p>
+            <input class="form-control form-control-sm mb-2" id="vzBuscaP" placeholder="Buscar usuário...">
+            <div class="border rounded p-2 mb-3" id="vzListaP" style="max-height:200px; overflow:auto;"></div>
+            <div class="fw-semibold small mb-1">Meus pedidos</div>
+            <div id="vzEnviadas" class="small"></div>
+        </div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button></div>
+    </div>
+  </div>
+</div>
+</template>
+<script>
+(function () {
+    const URL_VISAO = "{% url 'agenda:api_visao' %}", URL_PEDIR = "{% url 'agenda:api_visao_solicitar' %}", URL_RESP = id => "{% url 'agenda:api_visao_responder' 0 %}".replace(/0\/$/, id + "/");
+    const CSRF = "{{ csrf_token }}", USUARIOS = JSON.parse(document.getElementById("vzUsuarios").textContent);
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    const $ = id => document.getElementById(id);
+    let modal = null, sel = new Set(), estado = {pendentes: [], enviadas: [], ja_vejo: []};
+    async function post(url, corpo) {
+        const r = await fetch(url, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-CSRFToken": CSRF}, body: JSON.stringify(corpo || {})});
+        return r.json().catch(() => ({success: false, error: "Erro inesperado."}));
+    }
+    const erro = t => { $("vzErro").textContent = t || ""; $("vzErro").classList.toggle("d-none", !t); };
+    const ROT = {pendente: ["Aguardando", "warning"], aprovada: ["Aprovado", "success"], recusada: ["Recusado", "danger"]};
+
+    function desenhar() {
+        const q = $("vzBusca").value.toLowerCase();
+        $("vzLista").innerHTML = USUARIOS.filter(u => u.nome.toLowerCase().includes(q) || sel.has(u.id)).map(u =>
+            `<div class="form-check"><input class="form-check-input" type="checkbox" id="vz${u.id}" value="${u.id}" ${sel.has(u.id) ? "checked" : ""}><label class="form-check-label" for="vz${u.id}">${esc(u.nome)}</label></div>`).join("") || '<span class="text-muted small">Nenhum usuário</span>';
+        $("vzPend").innerHTML = estado.pendentes.length
+            ? '<div class="fw-semibold small mb-1">Pedidos para ver a sua agenda</div>' + estado.pendentes.map(p =>
+                `<div class="d-flex align-items-center justify-content-between border rounded p-2 mb-1"><span class="small"><strong>${esc(p.nome)}</strong> <span class="text-muted">${esc(p.quando)}</span></span>
+                 <span class="text-nowrap"><button class="btn btn-sm btn-success vz-resp" data-id="${p.id}" data-ok="1">Aprovar</button> <button class="btn btn-sm btn-outline-danger vz-resp" data-id="${p.id}" data-ok="0">Recusar</button></span></div>`).join("")
+            : "";
+        const qp = $("vzBuscaP").value.toLowerCase();
+        const pend = new Set(estado.enviadas.filter(e => e.status === "pendente").map(e => e.dono_id)), ja = new Set(estado.ja_vejo);
+        $("vzListaP").innerHTML = USUARIOS.filter(u => !ja.has(u.id) && u.nome.toLowerCase().includes(qp)).slice(0, 60).map(u =>
+            `<div class="d-flex align-items-center justify-content-between py-1"><span class="small">${esc(u.nome)}</span>${pend.has(u.id)
+                ? '<span class="badge text-bg-warning">Aguardando</span>' : `<button class="btn btn-sm btn-outline-primary vz-pedir" data-id="${u.id}">Pedir acesso</button>`}</div>`).join("") || '<span class="text-muted small">Nenhum usuário</span>';
+        $("vzEnviadas").innerHTML = estado.enviadas.length ? estado.enviadas.map(e => {
+            const [t, c] = ROT[e.status] || [e.status, "secondary"];
+            return `<div class="d-flex justify-content-between border-bottom py-1"><span>${esc(e.nome)}</span><span>${e.status === "aprovada" ? `<a href="?usuario=${e.dono_id}" class="me-2">Abrir</a>` : ""}<span class="badge text-bg-${c}">${t}</span></span></div>`;
+        }).join("") : '<span class="text-muted">Nenhum pedido enviado.</span>';
+        const n = estado.pendentes.length;
+        [$("vzBadge"), $("vzBadge2")].forEach(b => { if (b) { b.textContent = n; b.classList.toggle("d-none", !n); } });
+    }
+    async function carregar() {
+        const j = await (await fetch(URL_VISAO, {credentials: "same-origin"})).json();
+        if (!j.success) return;
+        sel = new Set(j.usuarios); estado = {pendentes: j.pendentes, enviadas: j.enviadas, ja_vejo: j.ja_vejo}; desenhar();
+    }
+    function montar() {
+        if ($("vzModal")) return;
+        document.body.appendChild(document.getElementById("vzTpl").content.cloneNode(true));
+        $("vzAbas").addEventListener("click", e => {
+            const b = e.target.closest("[data-aba]"); if (!b) return;
+            document.querySelectorAll("#vzAbas .nav-link").forEach(x => x.classList.toggle("active", x === b));
+            $("vzDar").classList.toggle("d-none", b.dataset.aba !== "dar"); $("vzPedir").classList.toggle("d-none", b.dataset.aba !== "pedir");
+        });
+        $("vzLista").addEventListener("change", e => { const id = Number(e.target.value); e.target.checked ? sel.add(id) : sel.delete(id); });
+        $("vzBusca").addEventListener("input", desenhar); $("vzBuscaP").addEventListener("input", desenhar);
+        $("vzSalvar").onclick = async () => {
+            const j = await post(URL_VISAO, {usuarios: [...sel]});
+            if (!j.success) return erro(j.error || "Não foi possível salvar."); erro(""); modal.hide();
+        };
+        $("vzModal").addEventListener("click", async e => {
+            const r = e.target.closest(".vz-resp"), p = e.target.closest(".vz-pedir");
+            if (r) { const j = await post(URL_RESP(r.dataset.id), {aprovar: r.dataset.ok === "1"}); if (!j.success) return erro(j.error); erro(""); await carregar(); }
+            if (p) { const j = await post(URL_PEDIR, {dono: Number(p.dataset.id)}); if (!j.success) return erro(j.error); erro(""); await carregar(); }
+        });
+    }
+    $("vzAbrir").onclick = async () => {
+        montar(); erro(""); $("vzBusca").value = ""; $("vzBuscaP").value = ""; await carregar();
+        (modal = modal || new bootstrap.Modal($("vzModal"))).show();
+    };
+})();
+</script>

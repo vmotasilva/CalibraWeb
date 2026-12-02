@@ -2036,3 +2036,33 @@ class VisaoCompartilhadaTests(TestCase):
         self.client.force_login(self.outro)
         r = self.client.get(reverse("agenda:api_eventos"), {"usuario": self.dono.pk})
         self.assertEqual(r.status_code, 403)
+
+
+class PedidoDeVisaoTests(TestCase):
+    def setUp(self):
+        self.dono = User.objects.create_user("dono2", password="x")
+        self.pede = User.objects.create_user("pede", password="x")
+
+    def _post(self, user, nome, corpo, **kw):
+        self.client.force_login(user)
+        return self.client.post(reverse(nome, **kw), json.dumps(corpo), content_type="application/json")
+
+    def test_pedir_aprovar_libera_a_visualizacao(self):
+        self.assertTrue(self._post(self.pede, "agenda:api_visao_solicitar", {"dono": self.dono.pk}).json()["success"])
+        self.assertEqual(self._post(self.pede, "agenda:api_visao_solicitar", {"dono": self.dono.pk}).status_code, 400)  # já pendente
+        pedido = self.dono.agenda_pedidos_visao_recebidos.get()
+        self.client.force_login(self.pede)
+        self.assertEqual(self.client.get(reverse("agenda:api_eventos"), {"usuario": self.dono.pk}).status_code, 403)
+        # só o dono responde
+        self.assertEqual(self._post(self.pede, "agenda:api_visao_responder", {"aprovar": True}, args=[pedido.pk]).status_code, 404)
+        self.assertTrue(self._post(self.dono, "agenda:api_visao_responder", {"aprovar": True}, args=[pedido.pk]).json()["success"])
+        self.client.force_login(self.pede)
+        self.assertEqual(self.client.get(reverse("agenda:api_eventos"), {"usuario": self.dono.pk}).status_code, 200)
+
+    def test_recusar_nao_libera_e_permite_pedir_de_novo(self):
+        self._post(self.pede, "agenda:api_visao_solicitar", {"dono": self.dono.pk})
+        pedido = self.dono.agenda_pedidos_visao_recebidos.get()
+        self._post(self.dono, "agenda:api_visao_responder", {"aprovar": False}, args=[pedido.pk])
+        self.client.force_login(self.pede)
+        self.assertEqual(self.client.get(reverse("agenda:api_eventos"), {"usuario": self.dono.pk}).status_code, 403)
+        self.assertTrue(self._post(self.pede, "agenda:api_visao_solicitar", {"dono": self.dono.pk}).json()["success"])
