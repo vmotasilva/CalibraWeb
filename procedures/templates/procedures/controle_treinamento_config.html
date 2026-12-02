@@ -65,6 +65,7 @@
                 </select>
             </div>
             <div class="col-md-7 text-md-end mt-2 mt-md-0">
+                <button class="btn btn-outline-secondary me-1" name="acao" value="marcar_todos" formnovalidate><i class="bi bi-check2-all me-1"></i> Marcar todos</button>
                 <button class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i> Salvar campos definidos</button>
             </div>
         </div>
@@ -216,6 +217,16 @@
                     h += '<div class="alert alert-warning py-2 mt-2 mb-0"><strong>' + d.total_avisos + ' aviso(s):</strong><ul class="mb-0">' +
                         d.avisos.slice(0, 8).map(function (a) { return '<li>' + a.replace(/</g, '&lt;') + '</li>'; }).join('') +
                         (d.total_avisos > 8 ? '<li>…</li>' : '') + '</ul></div>';
+                }
+                if (d.cobertura && d.cobertura.length) {
+                    var lin = d.cobertura.filter(function (c) { return c.total > 0; }).map(function (c) {
+                        var pct = Math.round(100 * c.preenchidos / c.total), cor = pct === 100 ? 'success' : (pct >= 70 ? 'warning' : 'danger');
+                        return '<tr><td>' + c.label.replace(/</g, '&lt;') + '</td><td class="text-end">' + c.preenchidos + '/' + c.total +
+                            '</td><td style="width:35%"><div class="progress" style="height:8px"><div class="progress-bar bg-' + cor + '" style="width:' + pct + '%"></div></div></td>' +
+                            '<td class="text-' + (pct === 100 ? 'success' : cor) + '">' + (pct === 100 ? 'completo' : (c.vazios + ' sem dado no Calibra')) + '</td></tr>';
+                    }).join('');
+                    h += '<div class="mt-3"><strong>Preenchimento dos campos no Calibra</strong><table class="table table-sm align-middle mt-1 mb-0" style="max-width:760px"><tbody>' + lin + '</tbody></table>' +
+                        '<div class="text-muted">Campos incompletos refletem cadastros sem esse dado no Calibra; complete-os lá para a planilha sair 100%.</div></div>';
                 }
                 out.innerHTML = h;
             });

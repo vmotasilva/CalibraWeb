@@ -128,11 +128,11 @@ _MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', '
 
 
 def valores_tags(inicio, fim, dados, usuario=''):
-    horas = sum(l['carga_horaria'] or 0 for l in dados['linhas']) * 24
+    horas = sum(l.get('carga_horaria') or 0 for l in dados['linhas']) * 24
     h, m = int(horas), int(round((horas - int(horas)) * 60))
     if m == 60:
         h, m = h + 1, 0
-    custo = sum(l['custo'] or 0 for l in dados['linhas'])
+    custo = sum(l.get('custo') or 0 for l in dados['linhas'])
     return {
         '{{PERIODO}}': f'{inicio:%d/%m/%Y} a {fim:%d/%m/%Y}',
         '{{PERIODO_INICIO}}': f'{inicio:%d/%m/%Y}', '{{PERIODO_FIM}}': f'{fim:%d/%m/%Y}',
@@ -155,10 +155,15 @@ def campo_catalogo(bloco, key):
     return None
 
 
+def todos_os_campos():
+    return {b: [c['key'] for c in d['campos']] for b, d in CATALOGO.items()}
+
+
 def mapeamento_vazio():
     return {
         'versao': 1,
-        'campos_marcados': {b: [c['key'] for c in d['campos'] if c['obrigatorio']] for b, d in CATALOGO.items()},
+        'campos_marcados': todos_os_campos(),
+        'personalizado': False,  # enquanto ninguém salvar a marcação, vale "todos os campos"
         'blocos': {},
         'fixos': {},
         'opcoes': dict(OPCOES_PADRAO),
@@ -714,6 +719,46 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
     return {'linhas': linhas, 'participantes': participantes, 'avisos': avisos}
 
 
+def cobertura(dados, mapa):
+    """Por campo marcado: quantas linhas têm valor no Calibra (para apontar cadastros incompletos)."""
+    out = []
+    for bloco, itens in ((BLOCO_TREINAMENTO, dados['linhas']), (BLOCO_COLABORADOR, dados['participantes'])):
+        marcados = mapa['campos_marcados'].get(bloco, [])
+        total = len(itens)
+        for c in CATALOGO[bloco]['campos']:
+            if c['key'] not in marcados:
+                continue
+            if c['fixo']:
+                preenchidos = total if (mapa.get('fixos') or {}).get(c['key']) else sum(
+                    1 for i in itens if i.get(c['key']) not in (None, ''))
+            else:
+                preenchidos = sum(1 for i in itens if i.get(c['key']) not in (None, '', '-'))
+            out.append({'bloco': bloco, 'campo': c['key'], 'label': c['label'], 'total': total,
+                        'preenchidos': preenchidos, 'vazios': total - preenchidos})
+    return out
+
+
+def verificar_pacote(original: bytes, saida: bytes):
+    """Garante que o arquivo gerado não perdeu nada do original (gráficos, tabela dinâmica, comentários...)."""
+    from xml.dom import minidom  # noqa: F401  (valida XML bem formado sem dependências extras)
+    import xml.etree.ElementTree as ET
+    a = zipfile.ZipFile(io.BytesIO(original))
+    b = zipfile.ZipFile(io.BytesIO(saida))
+    faltando = set(a.namelist()) - set(b.namelist()) - {'xl/calcChain.xml'}
+    if faltando:
+        raise ErroPlanilha('A planilha gerada perdeu partes do original (ex.: ' + ', '.join(sorted(faltando)[:3]) + ').')
+    for n in b.namelist():
+        if n.endswith(('.xml', '.rels')):
+            try:
+                ET.fromstring(b.read(n))
+            except ET.ParseError as e:
+                raise ErroPlanilha(f'A planilha gerada ficou inválida em {n}: {e}')
+    ct = b.read('[Content_Types].xml').decode('utf-8')
+    for parte in re.findall(r'PartName="/([^"]+)"', ct):
+        if parte not in b.namelist():
+            raise ErroPlanilha(f'A planilha gerada referencia uma parte inexistente: {parte}.')
+
+
 # ==============================================================================
 # GERAÇÃO
 # ==============================================================================
@@ -728,7 +773,7 @@ def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date, usuar
 
     dados = coletar_dados(inicio, fim, mapa.get('fixos'), mapa.get('opcoes'))
     resumo = {'registros': len(dados['linhas']), 'participantes': len(dados['participantes']),
-              'avisos': list(dados['avisos']), 'ignoradas': []}
+              'avisos': list(dados['avisos']), 'ignoradas': [], 'cobertura': cobertura(dados, mapa)}
 
     # 1) Parâmetros (células únicas)
     cfg = mapa.get('blocos', {}).get(BLOCO_PARAMETRO, {})
@@ -768,4 +813,6 @@ def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date, usuar
             valores[ini + i] = vals
         resumo['ignoradas'] += pl.escrever_aba(aba, ini, set(cols.values()), valores, estilos)
     resumo['tags'] = pl.substituir_tags(valores_tags(inicio, fim, dados, usuario))
-    return pl.salvar(), resumo
+    saida = pl.salvar()
+    verificar_pacote(dados_xlsx, saida)
+    return saida, resumo

@@ -190,3 +190,48 @@ class ControleTreinamentoTests(TestCase):
         r = self.client.get(reverse('procedures:templates_config'))
         self.assertContains(r, '{{TOTAL_TREINAMENTOS}}')
         self.assertContains(r, '{{PERIODO_INICIO}}')
+
+    def test_padrao_marca_todos_os_campos_ate_personalizar(self):
+        self.client.login(username='adm', password='pw')
+        with open(BASE, 'rb') as f:  # upload sem nunca ter salvo a marcação
+            self.client.post(reverse('procedures:controle_treinamento_upload'),
+                             {'arquivo': SimpleUploadedFile('FOR.092.R2.xlsx', f.read())})
+        r = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
+        self.assertEqual(r.status_code, 200)
+        wb = openpyxl.load_workbook(io.BytesIO(r.content))
+        ws = wb['Controle de Treinamento']
+        self.assertEqual(ws['L4'].value, 'Treinamento')           # categoria
+        self.assertEqual(ws['R4'].value, 'DOC.032')               # código
+        self.assertEqual(ws['AA4'].value, 'Não')                  # necessita eficácia
+        self.assertEqual(wb['Dashboard']['C6'].value.date(), date(2026, 6, 1))
+        self.assertEqual(wb['Banco de Dados']['B3'].value, 'MARIA DA SILVA')
+
+    def test_volume_real_integridade_e_cobertura(self):
+        import time
+        colabs = Colaborador.objects.bulk_create([
+            Colaborador(nome_completo=f'COLAB {i:03d}', matricula=f'M{i}', cpf=f'{9000000000 + i}', grupo='Produtivo',
+                        cargo='OPERADOR', is_active=True) for i in range(300)])
+        regs = [RegistroTreinamento(colaborador=colabs[i % 300], procedimento=self.proc, tipo='PROCEDIMENTO',
+                                    revisao_treinada='01', data_treinamento=date(2026, 1 + i % 11, 1 + i % 27),
+                                    carga_horaria='00:30', facilitador_fornecedor='FAC', metodologia_treinamento='Tradicional',
+                                    necessita_avaliacao_eficacia=bool(i % 5 == 0)) for i in range(3763)]
+        RegistroTreinamento.objects.bulk_create(regs)
+        _, m = self._mapa_base()
+        t0 = time.time()
+        saida, resumo = svc.gerar_controle(open(BASE, 'rb').read(), m, date(2026, 1, 1), date(2026, 12, 2))
+        self.assertLess(time.time() - t0, 30)
+        self.assertGreaterEqual(resumo['registros'], 3763)
+        orig, novo = zipfile.ZipFile(BASE), zipfile.ZipFile(io.BytesIO(saida))
+        self.assertEqual(set(orig.namelist()) - set(novo.namelist()), {'xl/calcChain.xml'})
+        for n in novo.namelist():  # gráficos, tabela dinâmica, comentários, imagens seguem idênticos
+            if n.startswith(('xl/charts/', 'xl/pivot', 'xl/drawings/', 'xl/media/', 'xl/comments', 'xl/tables/')) \
+                    and n != 'xl/pivotCache/pivotCacheDefinition1.xml':  # esta só ganha refreshOnLoad
+                self.assertEqual(orig.read(n), novo.read(n), n)
+        wb = openpyxl.load_workbook(io.BytesIO(saida), read_only=True)
+        ctl = [r for r in wb['Controle de Treinamento'].iter_rows(min_row=4, max_row=7000, max_col=30, values_only=True) if r[15]]
+        banco = {r[0] for r in wb['Banco de Dados'].iter_rows(min_row=2, max_col=9, values_only=True) if r[0]}
+        self.assertEqual(len(ctl), resumo['registros'])
+        self.assertTrue({r[1] for r in ctl if r[1]} <= banco)  # todo CPF da planilha existe no Banco de Dados (busca nunca falha)
+        cob = {c['campo']: c for c in resumo['cobertura'] if c['bloco'] == 'TREINAMENTO'}
+        self.assertEqual(cob['facilitador']['vazios'], cob['facilitador']['total'] - cob['facilitador']['preenchidos'])
+        self.assertEqual(cob['cpf']['vazios'], 1)  # o colaborador sem CPF do setUpTestData
