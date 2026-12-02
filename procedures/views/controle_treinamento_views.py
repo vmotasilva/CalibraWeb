@@ -203,6 +203,7 @@ def controle_config_view(request):
         'template': t, 'mapa': mapa, 'blocos': blocos, 'abas': planilha.nomes_abas() if planilha else [],
         'tem_arquivo': bool(planilha), 'problemas': problemas, 'pronto': pronto,
         'inicio': inicio.isoformat(), 'fim': fim.isoformat(),
+        'tags_documento': svc.TAGS_DOCUMENTO,
         'qtd_erros': sum(p['nivel'] == 'erro' for p in problemas),
         'qtd_avisos': sum(p['nivel'] == 'aviso' for p in problemas),
     })
@@ -290,7 +291,8 @@ def controle_gerar_view(request):
         messages.error(request, 'Envie o arquivo base do Controle de Treinamento antes de extrair.')
         return redirect('procedures:controle_treinamento_config')
     try:
-        saida, resumo = svc.gerar_controle(dados, _mapa(t), ini, fim)
+        saida, resumo = svc.gerar_controle(dados, _mapa(t), ini, fim,
+                                        request.user.get_full_name() or request.user.get_username())
     except svc.ErroPlanilha as e:
         messages.error(request, str(e))
         return redirect('procedures:controle_treinamento_config')
