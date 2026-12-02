@@ -15,24 +15,89 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid px-4 py-4" style="max-width: 1200px;">
-    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-3 border-bottom gap-3">
+<div class="container-fluid px-4 py-4" style="max-width: 980px;">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
         <div>
-            <span class="badge bg-success bg-opacity-10 text-success px-3 py-2 rounded-pill"><i class="bi bi-table me-1"></i> Treinamentos</span>
-            <h2 class="h3 fw-bold text-dark mt-2 mb-1">Controle de Treinamento — {{ template.codigo|default:"FOR.092" }}</h2>
-            <p class="text-muted mb-0">Defina os campos do Calibra que alimentam a planilha, envie o arquivo (substituível a cada revisão) e extraia qualquer período.</p>
+            <h2 class="h3 fw-bold text-dark mb-1"><i class="bi bi-table text-success me-1"></i> Controle de Treinamento <span class="text-muted fs-6">{{ template.codigo|default:"FOR.092" }}</span></h2>
+            <p class="text-muted mb-0">Extrai da base do Calibra todos os treinamentos de um período, direto no formulário oficial.</p>
         </div>
-        <a href="{% url 'procedures:templates_config' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Templates de Documentos</a>
+        <a href="{% url 'procedures:templates_config' %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i> Templates de Documentos</a>
     </div>
 
     {% if messages %}{% for m in messages %}
     <div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags|default:'info' }}{% endif %} py-2">{{ m }}</div>
     {% endfor %}{% endif %}
 
+    {% if tem_arquivo %}
+    <!-- EXTRAIR -->
+    <div class="ct-card bg-white p-4 mb-3 border-success border-2">
+        <h5 class="fw-bold mb-3"><i class="bi bi-file-earmark-excel-fill text-success me-1"></i> Extrair período</h5>
+        <form method="get" action="{% url 'procedures:controle_treinamento_gerar' %}" class="row g-2 align-items-end">
+            <div class="col-6 col-md-3"><label class="small text-muted">De</label><input type="date" id="ctIni" name="inicio" class="form-control" value="{{ inicio }}" required></div>
+            <div class="col-6 col-md-3"><label class="small text-muted">Até</label><input type="date" id="ctFim" name="fim" class="form-control" value="{{ fim }}" required></div>
+            <div class="col-12 col-md-6 d-flex gap-2 flex-wrap">
+                <button type="button" class="btn btn-sm btn-outline-secondary js-preset" data-p="mes">Este mês</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary js-preset" data-p="mesant">Mês anterior</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary js-preset" data-p="ano">Este ano</button>
+            </div>
+            <div class="col-12 mt-3">
+                <button class="btn btn-success btn-lg" {% if not pronto %}disabled{% endif %}><i class="bi bi-download me-1"></i> Gerar planilha</button>
+                {% if not pronto %}<span class="text-danger small ms-2">Há {{ qtd_erros }} campo(s) sem posição no arquivo — abra <strong>Avançado</strong> abaixo.</span>{% endif %}
+            </div>
+        </form>
+        <div id="ctPrevia" class="mt-3 small"></div>
+    </div>
+    {% endif %}
+
+    <!-- ARQUIVO -->
+    <div class="ct-card bg-white p-4 mb-3">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+            <div>
+                <h6 class="fw-bold mb-1">Arquivo do formulário</h6>
+                {% if tem_arquivo %}
+                <i class="bi bi-filetype-xlsx text-success fs-5 align-middle"></i> <strong>{{ template.nome_arquivo_original|default:template.codigo }}</strong>
+                <span class="text-muted small ms-1">· {{ template.atualizado_em|date:"d/m/Y H:i" }}</span>
+                <a class="ms-2 small" href="{% url 'procedures:template_config_download' template.id %}">Baixar</a>
+                {% if qtd_erros %}<span class="badge bg-danger ms-2">{{ qtd_erros }} pendência(s)</span>
+                {% elif qtd_avisos %}<span class="badge bg-warning text-dark ms-2">{{ qtd_avisos }} aviso(s)</span>
+                {% else %}<span class="badge bg-success ms-2">Campos localizados</span>{% endif %}
+                {% else %}
+                <span class="text-muted small">Envie o formulário (.xlsx). Ele é preservado integralmente: formatação, fórmulas, gráficos e tabela dinâmica.</span>
+                {% endif %}
+            </div>
+            <form method="post" action="{% url 'procedures:controle_treinamento_upload' %}" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
+                {% csrf_token %}
+                <input type="file" name="arquivo" accept=".xlsx" class="form-control form-control-sm" style="max-width: 300px;" required>
+                <button class="btn btn-sm btn-success text-nowrap"><i class="bi bi-cloud-arrow-up-fill me-1"></i> {% if tem_arquivo %}Nova revisão{% else %}Enviar{% endif %}</button>
+            </form>
+        </div>
+        {% if tem_arquivo %}<div class="text-muted small mt-2">Revisou o formulário? Envie o novo arquivo: os campos são reencontrados pelo cabeçalho automaticamente.</div>{% endif %}
+    </div>
+
+    <!-- VALORES FIXOS -->
+    <form method="post" class="ct-card bg-white p-4 mb-3">
+        {% csrf_token %}<input type="hidden" name="acao" value="salvar_fixos">
+        <h6 class="fw-bold mb-1">Valores fixos</h6>
+        <div class="text-muted small mb-2">Dados que o Calibra não guarda por registro; entram iguais em todas as linhas.</div>
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3"><label class="small text-muted">Estado da unidade</label><input class="form-control form-control-sm" name="fixo__estado_unidade" placeholder="BA - Bahia" value="{{ mapa.fixos.estado_unidade }}"></div>
+            <div class="col-md-4"><label class="small text-muted">Empresa</label><input class="form-control form-control-sm" name="fixo__empresa" placeholder="Tecnolens - BA" value="{{ mapa.fixos.empresa }}"></div>
+            <div class="col-md-3"><label class="small text-muted">Vínculo</label><input class="form-control form-control-sm" name="fixo__vinculo" placeholder="CLT" value="{{ mapa.fixos.vinculo }}"></div>
+            <div class="col-md-2"><button class="btn btn-sm btn-primary w-100">Salvar</button></div>
+        </div>
+    </form>
+
+    <!-- AVANÇADO -->
+    <div class="accordion mb-5" id="ctAvancado">
+        <div class="accordion-item">
+            <h2 class="accordion-header"><button class="accordion-button {% if not qtd_erros %}collapsed{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#ctAv">
+                <i class="bi bi-sliders me-2"></i> Avançado: campos, posições no arquivo e tags</button></h2>
+            <div id="ctAv" class="accordion-collapse collapse {% if qtd_erros %}show{% endif %}" data-bs-parent="#ctAvancado">
+                <div class="accordion-body">
     <!-- 1. CAMPOS DEFINIDOS -->
-    <form method="post" class="ct-card bg-white p-4 mb-4">
+    <form method="post" class="border rounded p-3 mb-3">
         {% csrf_token %}<input type="hidden" name="acao" value="salvar_campos">
-        <div class="d-flex align-items-center gap-2 mb-1"><span class="ct-step">1</span><h5 class="mb-0 fw-bold">Campos definidos</h5></div>
+        <div class="d-flex align-items-center gap-2 mb-1"><h6 class="mb-0 fw-bold">Campos que o Calibra preenche</h6></div>
         <p class="text-muted small mb-3">Marque o que deve ser preenchido na planilha. Campos desmarcados ficam intactos no arquivo (ex.: colunas com fórmula). A marcação é mantida quando o arquivo é substituído por uma nova revisão.</p>
 
         {% for b in blocos %}
@@ -46,10 +111,6 @@
                            onchange="this.closest('.ct-field').classList.toggle('off', !this.checked)">
                     {{ c.label }}{% if c.obrigatorio %} <span class="ct-req" title="Recomendado">*</span>{% endif %}
                     {% if c.ajuda %}<div class="text-muted" style="font-size:.75rem;">{{ c.ajuda }}</div>{% endif %}
-                    {% if c.fixo %}
-                    <input type="text" class="form-control form-control-sm mt-1" placeholder="Valor fixo"
-                           name="fixo__{{ c.key }}" value="{% if c.key == 'estado_unidade' %}{{ mapa.fixos.estado_unidade }}{% elif c.key == 'empresa' %}{{ mapa.fixos.empresa }}{% else %}{{ mapa.fixos.vinculo }}{% endif %}">
-                    {% endif %}
                 </label>
             </div>
             {% endfor %}
@@ -71,31 +132,12 @@
         </div>
     </form>
 
-    <!-- 2. ARQUIVO -->
-    <div class="ct-card bg-white p-4 mb-4">
-        <div class="d-flex align-items-center gap-2 mb-1"><span class="ct-step">2</span><h5 class="mb-0 fw-bold">Arquivo base do formulário</h5></div>
-        {% if tem_arquivo %}
-        <p class="mb-2"><i class="bi bi-filetype-xlsx text-success fs-4 align-middle"></i>
-            <strong>{{ template.nome_arquivo_original|default:template.codigo }}</strong>
-            <span class="text-muted small ms-2">atualizado em {{ template.atualizado_em|date:"d/m/Y H:i" }}</span>
-            <a class="ms-3 small" href="{% url 'procedures:template_config_download' template.id %}">Baixar</a></p>
-        <p class="text-muted small mb-2">O formulário foi revisado? Envie o novo arquivo: os campos marcados são procurados pelo texto do cabeçalho e realinhados automaticamente; o que não for encontrado fica sinalizado abaixo.</p>
-        {% else %}
-        <p class="text-muted small mb-2">Envie o arquivo (.xlsx) do Controle de Treinamento. Ele é preservado integralmente: formatação, fórmulas, gráficos e tabela dinâmica.</p>
-        {% endif %}
-        <form method="post" action="{% url 'procedures:controle_treinamento_upload' %}" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
-            {% csrf_token %}
-            <input type="file" name="arquivo" accept=".xlsx" class="form-control" style="max-width: 420px;" required>
-            <button class="btn btn-success"><i class="bi bi-cloud-arrow-up-fill me-1"></i> {% if tem_arquivo %}Substituir (nova revisão){% else %}Enviar arquivo{% endif %}</button>
-        </form>
-    </div>
-
+{% if tem_arquivo %}
     <!-- 3. POSIÇÕES -->
-    {% if tem_arquivo %}
-    <form method="post" class="ct-card bg-white p-4 mb-4">
+        <form method="post" class="border rounded p-3 mb-3">
         {% csrf_token %}<input type="hidden" name="acao" value="salvar_posicoes">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
-            <div class="d-flex align-items-center gap-2"><span class="ct-step">3</span><h5 class="mb-0 fw-bold">Posição dos campos no arquivo</h5></div>
+            <div class="d-flex align-items-center gap-2"><h6 class="mb-0 fw-bold">Onde cada campo fica no arquivo</h6></div>
             <div>
                 {% if qtd_erros %}<span class="badge bg-danger">{{ qtd_erros }} pendência(s)</span>{% endif %}
                 {% if qtd_avisos %}<span class="badge bg-warning text-dark">{{ qtd_avisos }} aviso(s)</span>{% endif %}
@@ -151,10 +193,11 @@
         </div>
     </form>
 
+{% endif %}
     <!-- TAGS DINÂMICAS -->
-    <div class="ct-card bg-white p-4 mb-4">
-        <h5 class="fw-bold mb-1"><i class="bi bi-code-slash text-primary me-1"></i> Tags dinâmicas do documento</h5>
-        <p class="text-muted small mb-3">Digite a tag em qualquer célula, título, cabeçalho ou rodapé do arquivo (ex.: <code>Período: {% templatetag openvariable %}PERIODO{% templatetag closevariable %}</code>). Na extração ela é trocada pelo valor. Clique para copiar. Dados de treinamento e colaboradores continuam entrando pelos <strong>campos definidos</strong> (passos 1 a 3).</p>
+    <div class="border rounded p-3">
+        <h6 class="fw-bold mb-1"><i class="bi bi-code-slash text-primary me-1"></i> Tags dinâmicas do documento</h6>
+        <p class="text-muted small mb-3">Digite a tag em qualquer célula, título, cabeçalho ou rodapé do arquivo (ex.: <code>Período: {% templatetag openvariable %}PERIODO{% templatetag closevariable %}</code>). Na extração ela é trocada pelo valor. Clique para copiar. Dados de treinamento e colaboradores continuam entrando pelos <strong>campos definidos</strong> (acima).</p>
         <div class="row g-2">
             {% for tag, desc in tags_documento %}
             <div class="col-md-6 col-lg-4"><div class="ct-field h-100">
@@ -166,19 +209,10 @@
         <div class="text-muted small mt-2">Dica: se o Excel quebrar a tag em partes de formatação diferentes, digite-a de novo com um único formato.</div>
     </div>
 
-    <!-- 4. EXTRAÇÃO -->
-    <div class="ct-card bg-white p-4 mb-5">
-        <div class="d-flex align-items-center gap-2 mb-1"><span class="ct-step">4</span><h5 class="mb-0 fw-bold">Extrair período</h5></div>
-        <p class="text-muted small mb-3">Inclui todo treinamento cadastrado no Calibra cuja <strong>data do treinamento</strong> esteja no período (colaboradores e participantes externos), mais o Banco de Dados dos participantes. A planilha é recalculada ao abrir no Excel.</p>
-        <form method="get" action="{% url 'procedures:controle_treinamento_gerar' %}" class="row g-2 align-items-end">
-            <div class="col-md-3"><label class="small text-muted">De</label><input type="date" id="ctIni" name="inicio" class="form-control" value="{{ inicio }}" required></div>
-            <div class="col-md-3"><label class="small text-muted">Até</label><input type="date" id="ctFim" name="fim" class="form-control" value="{{ fim }}" required></div>
-            <div class="col-md-6"><button class="btn btn-success" {% if not pronto %}disabled title="Resolva as pendências de posição para extrair"{% endif %}>
-                <i class="bi bi-file-earmark-excel-fill me-1"></i> Gerar planilha</button></div>
-        </form>
-        <div id="ctPrevia" class="mt-3 small"></div>
+                </div>
+            </div>
+        </div>
     </div>
-    {% endif %}
 </div>
 {% endblock %}
 
@@ -231,6 +265,15 @@
                 out.innerHTML = h;
             });
     }
+    function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+    document.querySelectorAll('.js-preset').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var h = new Date(), y = h.getFullYear(), m = h.getMonth(), p = b.dataset.p;
+            var a = p === 'mes' ? new Date(y, m, 1) : p === 'mesant' ? new Date(y, m - 1, 1) : new Date(y, 0, 1);
+            var z = p === 'mes' ? h : p === 'mesant' ? new Date(y, m, 0) : h;
+            ini.value = iso(a); fim.value = iso(z); previa();
+        });
+    });
     ini.addEventListener('change', previa); fim.addEventListener('change', previa); previa();
 })();
 </script>
