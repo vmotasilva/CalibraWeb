@@ -51,13 +51,18 @@ def _bytes_template(t):
     return None
 
 
-def _mapa(t):
+def _mapa(t, planilha=None):
+    """Mapeamento do template. Enquanto ninguém personalizar a marcação, valem TODOS os campos do Calibra."""
     base = svc.mapeamento_vazio()
     if t and t.mapeamento_campos:
         base.update({k: v for k, v in t.mapeamento_campos.items() if k in base})
-        for b in svc.CATALOGO:
-            base['campos_marcados'].setdefault(b, [])
         base['opcoes'] = {**svc.OPCOES_PADRAO, **(base.get('opcoes') or {})}
+    if not base.get('personalizado'):
+        base['campos_marcados'] = svc.todos_os_campos()
+    for b in svc.CATALOGO:
+        base['campos_marcados'].setdefault(b, [])
+    if planilha:  # completa, em memória, o que ainda não tem posição (cabeçalho -> coluna)
+        svc.sugerir_mapeamento(planilha, base)
     return base
 
 
@@ -104,8 +109,8 @@ def controle_config_view(request):
     if request.method == 'POST':
         acao = request.POST.get('acao')
         t = _garantir_template(request)
-        mapa = _mapa(t)
         planilha = _planilha(t)
+        mapa = _mapa(t)
 
         if acao == 'salvar_campos':
             novos = {}
@@ -113,6 +118,7 @@ def controle_config_view(request):
                 escolhidos = set(request.POST.getlist(f'campo__{b}'))
                 novos[b] = [c['key'] for c in d['campos'] if c['key'] in escolhidos]
             mapa['campos_marcados'] = novos
+            mapa['personalizado'] = True
             mapa['fixos'] = {k: request.POST.get(f'fixo__{k}', '').strip()
                              for k in ('estado_unidade', 'empresa', 'vinculo')}
             fmt = request.POST.get('cpf_formato', 'numero')
@@ -129,6 +135,15 @@ def controle_config_view(request):
             t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
             messages.success(request, 'Campos definidos salvos.' + (
                 '' if planilha else ' Envie o arquivo base para definir a posição de cada campo.'))
+
+        elif acao == 'marcar_todos':
+            mapa['campos_marcados'] = svc.todos_os_campos()
+            mapa['personalizado'] = True
+            if planilha:
+                svc.sugerir_mapeamento(planilha, mapa)
+            t.mapeamento_campos = mapa
+            t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
+            messages.success(request, 'Todos os campos do Calibra foram marcados.')
 
         elif acao == 'salvar_posicoes':
             if not planilha:
@@ -173,8 +188,8 @@ def controle_config_view(request):
             messages.success(request, f'Detecção automática aplicada ({n} ajuste(s) de coluna).')
         return redirect('procedures:controle_treinamento_config')
 
-    mapa = _mapa(t)
     planilha = _planilha(t)
+    mapa = _mapa(t, planilha)
     problemas = svc.validar_mapeamento(planilha, mapa) if planilha else []
     por_campo = {(p['bloco'], p['campo']): p for p in problemas}
 
@@ -273,10 +288,11 @@ def controle_previa_api(request):
     ini, fim = _data(request.GET.get('inicio')), _data(request.GET.get('fim'))
     if not ini or not fim or fim < ini:
         return JsonResponse({'erro': 'Período inválido.'}, status=400)
-    mapa = _mapa(t)
+    mapa = _mapa(t, _planilha(t))
     d = svc.coletar_dados(ini, fim, mapa.get('fixos'), mapa.get('opcoes'))
     return JsonResponse({'registros': len(d['linhas']), 'participantes': len(d['participantes']),
-                         'avisos': d['avisos'][:30], 'total_avisos': len(d['avisos'])})
+                         'avisos': d['avisos'][:30], 'total_avisos': len(d['avisos']),
+                         'cobertura': svc.cobertura(d, mapa)})
 
 
 @login_required
@@ -291,7 +307,7 @@ def controle_gerar_view(request):
         messages.error(request, 'Envie o arquivo base do Controle de Treinamento antes de extrair.')
         return redirect('procedures:controle_treinamento_config')
     try:
-        saida, resumo = svc.gerar_controle(dados, _mapa(t), ini, fim,
+        saida, resumo = svc.gerar_controle(dados, _mapa(t, svc.Planilha(dados)), ini, fim,
                                         request.user.get_full_name() or request.user.get_username())
     except svc.ErroPlanilha as e:
         messages.error(request, str(e))
