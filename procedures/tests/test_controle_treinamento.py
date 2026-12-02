@@ -1,0 +1,168 @@
+# -*- coding: utf-8 -*-
+"""Controle de Treinamento (FOR.092): campos definidos, upload/substituição e extração por período."""
+import io
+import os
+import re
+import zipfile
+from datetime import date
+
+import openpyxl
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+
+from organization.models import Setor
+from procedures.models import Procedimento, RegistroTreinamento, ParticipanteExterno, TemplateDocumentoTreinamento
+from procedures.services import controle_treinamento_service as svc
+from rh.models import Colaborador
+
+BASE = os.path.join(settings.BASE_DIR, 'FOR.092.r02_Controle_de_Treinamento.xlsx')
+User = get_user_model()
+
+
+def _marcar_tudo():
+    return {b: [c['key'] for c in d['campos']] for b, d in svc.CATALOGO.items()}
+
+
+class ControleTreinamentoTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_superuser('adm', 'a@a.com', 'pw')
+        setor = Setor.objects.create(nome='Qualidade')
+        cls.colab = Colaborador.objects.create(nome_completo='MARIA DA SILVA', matricula='236', cpf='329.988.698-31',
+                                               cargo='ASSISTENTE', setor=setor, grupo='Administrativo', is_active=True)
+        cls.proc = Procedimento.objects.create(codigo='DOC.032', nome='Política da Qualidade', numero_revisao='1',
+                                               area_conhecimento='Qualidade')
+        ext = ParticipanteExterno.objects.create(nome_completo='JOAO EXTERNO', cpf='111.222.333-44', empresa='Fornecedor X')
+        RegistroTreinamento.objects.create(colaborador=cls.colab, procedimento=cls.proc, tipo='PROCEDIMENTO',
+                                           revisao_treinada='01', data_treinamento=date(2026, 6, 4),
+                                           carga_horaria='01:40', facilitador_fornecedor='VINICIUS', custo_treinamento=10)
+        RegistroTreinamento.objects.create(participante_externo=ext, tipo='REUNIAO', titulo_treinamento='Alinhamento <A&B>',
+                                           data_treinamento=date(2026, 6, 20))
+        sem_cpf = Colaborador.objects.create(nome_completo='SEM CPF', matricula='900', cpf=None, grupo='Produtivo',
+                                             setor=setor, is_active=True)
+        RegistroTreinamento.objects.create(colaborador=sem_cpf, tipo='OUTRO', titulo_treinamento='Sem vínculo',
+                                           data_treinamento=date(2026, 6, 21))
+        RegistroTreinamento.objects.create(colaborador=cls.colab, procedimento=cls.proc, tipo='PROCEDIMENTO',
+                                           data_treinamento=date(2026, 7, 2))  # fora do período
+        RegistroTreinamento.objects.create(colaborador=cls.colab, procedimento=cls.proc, tipo='PROCEDIMENTO',
+                                           data_treinamento=None)  # ainda não treinado
+
+    def _mapa_base(self):
+        pl = svc.Planilha(open(BASE, 'rb').read())
+        m = svc.mapeamento_vazio()
+        m['campos_marcados'] = _marcar_tudo()
+        m['fixos'] = {'estado_unidade': 'BA - Bahia', 'empresa': 'Tecnolens - BA', 'vinculo': 'CLT'}
+        svc.sugerir_mapeamento(pl, m)
+        return pl, m
+
+    def test_deteccao_automatica_pelo_cabecalho(self):
+        pl, m = self._mapa_base()
+        t = m['blocos']['TREINAMENTO']['colunas']
+        self.assertEqual((t['cpf']['ref'], t['titulo']['ref'], t['data_inicio']['ref'], t['carga_horaria']['ref']),
+                         ('B', 'P', 'T', 'X'))
+        self.assertEqual(m['blocos']['COLABORADOR']['colunas']['nome']['ref'], 'B')
+        self.assertEqual(m['blocos']['PARAMETRO']['celulas']['periodo_fim']['ref'], 'C7')
+        self.assertEqual(svc.validar_mapeamento(pl, m), [])
+
+    def test_extracao_inclui_todos_os_treinamentos_do_periodo(self):
+        _, m = self._mapa_base()
+        saida, resumo = svc.gerar_controle(open(BASE, 'rb').read(), m, date(2026, 6, 1), date(2026, 6, 30))
+        self.assertEqual(resumo['registros'], 3)
+        self.assertEqual(resumo['participantes'], 3)
+        self.assertEqual(len(resumo['avisos']), 1)  # registro sem CPF
+        self.assertIsNone(zipfile.ZipFile(io.BytesIO(saida)).testzip())
+
+        wb = openpyxl.load_workbook(io.BytesIO(saida))
+        ws = wb['Controle de Treinamento']
+        self.assertEqual(ws['B4'].value, 32998869831)
+        self.assertEqual(ws['P4'].value, 'DOC.032 - Política da Qualidade - REV01')
+        self.assertEqual(ws['R4'].value, 'DOC.032')
+        self.assertEqual(ws['S4'].value, 1)
+        self.assertEqual(ws['T4'].value.date(), date(2026, 6, 4))
+        self.assertEqual(ws['K4'].value, 'BA - Bahia')
+        self.assertAlmostEqual(ws['X4'].value.hour * 60 + ws['X4'].value.minute, 100)
+        self.assertEqual(ws['P5'].value, 'Alinhamento <A&B>')
+        self.assertEqual(ws['L5'].value, 'Reunião')
+        self.assertEqual(ws['B6'].value, None)  # sem CPF
+        self.assertIsNone(ws['P7'].value)       # nada do mês seguinte / sem data
+        # fórmulas do template preservadas
+        self.assertIn('XLOOKUP', ws['C4'].value)
+        self.assertIn('$X4*24', ws['Z4'].value)
+        # Banco de dados e período
+        bd = wb['Banco de Dados']
+        self.assertEqual([bd['B2'].value, bd['B3'].value], ['JOAO EXTERNO', 'MARIA DA SILVA'])
+        self.assertEqual(bd['C2'].value, 'Fornecedor X')
+        self.assertEqual(wb['Dashboard']['C6'].value.date(), date(2026, 6, 1))
+        self.assertEqual(wb['Dashboard']['C7'].value.date(), date(2026, 6, 30))
+
+    def test_formatacao_e_estrutura_originais_preservadas(self):
+        _, m = self._mapa_base()
+        saida, _ = svc.gerar_controle(open(BASE, 'rb').read(), m, date(2026, 6, 1), date(2026, 6, 30))
+        orig, novo = zipfile.ZipFile(BASE), zipfile.ZipFile(io.BytesIO(saida))
+        faltando = set(orig.namelist()) - set(novo.namelist())
+        self.assertEqual(faltando, {'xl/calcChain.xml'})  # único descarte (recriado pelo Excel)
+        # estilos, temas, validações de dados e cabeçalho/rodapé intactos
+        self.assertEqual(orig.read('xl/styles.xml'), novo.read('xl/styles.xml'))
+        a = orig.read('xl/worksheets/sheet4.xml').decode()
+        b = novo.read('xl/worksheets/sheet4.xml').decode()
+        for trecho in (r'<x:dataValidations.*?</x:dataValidations>', r'<x:headerFooter.*?</x:headerFooter>',
+                       r'<x:cols>.*?</x:cols>', r'<x:protectedRanges>.*?</x:protectedRanges>'):
+            self.assertEqual(re.search(trecho, a, re.S).group(0), re.search(trecho, b, re.S).group(0))
+        self.assertIn('fullCalcOnLoad="1"', novo.read('xl/workbook.xml').decode())
+
+    def test_substituicao_de_revisao_realinha_colunas_pelo_cabecalho(self):
+        pl, m = self._mapa_base()
+        # "nova revisão": insere uma coluna nova antes de "Título" => tudo desloca uma coluna
+        zin = zipfile.ZipFile(BASE)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zout:
+            for n in zin.namelist():
+                d = zin.read(n)
+                if n == 'xl/worksheets/sheet4.xml':
+                    x = d.decode()
+
+                    def desloca(mm):
+                        col, lin = mm.group(1), mm.group(2)
+                        num = svc.col_para_num(col)
+                        return f'r="{svc.num_para_col(num + 1) if num >= 16 else col}{lin}"'
+                    x = re.sub(r'r="([A-Z]+)(\d+)"', desloca, x)
+                    d = x.encode()
+                zout.writestr(n, d)
+        pl2 = svc.Planilha(buf.getvalue())
+        probs = svc.validar_mapeamento(pl2, m)
+        self.assertTrue(any(p['campo'] == 'titulo' and p['sugestao'] == 'Q' for p in probs))
+        self.assertGreater(svc.realinhar(pl2, m), 0)
+        self.assertEqual(m['blocos']['TREINAMENTO']['colunas']['titulo']['ref'], 'Q')
+        self.assertEqual([p for p in svc.validar_mapeamento(pl2, m) if p['nivel'] == 'erro'], [])
+
+    def test_fluxo_pelas_views(self):
+        self.client.login(username='adm', password='pw')
+        url = reverse('procedures:controle_treinamento_config')
+        self.assertEqual(self.client.get(url).status_code, 200)
+        # 1) marca campos antes do upload
+        post = {'acao': 'salvar_campos', 'cpf_formato': 'numero', 'fixo__estado_unidade': 'BA - Bahia'}
+        r = self.client.post(url, {**post, 'campo__TREINAMENTO': ['cpf', 'titulo', 'data_inicio'],
+                                   'campo__COLABORADOR': ['cpf', 'nome'], 'campo__PARAMETRO': ['periodo_inicio', 'periodo_fim']})
+        self.assertEqual(r.status_code, 302)
+        t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
+        self.assertEqual(t.mapeamento_campos['campos_marcados']['TREINAMENTO'], ['cpf', 'titulo', 'data_inicio'])
+        # 2) upload; posições são detectadas
+        with open(BASE, 'rb') as f:
+            r = self.client.post(reverse('procedures:controle_treinamento_upload'),
+                                 {'arquivo': SimpleUploadedFile('FOR.092.R2 - Controle de Treinamento.xlsx', f.read())})
+        t.refresh_from_db()
+        self.assertEqual(t.codigo, 'FOR.092.r02')
+        self.assertEqual(t.mapeamento_campos['blocos']['TREINAMENTO']['colunas']['titulo']['ref'], 'P')
+        self.assertEqual(self.client.get(url).status_code, 200)
+        # prévia e geração
+        r = self.client.get(reverse('procedures:controle_treinamento_previa'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
+        self.assertEqual(r.json()['registros'], 3)
+        r = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('FOR.092.r02_Controle_de_Treinamento_20260601_20260630.xlsx', r['Content-Disposition'])
+        wb = openpyxl.load_workbook(io.BytesIO(r.content))
+        self.assertEqual(wb['Controle de Treinamento']['P4'].value, 'DOC.032 - Política da Qualidade - REV01')
+        self.assertIsNone(wb['Controle de Treinamento']['L4'].value)  # campo não marcado não é preenchido

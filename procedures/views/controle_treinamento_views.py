@@ -1,0 +1,301 @@
+# -*- coding: utf-8 -*-
+"""
+Controle de Treinamento (FOR.092) - template com campos definidos.
+
+Fluxo:
+  1. Marcar os campos do Calibra que devem constar na planilha (antes do upload);
+  2. Enviar o arquivo base (e substituí-lo a cada revisão do formulário);
+  3. Conferir a posição de cada campo (aba/coluna/célula) - detectada pelo cabeçalho;
+  4. Extrair um período: todo treinamento cadastrado no Calibra entra na planilha.
+"""
+
+import base64
+import os
+import re
+from datetime import date, datetime
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.files.base import ContentFile
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import redirect, render
+from django.views.decorators.http import require_POST
+
+from procedures.models import TemplateDocumentoTreinamento
+from procedures.services import controle_treinamento_service as svc
+
+FUNCAO = 'CONTROLE_TREINAMENTO'
+XLSX_CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+
+# ------------------------------------------------------------------ helpers --
+
+def _template_atual():
+    return (TemplateDocumentoTreinamento.objects
+            .filter(funcao=FUNCAO, tipo_arquivo='xlsx')
+            .order_by('-ativo', '-atualizado_em').first())
+
+
+def _bytes_template(t):
+    if t and t.arquivo_base64:
+        try:
+            return base64.b64decode(t.arquivo_base64)
+        except Exception:
+            pass
+    if t and t.arquivo:
+        try:
+            t.arquivo.open('rb')
+            return t.arquivo.read()
+        except Exception:
+            return None
+    return None
+
+
+def _mapa(t):
+    base = svc.mapeamento_vazio()
+    if t and t.mapeamento_campos:
+        base.update({k: v for k, v in t.mapeamento_campos.items() if k in base})
+        for b in svc.CATALOGO:
+            base['campos_marcados'].setdefault(b, [])
+        base['opcoes'] = {**svc.OPCOES_PADRAO, **(base.get('opcoes') or {})}
+    return base
+
+
+def _garantir_template(request):
+    t = _template_atual()
+    if not t:
+        t = TemplateDocumentoTreinamento.objects.create(
+            funcao=FUNCAO, codigo='FOR.092', nome='Controle de Treinamento', tipo_arquivo='xlsx',
+            ativo=True, criado_por=request.user, mapeamento_campos=svc.mapeamento_vazio(),
+            descricao='Template com campos definidos: extração de treinamentos por período.')
+    return t
+
+
+def _data(txt, padrao=None):
+    try:
+        return datetime.strptime((txt or '').strip(), '%Y-%m-%d').date()
+    except ValueError:
+        return padrao
+
+
+def _planilha(t):
+    dados = _bytes_template(t)
+    if not dados:
+        return None
+    try:
+        return svc.Planilha(dados)
+    except svc.ErroPlanilha:
+        return None
+
+
+def _colunas(planilha, aba, linha):
+    if not planilha or not planilha.aba(aba or ''):
+        return []
+    return [{'col': c, 'texto': re.sub(r'\s+', ' ', t)}
+            for c, t in sorted(planilha.linha(aba, int(linha)).items(), key=lambda kv: svc.col_para_num(kv[0]))]
+
+
+# -------------------------------------------------------------------- páginas --
+
+@login_required
+def controle_config_view(request):
+    t = _template_atual()
+
+    if request.method == 'POST':
+        acao = request.POST.get('acao')
+        t = _garantir_template(request)
+        mapa = _mapa(t)
+        planilha = _planilha(t)
+
+        if acao == 'salvar_campos':
+            novos = {}
+            for b, d in svc.CATALOGO.items():
+                escolhidos = set(request.POST.getlist(f'campo__{b}'))
+                novos[b] = [c['key'] for c in d['campos'] if c['key'] in escolhidos]
+            mapa['campos_marcados'] = novos
+            mapa['fixos'] = {k: request.POST.get(f'fixo__{k}', '').strip()
+                             for k in ('estado_unidade', 'empresa', 'vinculo')}
+            fmt = request.POST.get('cpf_formato', 'numero')
+            mapa['opcoes']['cpf_formato'] = fmt if fmt in ('numero', 'texto') else 'numero'
+            for b in svc.CATALOGO:  # descarta posição de campo desmarcado
+                cfg = mapa['blocos'].get(b, {})
+                for grp in ('colunas', 'celulas'):
+                    for k in list(cfg.get(grp, {})):
+                        if k not in novos[b]:
+                            cfg[grp].pop(k)
+            if planilha:
+                svc.sugerir_mapeamento(planilha, mapa)
+            t.mapeamento_campos = mapa
+            t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
+            messages.success(request, 'Campos definidos salvos.' + (
+                '' if planilha else ' Envie o arquivo base para definir a posição de cada campo.'))
+
+        elif acao == 'salvar_posicoes':
+            if not planilha:
+                messages.error(request, 'Envie o arquivo base antes de definir as posições.')
+            else:
+                for b, d in svc.CATALOGO.items():
+                    marcados = mapa['campos_marcados'].get(b, [])
+                    cfg = mapa['blocos'].setdefault(b, {})
+                    if d['tipo'] == 'celula':
+                        cfg['celulas'] = {}
+                        for k in marcados:
+                            aba = request.POST.get(f'cel_aba__{k}', '').strip()
+                            ref = request.POST.get(f'cel_ref__{k}', '').strip().upper()
+                            if aba and re.match(r'^[A-Z]{1,3}\d{1,7}$', ref):
+                                cfg['celulas'][k] = {'aba': aba, 'ref': ref}
+                        continue
+                    aba = request.POST.get(f'aba__{b}', '').strip()
+                    if not planilha.aba(aba):
+                        continue
+                    cfg['aba'] = aba
+                    cfg['linha_cabecalho'] = max(1, int(request.POST.get(f'linha_cab__{b}') or d['linha_cabecalho']))
+                    cfg['linha_inicial'] = max(1, int(request.POST.get(f'linha_ini__{b}') or d['linha_inicial']))
+                    cab = planilha.linha(aba, cfg['linha_cabecalho'])
+                    cfg['colunas'] = {}
+                    for k in marcados:
+                        ref = request.POST.get(f'col__{b}__{k}', '').strip().upper()
+                        if ref:
+                            cfg['colunas'][k] = {'ref': ref, 'cabecalho': cab.get(ref, '')}
+                t.mapeamento_campos = mapa
+                t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
+                probs = svc.validar_mapeamento(planilha, mapa)
+                if any(p['nivel'] == 'erro' for p in probs):
+                    messages.warning(request, 'Posições salvas, mas ainda há campos com pendência.')
+                else:
+                    messages.success(request, 'Posições dos campos salvas e validadas.')
+
+        elif acao == 'detectar' and planilha:
+            n = svc.realinhar(planilha, mapa)
+            svc.sugerir_mapeamento(planilha, mapa)
+            t.mapeamento_campos = mapa
+            t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
+            messages.success(request, f'Detecção automática aplicada ({n} ajuste(s) de coluna).')
+        return redirect('procedures:controle_treinamento_config')
+
+    mapa = _mapa(t)
+    planilha = _planilha(t)
+    problemas = svc.validar_mapeamento(planilha, mapa) if planilha else []
+    por_campo = {(p['bloco'], p['campo']): p for p in problemas}
+
+    blocos = []
+    for b, d in svc.CATALOGO.items():
+        cfg = mapa['blocos'].get(b, {})
+        marcados = mapa['campos_marcados'].get(b, [])
+        aba = cfg.get('aba')
+        campos = []
+        for c in d['campos']:
+            pos = (cfg.get('celulas', {}) if d['tipo'] == 'celula' else cfg.get('colunas', {})).get(c['key'], {})
+            campos.append({**c, 'marcado': c['key'] in marcados, 'pos': pos, 'problema': por_campo.get((b, c['key']))})
+        blocos.append({
+            'bloco': b, **{k: v for k, v in d.items() if k != 'campos'}, 'cfg': cfg, 'campos': campos,
+            'colunas': _colunas(planilha, aba, cfg.get('linha_cabecalho') or d.get('linha_cabecalho', 1)) if d['tipo'] == 'coluna' else [],
+            'linha_cabecalho': cfg.get('linha_cabecalho') or d.get('linha_cabecalho'),
+            'linha_inicial': cfg.get('linha_inicial') or d.get('linha_inicial'),
+        })
+
+    hoje = date.today()
+    inicio = _data(request.GET.get('inicio'), hoje.replace(day=1))
+    fim = _data(request.GET.get('fim'), hoje)
+    pronto = bool(planilha) and not any(p['nivel'] == 'erro' for p in problemas) and any(
+        mapa['campos_marcados'].values())
+    return render(request, 'procedures/controle_treinamento_config.html', {
+        'template': t, 'mapa': mapa, 'blocos': blocos, 'abas': planilha.nomes_abas() if planilha else [],
+        'tem_arquivo': bool(planilha), 'problemas': problemas, 'pronto': pronto,
+        'inicio': inicio.isoformat(), 'fim': fim.isoformat(),
+        'qtd_erros': sum(p['nivel'] == 'erro' for p in problemas),
+        'qtd_avisos': sum(p['nivel'] == 'aviso' for p in problemas),
+    })
+
+
+@login_required
+@require_POST
+def controle_upload_view(request):
+    """Envia o arquivo base (primeira vez) ou substitui por uma nova revisão, revalidando os campos."""
+    arq = request.FILES.get('arquivo')
+    if not arq or os.path.splitext(arq.name)[1].lower() != '.xlsx':
+        messages.error(request, 'Selecione um arquivo .xlsx.')
+        return redirect('procedures:controle_treinamento_config')
+    dados = arq.read()
+    try:
+        planilha = svc.Planilha(dados)
+    except svc.ErroPlanilha as e:
+        messages.error(request, str(e))
+        return redirect('procedures:controle_treinamento_config')
+
+    t = _garantir_template(request)
+    substituicao = bool(_bytes_template(t))
+    m = re.search(r'(FOR\.\d+)\.?[rR](\d+)', arq.name)
+    if m:
+        t.codigo = f'{m.group(1)}.r{int(m.group(2)):02d}'
+    t.nome_arquivo_original = arq.name
+    t.arquivo_base64 = base64.b64encode(dados).decode('ascii')
+    try:
+        if t.arquivo:
+            t.arquivo.delete(save=False)
+        t.arquivo.save(arq.name, ContentFile(dados), save=False)
+    except Exception:
+        pass  # storage somente leitura (serverless): o Base64 no banco é a fonte da verdade
+
+    mapa = _mapa(t)
+    ajustes = svc.realinhar(planilha, mapa) if substituicao else 0
+    svc.sugerir_mapeamento(planilha, mapa)
+    t.mapeamento_campos = mapa
+    t.ativo = True
+    t.save()
+    probs = svc.validar_mapeamento(planilha, mapa)
+    erros = [p for p in probs if p['nivel'] == 'erro']
+    if erros:
+        messages.warning(request, f'Arquivo {"substituído" if substituicao else "enviado"}, mas {len(erros)} campo(s) '
+                                  f'precisam de ajuste de posição (veja abaixo).')
+    else:
+        messages.success(request, f'Arquivo {"substituído" if substituicao else "enviado"} e todos os campos '
+                                  f'marcados foram localizados' + (f' ({ajustes} realinhado(s) pelo cabeçalho).' if ajustes else '.'))
+    return redirect('procedures:controle_treinamento_config')
+
+
+@login_required
+def controle_estrutura_api(request):
+    """Cabeçalhos (coluna + texto) de uma aba/linha, para os seletores de posição."""
+    pl = _planilha(_template_atual())
+    try:
+        linha = int(request.GET.get('linha') or 1)
+    except ValueError:
+        linha = 1
+    return JsonResponse({'colunas': _colunas(pl, request.GET.get('aba'), linha)})
+
+
+@login_required
+def controle_previa_api(request):
+    """Quantos registros entram no período e avisos (ex.: participantes sem CPF)."""
+    t = _template_atual()
+    ini, fim = _data(request.GET.get('inicio')), _data(request.GET.get('fim'))
+    if not ini or not fim or fim < ini:
+        return JsonResponse({'erro': 'Período inválido.'}, status=400)
+    mapa = _mapa(t)
+    d = svc.coletar_dados(ini, fim, mapa.get('fixos'), mapa.get('opcoes'))
+    return JsonResponse({'registros': len(d['linhas']), 'participantes': len(d['participantes']),
+                         'avisos': d['avisos'][:30], 'total_avisos': len(d['avisos'])})
+
+
+@login_required
+def controle_gerar_view(request):
+    t = _template_atual()
+    ini, fim = _data(request.GET.get('inicio')), _data(request.GET.get('fim'))
+    if not ini or not fim or fim < ini:
+        messages.error(request, 'Informe um período válido (data inicial menor ou igual à final).')
+        return redirect('procedures:controle_treinamento_config')
+    dados = _bytes_template(t)
+    if not dados:
+        messages.error(request, 'Envie o arquivo base do Controle de Treinamento antes de extrair.')
+        return redirect('procedures:controle_treinamento_config')
+    try:
+        saida, resumo = svc.gerar_controle(dados, _mapa(t), ini, fim)
+    except svc.ErroPlanilha as e:
+        messages.error(request, str(e))
+        return redirect('procedures:controle_treinamento_config')
+    codigo = re.sub(r'[^A-Za-z0-9._-]+', '_', t.codigo or 'FOR.092')
+    resp = HttpResponse(saida, content_type=XLSX_CT)
+    resp['Content-Disposition'] = (
+        f'attachment; filename="{codigo}_Controle_de_Treinamento_{ini:%Y%m%d}_{fim:%Y%m%d}.xlsx"')
+    return resp

@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+
+{% block title %}Controle de Treinamento (FOR.092) - Campos definidos - CalibraWEB{% endblock %}
+
+{% block extra_css %}
+<style>
+    .ct-step { width: 30px; height: 30px; border-radius: 50%; background: #0d6efd; color: #fff; display: inline-flex;
+               align-items: center; justify-content: center; font-weight: 700; font-size: .9rem; flex: none; }
+    .ct-card { border: 1px solid #e2e8f0; border-radius: 12px; }
+    .ct-field { border: 1px solid #e2e8f0; border-radius: 8px; padding: .5rem .75rem; background: #fff; }
+    .ct-field.off { background: #f8fafc; opacity: .65; }
+    .ct-req { color: #dc3545; font-weight: 700; }
+    .ct-status-ok { color: #198754; } .ct-status-aviso { color: #b45309; } .ct-status-erro { color: #dc3545; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4 py-4" style="max-width: 1200px;">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-3 border-bottom gap-3">
+        <div>
+            <span class="badge bg-success bg-opacity-10 text-success px-3 py-2 rounded-pill"><i class="bi bi-table me-1"></i> Treinamentos</span>
+            <h2 class="h3 fw-bold text-dark mt-2 mb-1">Controle de Treinamento — {{ template.codigo|default:"FOR.092" }}</h2>
+            <p class="text-muted mb-0">Defina os campos do Calibra que alimentam a planilha, envie o arquivo (substituível a cada revisão) e extraia qualquer período.</p>
+        </div>
+        <a href="{% url 'procedures:templates_config' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Templates de Documentos</a>
+    </div>
+
+    {% if messages %}{% for m in messages %}
+    <div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags|default:'info' }}{% endif %} py-2">{{ m }}</div>
+    {% endfor %}{% endif %}
+
+    <!-- 1. CAMPOS DEFINIDOS -->
+    <form method="post" class="ct-card bg-white p-4 mb-4">
+        {% csrf_token %}<input type="hidden" name="acao" value="salvar_campos">
+        <div class="d-flex align-items-center gap-2 mb-1"><span class="ct-step">1</span><h5 class="mb-0 fw-bold">Campos definidos</h5></div>
+        <p class="text-muted small mb-3">Marque o que deve ser preenchido na planilha. Campos desmarcados ficam intactos no arquivo (ex.: colunas com fórmula). A marcação é mantida quando o arquivo é substituído por uma nova revisão.</p>
+
+        {% for b in blocos %}
+        <h6 class="fw-bold mt-3 mb-0">{{ b.label }}</h6>
+        <div class="text-muted small mb-2">{{ b.descricao }}</div>
+        <div class="row g-2">
+            {% for c in b.campos %}
+            <div class="col-md-6 col-lg-4">
+                <label class="ct-field d-block h-100 {% if not c.marcado %}off{% endif %}">
+                    <input type="checkbox" class="form-check-input me-1" name="campo__{{ b.bloco }}" value="{{ c.key }}" {% if c.marcado %}checked{% endif %}
+                           onchange="this.closest('.ct-field').classList.toggle('off', !this.checked)">
+                    {{ c.label }}{% if c.obrigatorio %} <span class="ct-req" title="Recomendado">*</span>{% endif %}
+                    {% if c.ajuda %}<div class="text-muted" style="font-size:.75rem;">{{ c.ajuda }}</div>{% endif %}
+                    {% if c.fixo %}
+                    <input type="text" class="form-control form-control-sm mt-1" placeholder="Valor fixo"
+                           name="fixo__{{ c.key }}" value="{% if c.key == 'estado_unidade' %}{{ mapa.fixos.estado_unidade }}{% elif c.key == 'empresa' %}{{ mapa.fixos.empresa }}{% else %}{{ mapa.fixos.vinculo }}{% endif %}">
+                    {% endif %}
+                </label>
+            </div>
+            {% endfor %}
+        </div>
+        {% endfor %}
+
+        <div class="row mt-3 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label small fw-semibold mb-1">Formato do CPF na planilha</label>
+                <select name="cpf_formato" class="form-select form-select-sm">
+                    <option value="numero" {% if mapa.opcoes.cpf_formato == 'numero' %}selected{% endif %}>Número (como o template atual — sem zeros à esquerda)</option>
+                    <option value="texto" {% if mapa.opcoes.cpf_formato == 'texto' %}selected{% endif %}>Texto com 11 dígitos</option>
+                </select>
+            </div>
+            <div class="col-md-7 text-md-end mt-2 mt-md-0">
+                <button class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i> Salvar campos definidos</button>
+            </div>
+        </div>
+    </form>
+
+    <!-- 2. ARQUIVO -->
+    <div class="ct-card bg-white p-4 mb-4">
+        <div class="d-flex align-items-center gap-2 mb-1"><span class="ct-step">2</span><h5 class="mb-0 fw-bold">Arquivo base do formulário</h5></div>
+        {% if tem_arquivo %}
+        <p class="mb-2"><i class="bi bi-filetype-xlsx text-success fs-4 align-middle"></i>
+            <strong>{{ template.nome_arquivo_original|default:template.codigo }}</strong>
+            <span class="text-muted small ms-2">atualizado em {{ template.atualizado_em|date:"d/m/Y H:i" }}</span>
+            <a class="ms-3 small" href="{% url 'procedures:template_config_download' template.id %}">Baixar</a></p>
+        <p class="text-muted small mb-2">O formulário foi revisado? Envie o novo arquivo: os campos marcados são procurados pelo texto do cabeçalho e realinhados automaticamente; o que não for encontrado fica sinalizado abaixo.</p>
+        {% else %}
+        <p class="text-muted small mb-2">Envie o arquivo (.xlsx) do Controle de Treinamento. Ele é preservado integralmente: formatação, fórmulas, gráficos e tabela dinâmica.</p>
+        {% endif %}
+        <form method="post" action="{% url 'procedures:controle_treinamento_upload' %}" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
+            {% csrf_token %}
+            <input type="file" name="arquivo" accept=".xlsx" class="form-control" style="max-width: 420px;" required>
+            <button class="btn btn-success"><i class="bi bi-cloud-arrow-up-fill me-1"></i> {% if tem_arquivo %}Substituir (nova revisão){% else %}Enviar arquivo{% endif %}</button>
+        </form>
+    </div>
+
+    <!-- 3. POSIÇÕES -->
+    {% if tem_arquivo %}
+    <form method="post" class="ct-card bg-white p-4 mb-4">
+        {% csrf_token %}<input type="hidden" name="acao" value="salvar_posicoes">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
+            <div class="d-flex align-items-center gap-2"><span class="ct-step">3</span><h5 class="mb-0 fw-bold">Posição dos campos no arquivo</h5></div>
+            <div>
+                {% if qtd_erros %}<span class="badge bg-danger">{{ qtd_erros }} pendência(s)</span>{% endif %}
+                {% if qtd_avisos %}<span class="badge bg-warning text-dark">{{ qtd_avisos }} aviso(s)</span>{% endif %}
+                {% if not qtd_erros and not qtd_avisos %}<span class="badge bg-success">Tudo localizado</span>{% endif %}
+            </div>
+        </div>
+        <p class="text-muted small mb-3">Detectado pelo cabeçalho de cada coluna. Ajuste se necessário. Colunas com fórmula no arquivo (ex.: busca por CPF) não devem ser marcadas.</p>
+
+        {% for b in blocos %}{% if b.campos %}
+        <div class="border rounded p-3 mb-3" data-bloco="{{ b.bloco }}">
+            <h6 class="fw-bold">{{ b.label }}</h6>
+            {% if b.tipo == 'coluna' %}
+            <div class="row g-2 mb-2">
+                <div class="col-md-5"><label class="small text-muted">Aba</label>
+                    <select class="form-select form-select-sm js-aba" name="aba__{{ b.bloco }}">
+                        {% for a in abas %}<option value="{{ a }}" {% if a == b.cfg.aba %}selected{% endif %}>{{ a }}</option>{% endfor %}
+                    </select></div>
+                <div class="col-md-3"><label class="small text-muted">Linha do cabeçalho</label>
+                    <input type="number" min="1" class="form-control form-control-sm js-linha" name="linha_cab__{{ b.bloco }}" value="{{ b.linha_cabecalho }}"></div>
+                <div class="col-md-3"><label class="small text-muted">1ª linha de dados</label>
+                    <input type="number" min="1" class="form-control form-control-sm" name="linha_ini__{{ b.bloco }}" value="{{ b.linha_inicial }}"></div>
+            </div>
+            {% endif %}
+            <div class="row g-2">
+                {% for c in b.campos %}{% if c.marcado %}
+                <div class="col-md-6">
+                    <div class="ct-field">
+                        <div class="small fw-semibold">{{ c.label }}</div>
+                        {% if b.tipo == 'coluna' %}
+                        <select class="form-select form-select-sm js-col" name="col__{{ b.bloco }}__{{ c.key }}" data-atual="{{ c.pos.ref }}">
+                            <option value="">— não definido —</option>
+                            {% for col in b.colunas %}<option value="{{ col.col }}" {% if col.col == c.pos.ref %}selected{% endif %}>{{ col.col }} — {{ col.texto }}</option>{% endfor %}
+                        </select>
+                        {% else %}
+                        <div class="d-flex gap-2">
+                            <select class="form-select form-select-sm" name="cel_aba__{{ c.key }}">
+                                {% for a in abas %}<option value="{{ a }}" {% if a == c.pos.aba %}selected{% endif %}>{{ a }}</option>{% endfor %}
+                            </select>
+                            <input type="text" class="form-control form-control-sm" style="max-width:90px" placeholder="C6" name="cel_ref__{{ c.key }}" value="{{ c.pos.ref }}">
+                        </div>
+                        {% endif %}
+                        {% if c.problema %}<div class="small mt-1 ct-status-{{ c.problema.nivel }}"><i class="bi bi-exclamation-triangle-fill"></i> {{ c.problema.msg }}</div>{% endif %}
+                    </div>
+                </div>
+                {% endif %}{% endfor %}
+            </div>
+        </div>
+        {% endif %}{% endfor %}
+
+        <div class="d-flex gap-2 justify-content-end">
+            <button class="btn btn-outline-secondary" name="acao" value="detectar" formnovalidate><i class="bi bi-magic me-1"></i> Detectar pelo cabeçalho</button>
+            <button class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i> Salvar posições</button>
+        </div>
+    </form>
+
+    <!-- 4. EXTRAÇÃO -->
+    <div class="ct-card bg-white p-4 mb-5">
+        <div class="d-flex align-items-center gap-2 mb-1"><span class="ct-step">4</span><h5 class="mb-0 fw-bold">Extrair período</h5></div>
+        <p class="text-muted small mb-3">Inclui todo treinamento cadastrado no Calibra cuja <strong>data do treinamento</strong> esteja no período (colaboradores e participantes externos), mais o Banco de Dados dos participantes. A planilha é recalculada ao abrir no Excel.</p>
+        <form method="get" action="{% url 'procedures:controle_treinamento_gerar' %}" class="row g-2 align-items-end">
+            <div class="col-md-3"><label class="small text-muted">De</label><input type="date" id="ctIni" name="inicio" class="form-control" value="{{ inicio }}" required></div>
+            <div class="col-md-3"><label class="small text-muted">Até</label><input type="date" id="ctFim" name="fim" class="form-control" value="{{ fim }}" required></div>
+            <div class="col-md-6"><button class="btn btn-success" {% if not pronto %}disabled title="Resolva as pendências de posição para extrair"{% endif %}>
+                <i class="bi bi-file-earmark-excel-fill me-1"></i> Gerar planilha</button></div>
+        </form>
+        <div id="ctPrevia" class="mt-3 small"></div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    // Recarrega as opções de coluna quando muda aba/linha do cabeçalho
+    document.querySelectorAll('[data-bloco]').forEach(function (box) {
+        var aba = box.querySelector('.js-aba'), linha = box.querySelector('.js-linha');
+        if (!aba || !linha) return;
+        function recarregar() {
+            fetch("{% url 'procedures:controle_treinamento_estrutura' %}?aba=" + encodeURIComponent(aba.value) + "&linha=" + linha.value)
+                .then(function (r) { return r.json(); }).then(function (d) {
+                    box.querySelectorAll('.js-col').forEach(function (sel) {
+                        var atual = sel.value || sel.dataset.atual;
+                        sel.innerHTML = '<option value="">— não definido —</option>' + d.colunas.map(function (c) {
+                            return '<option value="' + c.col + '"' + (c.col === atual ? ' selected' : '') + '>' + c.col + ' — ' +
+                                c.texto.replace(/</g, '&lt;') + '</option>';
+                        }).join('');
+                    });
+                });
+        }
+        aba.addEventListener('change', recarregar); linha.addEventListener('change', recarregar);
+    });
+
+    // Prévia do período
+    var ini = document.getElementById('ctIni'), fim = document.getElementById('ctFim'), out = document.getElementById('ctPrevia');
+    if (!ini) return;
+    function previa() {
+        if (!ini.value || !fim.value) return;
+        fetch("{% url 'procedures:controle_treinamento_previa' %}?inicio=" + ini.value + "&fim=" + fim.value)
+            .then(function (r) { return r.json(); }).then(function (d) {
+                if (d.erro) { out.innerHTML = '<span class="text-danger">' + d.erro + '</span>'; return; }
+                var h = '<strong>' + d.registros + '</strong> treinamento(s) e <strong>' + d.participantes + '</strong> participante(s) no período.';
+                if (d.total_avisos) {
+                    h += '<div class="alert alert-warning py-2 mt-2 mb-0"><strong>' + d.total_avisos + ' aviso(s):</strong><ul class="mb-0">' +
+                        d.avisos.slice(0, 8).map(function (a) { return '<li>' + a.replace(/</g, '&lt;') + '</li>'; }).join('') +
+                        (d.total_avisos > 8 ? '<li>…</li>' : '') + '</ul></div>';
+                }
+                out.innerHTML = h;
+            });
+    }
+    ini.addEventListener('change', previa); fim.addEventListener('change', previa); previa();
+})();
+</script>
+{% endblock %}
