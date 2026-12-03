@@ -129,7 +129,7 @@ def calendario_view(request):
         request,
         "agenda/calendario.html",
         {
-            "usuarios": [{"id": u.id, "nome": _nome(u)} for u in usuarios],
+            "usuarios": _convidados_disponiveis(alvo),
             **_ctx_visao(request),
             "pode_criar_comum": user_has_nav_perm(request.user, PERM_CRIAR_COMUM),
             "checklists": [{"id": c.id, "titulo": c.titulo} for c in Checklist.objects.filter(criado_por=alvo)],
@@ -179,8 +179,13 @@ def api_evento_detalhe(request, evento_id):
                 "ajustado_em": timezone.localtime(ev.ajustado_em).strftime("%d/%m/%Y %H:%M") if ev.ajustado_em else "",
                 "editavel": ev.pode_editar(request.user),
                 "participantes": [
-                    {"id": c.usuario_id, "nome": _nome(c.usuario), "resposta": c.resposta}
-                    for c in ev.convites.select_related("usuario")
+                    {
+                        "id": _chave_convite(c),
+                        "nome": c.colaborador.nome_completo if c.colaborador_id else _nome(c.usuario),
+                        "resposta": c.resposta,
+                        "sem_usuario": c.usuario_id is None,
+                    }
+                    for c in ev.convites.select_related("usuario", "colaborador")
                 ],
                 "minha_resposta": next(
                     (c.resposta for c in ev.convites.all() if c.usuario_id == alvo.id and alvo.id == request.user.id), None
@@ -188,6 +193,49 @@ def api_evento_detalhe(request, evento_id):
             },
         }
     )
+
+
+def _chave_convite(c):
+    """Chave do convidado no front: "c<id>" quando há colaborador, senão "u<id>" (usuário sem cadastro de colaborador)."""
+    return f"c{c.colaborador_id}" if c.colaborador_id else f"u{c.usuario_id}"
+
+
+def _convidados_disponiveis(alvo):
+    """Colaboradores ativos (com indicação de usuário vinculado) e usuários que não são colaboradores."""
+    from rh.models import Colaborador
+
+    colabs = Colaborador.objects.select_related("user_django").order_by("nome_completo")
+    lista = [
+        {"id": f"c{c.id}", "nome": c.nome_completo, "sem_usuario": c.user_django_id is None}
+        for c in colabs
+        if c.user_django_id != alvo.pk and (c.user_django_id is None or c.user_django.is_active)
+    ]
+    vinculados = set(colabs.exclude(user_django__isnull=True).values_list("user_django_id", flat=True))
+    soltos = User.objects.filter(is_active=True).exclude(pk=alvo.pk).exclude(pk__in=vinculados).order_by("first_name", "username")
+    return lista + [{"id": f"u{u.id}", "nome": _nome(u), "sem_usuario": False} for u in soltos]
+
+
+def _sincronizar_convites(ev, chaves):
+    """Grava os convites a partir de chaves "c<id>" (colaborador) e "u<id>" (usuário), resolvendo o usuário vinculado."""
+    from rh.models import Colaborador
+
+    chaves = [f"u{k}" if str(k).isdigit() else str(k) for k in chaves]  # número puro = usuário (compatibilidade)
+    ids_c = {int(k[1:]) for k in chaves if k[:1] == "c" and k[1:].isdigit()}
+    ids_u = {int(k[1:]) for k in chaves if k[:1] == "u" and k[1:].isdigit()}
+    alvos = {}  # (usuario_id, colaborador_id)
+    for c in Colaborador.objects.filter(pk__in=ids_c).select_related("user_django"):
+        u = c.user_django if c.user_django_id and c.user_django.is_active else None
+        alvos[(u.pk if u else None, c.pk)] = None
+    for u in User.objects.filter(pk__in=ids_u, is_active=True):
+        c = Colaborador.objects.filter(user_django=u).first()
+        alvos[(u.pk, c.pk if c else None)] = None
+    alvos = {k for k in alvos if k[0] != ev.criado_por_id}
+    existentes = {(c.usuario_id, c.colaborador_id): c for c in ev.convites.all()}
+    for k, c in existentes.items():
+        if k not in alvos:
+            c.delete()
+    for uid, cid in alvos - set(existentes):
+        EventoParticipante.objects.create(evento=ev, usuario_id=uid, colaborador_id=cid)
 
 
 def _aware(valor):
@@ -255,11 +303,7 @@ def evento_salvar(request):
         _ajuste(ev, request)
         ev.save()
 
-        ids = {int(i) for i in (d.get("participantes") or []) if str(i).isdigit()} - {ev.criado_por_id}
-        validos = set(User.objects.filter(pk__in=ids, is_active=True).values_list("pk", flat=True))
-        ev.convites.exclude(usuario_id__in=validos).delete()
-        for uid in validos:
-            EventoParticipante.objects.get_or_create(evento=ev, usuario_id=uid)
+        _sincronizar_convites(ev, d.get("participantes") or [])
     _invalida_inbox(ev)
     return JsonResponse({"success": True, "id": ev.id})
 
@@ -1263,7 +1307,7 @@ def _invalida_inbox(evento, user=None):
             invalidar_cache_inbox(user)
         if evento is not None:
             invalidar_cache_inbox(evento.criado_por)
-            for uid in evento.convites.values_list("usuario_id", flat=True):
+            for uid in evento.convites.exclude(usuario__isnull=True).values_list("usuario_id", flat=True):
                 invalidar_cache_inbox(uid)
     except Exception:
         pass

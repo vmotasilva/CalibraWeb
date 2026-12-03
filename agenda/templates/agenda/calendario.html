@@ -265,7 +265,7 @@
     function desenharParticipantes() {
         const q = $("fBuscaPart").value.toLowerCase();
         $("fPartLista").innerHTML = USUARIOS.filter(u => u.nome.toLowerCase().includes(q) || convidados.has(u.id)).map(u =>
-            `<div class="form-check"><input class="form-check-input" type="checkbox" id="u${u.id}" value="${u.id}" ${convidados.has(u.id) ? "checked" : ""}><label class="form-check-label" for="u${u.id}">${esc(u.nome)}</label></div>`).join("") || '<span class="text-muted small">Nenhum usuário</span>';
+            `<div class="form-check"><input class="form-check-input" type="checkbox" id="u${u.id}" value="${u.id}" ${convidados.has(u.id) ? "checked" : ""}><label class="form-check-label" for="u${u.id}">${esc(u.nome)}${u.sem_usuario ? ' <span class="badge text-bg-secondary" title="Colaborador sem usuário vinculado: aparece como convidado, mas não recebe o evento na própria agenda.">sem usuário</span>' : ""}</label></div>`).join("") || '<span class="text-muted small">Nenhum colaborador/usuário</span>';
     }
 
     function abrir(ev, diaPadrao) {
@@ -308,7 +308,7 @@
         return r.json().catch(() => ({success: false, error: "Erro inesperado."}));
     }
 
-    $("fPartLista").addEventListener("change", e => { const id = Number(e.target.value); e.target.checked ? convidados.add(id) : convidados.delete(id); });
+    $("fPartLista").addEventListener("change", e => { const id = e.target.value; e.target.checked ? convidados.add(id) : convidados.delete(id); });
     $("fBuscaPart").addEventListener("input", desenharParticipantes);
 
     $("agSalvar").addEventListener("click", async () => {

@@ -90,6 +90,24 @@ class ViewsTests(TestCase):
         dias = [e["dia"] for e in r.json()["eventos"]]
         self.assertEqual(dias, ["2026-05-04", "2026-05-11", "2026-05-18", "2026-05-25"])
 
+    def test_convidar_colaborador_mapeia_usuario_vinculado(self):
+        from rh.models import Colaborador
+
+        com = Colaborador.objects.create(matricula="1", nome_completo="Com Usuario", grupo="G", user_django=self.b)
+        sem = Colaborador.objects.create(matricula="2", nome_completo="Sem Usuario", grupo="G")
+        r = self._salvar(participantes=[f"c{com.id}", f"c{sem.id}"])
+        self.assertTrue(r.json()["success"])
+        ev = Evento.objects.get()
+        self.assertEqual(ev.convites.count(), 2)
+        self.assertEqual(ev.convites.get(colaborador=com).usuario, self.b)
+        self.assertIsNone(ev.convites.get(colaborador=sem).usuario)
+        self.assertEqual(list(Evento.visiveis_para(self.b)), [ev])
+        det = self.client.get(reverse("agenda:api_evento_detalhe", args=[ev.id])).json()["evento"]["participantes"]
+        self.assertEqual({p["nome"]: p["sem_usuario"] for p in det}, {"Com Usuario": False, "Sem Usuario": True})
+        # remover um convidado e salvar de novo mantém o outro
+        self._salvar(id=ev.id, participantes=[f"c{sem.id}"])
+        self.assertEqual(ev.convites.count(), 1)
+
     def test_pessoal_de_outro_nao_aparece_nem_abre(self):
         self._salvar()
         self.client.force_login(self.b)

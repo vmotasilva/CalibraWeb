@@ -240,11 +240,17 @@ class EventoParticipante(models.Model):
     RESPOSTAS = [(PENDENTE, "Pendente"), (ACEITO, "Aceito"), (RECUSADO, "Recusado")]
 
     evento = models.ForeignKey(Evento, on_delete=models.CASCADE, related_name="convites")
-    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="agenda_participacoes")
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="agenda_participacoes",
+        help_text="Vazio quando o colaborador convidado não tem usuário vinculado.",
+    )
+    colaborador = models.ForeignKey(
+        "rh.Colaborador", null=True, blank=True, on_delete=models.CASCADE, related_name="agenda_participacoes",
+    )
     resposta = models.CharField(max_length=10, choices=RESPOSTAS, default=PENDENTE)
 
     class Meta:
-        unique_together = [("evento", "usuario")]
+        unique_together = [("evento", "usuario"), ("evento", "colaborador")]
 
 
 class EventoConclusao(models.Model):
