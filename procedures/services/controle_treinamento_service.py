@@ -40,10 +40,10 @@ def _norm(txt):
     return txt.strip()
 
 
-def _campo(key, label, aliases, obrigatorio=False, fixo=False, ajuda=''):
+def _campo(key, label, aliases, obrigatorio=False, fixo=False, ajuda='', somente_arquivo=False):
     return {
         'key': key, 'label': label, 'aliases': [_norm(a) for a in aliases],
-        'obrigatorio': obrigatorio, 'fixo': fixo, 'ajuda': ajuda,
+        'obrigatorio': obrigatorio, 'fixo': fixo, 'ajuda': ajuda, 'somente_arquivo': somente_arquivo,
     }
 
 
@@ -69,8 +69,10 @@ CATALOGO = OrderedDict([
             _campo('estado_unidade', 'Estado da unidade', ['Estado da Unidade'], fixo=True,
                    ajuda='Valor fixo (o Calibra não guarda a UF por registro).'),
             _campo('categoria', 'Categoria / forma de comunicação', ['Categoria Forma de Comunicação', 'Categoria']),
-            _campo('metodologia', 'Metodologia de treinamento', ['Metodologia de Treinamento']),
-            _campo('tipo_colaborador', 'Tipo (grupo macro do colaborador)', ['Tipo (colaborador)', 'Tipo colaborador']),
+            _campo('metodologia', 'Metodologia de treinamento', ['Metodologia de Treinamento'], fixo=True,
+                   ajuda='Quando o registro não informa, vale o padrão configurado (ex.: Tradicional).'),
+            _campo('tipo_colaborador', 'Tipo (centro de custo do colaborador)', ['Tipo (colaborador)', 'Tipo colaborador'],
+                   ajuda='Na planilha oficial esta coluna traz o centro de custo (INDUSTRIAL, ADMINISTRAÇAO DE VENDAS...).'),
             _campo('area_conhecimento', 'Área de conhecimento', ['Área de Conhecimento']),
             _campo('titulo', 'Título do treinamento', ['Título do Treinamento'], True),
             _campo('procedimento_nome', 'Nome do procedimento', ['Nome do Procedimento']),
@@ -98,6 +100,8 @@ CATALOGO = OrderedDict([
             _campo('nome', 'Nome do colaborador', ['Nome do Colaborador'], True),
             _campo('empresa', 'Empresa', ['Empresa'], fixo=True,
                    ajuda='Participante externo usa a própria empresa; demais usam o valor fixo.'),
+            _campo('genero', 'Gênero (mantido do arquivo)', ['Gênero', 'Genero'], somente_arquivo=True,
+                   ajuda='O Calibra não guarda gênero: o valor existente no arquivo é preservado e as pendências são apontadas.'),
             _campo('matricula', 'Matrícula', ['Matrícula']),
             _campo('vinculo', 'Vínculo empregatício', ['Vínculo Empregatício'], fixo=True,
                    ajuda='Valor fixo (o Calibra não guarda o vínculo).'),
@@ -145,7 +149,10 @@ def valores_tags(inicio, fim, dados, usuario=''):
     }
 
 
-OPCOES_PADRAO = {'cpf_formato': 'numero'}  # 'numero' replica o template (sem zeros à esquerda) | 'texto'
+# cpf_formato: 'auto' (copia o formato do arquivo) | 'numero' (sem zeros à esquerda) | 'texto' (11 dígitos)
+# banco_modo: 'mesclar' (preserva o cadastro do arquivo, completa vazios e inclui novos) | 'substituir'
+OPCOES_PADRAO = {'cpf_formato': 'auto', 'banco_modo': 'mesclar'}
+FIXOS = ('estado_unidade', 'empresa', 'vinculo', 'metodologia')
 
 
 def campo_catalogo(bloco, key):
@@ -317,12 +324,13 @@ class Planilha:
         return max(map(int, nums)) if nums else 0
 
     # -- escrita --------------------------------------------------------------
-    def escrever_aba(self, nome, linha_inicial, colunas_limpar, valores, estilos):
+    def escrever_aba(self, nome, linha_inicial, colunas_limpar, valores, estilos, permitir_formula=()):
         """
         valores: {linha: {coluna: int|float|str}}
         colunas_limpar: colunas cujas CONSTANTES (a partir de linha_inicial) são apagadas.
         estilos: {coluna: s} usado quando a célula não existe.
-        Células com fórmula nunca são sobrescritas. Retorna lista de colunas ignoradas por fórmula.
+        Células com fórmula não são sobrescritas, exceto nas colunas de `permitir_formula` e só quando a fórmula
+        é simples (nunca o mestre de fórmula compartilhada/matricial). Retorna as colunas ignoradas por fórmula.
         """
         xml = self.xml_aba(nome)
         p = self.prefixo(xml)
@@ -372,8 +380,10 @@ class Planilha:
             for col, v in vals.items():
                 c = cels.get(col)
                 if c and re.search(r'<%sf\b' % pe, c[1]):
-                    ignoradas.add(col)
-                    continue
+                    mestre = re.search(r'<%sf\b[^>]*(?:\sref="|t="array")' % pe, c[1])
+                    if not (col in permitir_formula and not mestre):
+                        ignoradas.add(col)
+                        continue
                 s = _ATTR('s', c[0] or '') if c else estilos.get(col)
                 cels[col] = [None, '', nova_celula(f'{col}{n}', s, v)]
                 mudou = True
@@ -405,6 +415,112 @@ class Planilha:
                          lambda d: d.group(1) + str(max(int(d.group(2)), ult)) + d.group(3), xml, count=1)
         self._txt[self.aba(nome)['parte']] = xml
         return sorted(ignoradas)
+
+    # -- leitura avançada -------------------------------------------------------
+    def ler_bloco(self, nome, linha_inicial, colunas, limite=None):
+        """{linha: {coluna: valor}} das CONSTANTES (texto ou número) das colunas dadas, a partir de linha_inicial."""
+        xml = self.xml_aba(nome)
+        p = re.escape(self.prefixo(xml))
+        colunas, out = set(colunas), {}
+        for r in re.finditer(r'<%srow\b([^>]*?)(?:/>|>(.*?)</%srow>)' % (p, p), xml, re.S):
+            n = int(_ATTR('r', r.group(1)) or 0)
+            if n < linha_inicial or not r.group(2):
+                continue
+            vals = {}
+            for c in re.finditer(r'<%sc\b([^>]*?)(?:/>|>(.*?)</%sc>)' % (p, p), r.group(2), re.S):
+                col = re.match(r'[A-Z]+', _ATTR('r', c.group(1)) or '').group(0)
+                if col not in colunas or not c.group(2) or re.search(r'<%sf\b' % p, c.group(2)):
+                    continue
+                t = _ATTR('t', c.group(1))
+                txt = self._texto(c.group(1), c.group(2))
+                if txt == '':
+                    continue
+                if t in (None, 'n'):
+                    try:
+                        f = float(txt)
+                        vals[col] = int(f) if f == int(f) else f
+                    except ValueError:
+                        vals[col] = txt
+                else:
+                    vals[col] = txt.strip()
+            if vals:
+                out[n] = vals
+                if limite and len(out) >= limite:
+                    break
+        return out
+
+    def opcoes_lista(self, nome, col, linha):
+        """Valores permitidos pela validação de dados da coluna (lista literal ou intervalo em outra aba)."""
+        xml = self.xml_aba(nome)
+        cauda = xml[xml.rfind('</sheetData>'):] if '</sheetData>' in xml else xml
+        achados = []
+        for m in re.finditer(r'<(?:\w+:)?dataValidation\b([^>]*)>(.*?)</(?:\w+:)?dataValidation>', cauda, re.S):
+            if _ATTR('type', m.group(1)) != 'list':
+                continue
+            sq = _ATTR('sqref', m.group(1)) or ''
+            if not sq:
+                x = re.search(r'<(?:\w+:)?sqref>(.*?)</(?:\w+:)?sqref>', m.group(2), re.S)
+                sq = x.group(1) if x else ''
+            f = (re.search(r'<(?:\w+:)?f>(.*?)</(?:\w+:)?f>', m.group(2), re.S)
+                 or re.search(r'<(?:\w+:)?formula1>(.*?)</(?:\w+:)?formula1>', m.group(2), re.S))
+            if sq and f:
+                achados.append((sq, _unesc(f.group(1))))
+        for sq, formula in achados:
+            for faixa in sq.split():
+                mm = re.match(r'^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$', faixa)
+                if not mm:
+                    continue
+                c1, r1, c2, r2 = mm.group(1), int(mm.group(2)), mm.group(3) or mm.group(1), int(mm.group(4) or mm.group(2))
+                if col_para_num(c1) <= col_para_num(col) <= col_para_num(c2) and r1 <= linha <= r2:
+                    return self._valores_formula(formula)
+        return []
+
+    def _valores_formula(self, formula):
+        f = formula.strip()
+        if f.startswith('"'):
+            return [v.strip() for v in f.strip('"').split(',') if v.strip()]
+        m = re.match(r"^'?([^'!]+)'?!\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$", f)
+        if not m or not self.aba(m.group(1)):
+            return []
+        aba, col, r1, r2 = m.group(1), m.group(2), int(m.group(3)), int(m.group(5))
+        vals = self.ler_bloco(aba, r1, [col])
+        return [str(v[col]) for n, v in sorted(vals.items()) if n <= r2 and col in v]
+
+    def valores_coluna_por_cabecalho(self, nome_aba, cabecalho, linha_cab=1):
+        """Valores de uma coluna (identificada pelo texto do cabeçalho) - ex.: as 'Listas' de referência."""
+        if not self.aba(nome_aba):
+            return []
+        for ln in range(linha_cab, linha_cab + 3):
+            for col, txt in self.linha(nome_aba, ln).items():
+                if _norm(txt) == _norm(cabecalho):
+                    vals = self.ler_bloco(nome_aba, ln + 1, [col])
+                    return [str(v[col]) for n, v in sorted(vals.items()) if col in v]
+        return []
+
+    # -- ajustes de estrutura -------------------------------------------------
+    def limpar_filtros(self, nome):
+        """Remove critérios de filtro antigos (que deixavam as linhas ocultas) e o modo filtrado da aba."""
+        xml = self.xml_aba(nome)
+        novo = re.sub(r'<(?:\w+:)?filterColumn\b.*?</(?:\w+:)?filterColumn>', '', xml, flags=re.S)
+        novo = re.sub(r'(<(?:\w+:)?sheetPr\b[^>]*?)\s+filterMode="1"', r'\1', novo)
+        self._txt[self.aba(nome)['parte']] = novo
+        return novo != xml
+
+    def ajustar_tabela(self, nome, ultima_linha):
+        """Se a aba tem tabela do Excel e os dados passaram do fim dela, amplia o intervalo da tabela."""
+        parte = self.aba(nome)['parte']
+        rels = self.partes.get(parte.replace('worksheets/', 'worksheets/_rels/') + '.rels', b'').decode('utf-8')
+        for m in re.finditer(r'Target="\.\./tables/([^"]+)"', rels):
+            tp = 'xl/tables/' + m.group(1)
+            if tp not in self.partes:
+                continue
+            x = self.partes[tp].decode('utf-8')
+
+            def amplia(mm):
+                return mm.group(1) + str(max(int(mm.group(2)), ultima_linha)) + mm.group(3)
+            novo = re.sub(r'(<(?:\w+:)?table\b[^>]*?\sref="[A-Z]+\d+:[A-Z]+)(\d+)(")', amplia, x, count=1)
+            novo = re.sub(r'(<(?:\w+:)?autoFilter\b[^>]*?\sref="[A-Z]+\d+:[A-Z]+)(\d+)(")', amplia, novo, count=1)
+            self.partes[tp] = novo.encode('utf-8')
 
     def substituir_tags(self, valores):
         """Troca {{TAG}} em textos compartilhados, textos diretos, cabeçalho/rodapé e comentários. Retorna nº de trocas."""
@@ -589,7 +705,10 @@ def validar_mapeamento(planilha, mapa):
                 else:
                     P('erro', f'A coluna {pos["ref"]} agora é "{atual or "(vazia)"}"; esperado "{esperado}".')
             _, tem_f = planilha.celula_info(cfg['aba'], int(cfg.get('linha_inicial') or 2), pos['ref'])
-            if tem_f:
+            if tem_f and c['key'] == 'resultado':
+                P('info', f'A coluna {pos["ref"]} usa a fórmula do arquivo (n/a, No prazo, Atrasado); '
+                          f'só é gravado Eficaz/Ineficaz quando a avaliação já foi concluída.')
+            elif tem_f:
                 P('aviso', f'A coluna {pos["ref"]} contém fórmula no arquivo; o valor não será gravado nela.')
     return probs
 
@@ -627,6 +746,15 @@ def _revisao(v):
     return int(v) if v.isdigit() else v
 
 
+def _centro_custo(col):
+    """Centro de custo do colaborador no formato da planilha (descrição, senão setor, senão código)."""
+    cc = col.centro_custo
+    nome = None
+    if cc:
+        nome = cc.descricao or (cc.setor.nome if cc.setor_id else None) or cc.codigo
+    return nome or (col.setor.nome if col.setor_id else None)
+
+
 def coletar_dados(inicio, fim, fixos=None, opcoes=None):
     """
     Lê TODOS os registros de treinamento do Calibra cuja data do treinamento está
@@ -637,15 +765,16 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
     hoje = date.today()
 
     qs = (RegistroTreinamento.objects
-          .select_related('colaborador', 'colaborador__centro_custo', 'colaborador__setor',
-                          'participante_externo', 'procedimento')
+          .select_related('colaborador', 'colaborador__centro_custo', 'colaborador__centro_custo__setor',
+                          'colaborador__setor', 'participante_externo', 'procedimento',
+                          'procedimento__instrutor_fixo', 'lista_presenca', 'lista_presenca__instrutor')
           .filter(data_treinamento__gte=inicio, data_treinamento__lte=fim)
           .order_by('data_treinamento', 'id'))
 
     def fmt_cpf(d):
         if not d:
             return None
-        return int(d) if opcoes['cpf_formato'] == 'numero' else d.zfill(11)
+        return d.zfill(11) if opcoes['cpf_formato'] == 'texto' else int(d)
 
     linhas, pessoas, avisos, sem_cpf = [], OrderedDict(), [], OrderedDict()
     for r in qs:
@@ -658,10 +787,10 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
                 'empresa': fixos.get('empresa') or None,
                 'matricula': int(mat) if str(mat).isdigit() else (mat or None),
                 'vinculo': fixos.get('vinculo') or None, 'cargo': col.cargo or None,
-                'centro_custo': (getattr(col.centro_custo, 'descricao', None) or getattr(col.centro_custo, 'codigo', None)) if col.centro_custo else None,
+                'centro_custo': _centro_custo(col),
                 'status': 'ATIVO' if col.is_active else 'INATIVO',
             }
-            grupo = col.grupo
+            grupo = pessoa['centro_custo'] or col.grupo
         elif ext:
             chave, cpf, nome = ('e', ext.id), _digitos(ext.cpf), ext.nome_completo
             pessoa = {'cpf': fmt_cpf(cpf), 'nome': nome, 'empresa': ext.empresa or fixos.get('empresa') or None,
@@ -682,6 +811,14 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
         if not titulo and proc:
             rv = str(revisao or '').strip()
             titulo = f'{proc.codigo} - {proc.nome}' + (f' - REV{int(rv):02d}' if rv.isdigit() else '')
+        lp = r.lista_presenca
+        facilitador = (r.facilitador_fornecedor
+                       or (lp.instrutor_nome if lp else None)
+                       or (lp.instrutor.nome_completo if lp and lp.instrutor else None)
+                       or (proc.instrutor_fixo.nome_completo if proc and proc.instrutor_fixo else None))
+        carga = _hhmm_para_fracao(r.carga_horaria)
+        if carga is None and lp and lp.carga_horaria:
+            carga = float(lp.carga_horaria) / 24.0
         categoria = r.categoria_comunicacao or {
             'REUNIAO': 'Reunião', 'ALINHAMENTO': 'Reunião'}.get(r.tipo, 'Treinamento')
 
@@ -699,20 +836,21 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
 
         linhas.append({
             'cpf': fmt_cpf(cpf), 'estado_unidade': fixos.get('estado_unidade') or None,
-            'categoria': categoria, 'metodologia': r.metodologia_treinamento or None,
+            'categoria': categoria, 'metodologia': r.metodologia_treinamento or fixos.get('metodologia') or None,
             'tipo_colaborador': grupo or None,
             'area_conhecimento': r.area_conhecimento or (proc.area_conhecimento if proc else None) or None,
             'titulo': titulo or None,
-            'procedimento_nome': (proc.nome if proc else None) or '-',
+            'procedimento_nome': (proc.nome if proc else None) or titulo or '-',  # reunião: repete o título
             'codigo_documento': (proc.codigo if proc else None) or '-',
             'revisao': _revisao(revisao) if proc else '-',
             'data_inicio': serial_data(r.data_treinamento),
             'data_fim': serial_data(r.data_final_treinamento or r.data_treinamento),
-            'facilitador': r.facilitador_fornecedor or None,
-            'carga_horaria': _hhmm_para_fracao(r.carga_horaria),
+            'facilitador': facilitador or None,
+            'carga_horaria': carga,
             'custo': float(r.custo_treinamento) if r.custo_treinamento is not None else None,
             'necessita_eficacia': 'Sim' if r.necessita_avaliacao_eficacia else 'Não',
-            'resultado': resultado, 'observacao': r.observacoes or None,
+            'resultado': resultado, 'resultado_definitivo': resultado in ('Eficaz', 'Ineficaz'),
+            'observacao': r.observacoes or None,
         })
     for nome, qtd in sem_cpf.items():
         avisos.append(f'Sem CPF no cadastro: {nome} ({qtd} treinamento{"s" if qtd > 1 else ""}). '
@@ -728,13 +866,13 @@ def cobertura(dados, mapa):
         marcados = mapa['campos_marcados'].get(bloco, [])
         total = len(itens)
         for c in CATALOGO[bloco]['campos']:
-            if c['key'] not in marcados:
+            if c['key'] not in marcados or c.get('somente_arquivo'):
                 continue
             if c['fixo']:
                 preenchidos = total if (mapa.get('fixos') or {}).get(c['key']) else sum(
                     1 for i in itens if i.get(c['key']) not in (None, ''))
             else:
-                preenchidos = sum(1 for i in itens if i.get(c['key']) not in (None, '', '-'))
+                preenchidos = sum(1 for i in itens if i.get(c['key']) not in (None, ''))  # '-' é a convenção do formulário
             out.append({'bloco': bloco, 'campo': c['key'], 'label': c['label'], 'total': total,
                         'preenchidos': preenchidos, 'vazios': total - preenchidos})
     return out
@@ -762,8 +900,153 @@ def verificar_pacote(original: bytes, saida: bytes):
 
 
 # ==============================================================================
-# GERAÇÃO
+# CONCILIAÇÃO COM O ARQUIVO + GERAÇÃO
 # ==============================================================================
+
+def _chave_cpf(v):
+    d = _digitos(v)
+    return int(d) if d else None
+
+
+def detectar_formato_cpf(pl, mapa):
+    """'numero' se o CPF do arquivo está como número; 'texto' se está como texto (padrão: numero)."""
+    for bloco in (BLOCO_COLABORADOR, BLOCO_TREINAMENTO):
+        cfg = mapa.get('blocos', {}).get(bloco, {})
+        pos = cfg.get('colunas', {}).get('cpf')
+        if not pos or not pl.aba(cfg.get('aba', '')):
+            continue
+        for vals in pl.ler_bloco(cfg['aba'], int(cfg.get('linha_inicial') or 2), [pos['ref'].upper()], limite=3).values():
+            v = vals.get(pos['ref'].upper())
+            if isinstance(v, (int, float)):
+                return 'numero'
+            if isinstance(v, str) and v:
+                return 'texto'
+    return 'numero'
+
+
+def _colunas_marcadas(mapa, bloco):
+    cfg = mapa.get('blocos', {}).get(bloco, {})
+    marcados = mapa['campos_marcados'].get(bloco, [])
+    return cfg, {k: v['ref'].upper() for k, v in cfg.get('colunas', {}).items() if k in marcados}
+
+
+def _preparar_banco(pl, mapa, dados, modo):
+    """
+    Banco de Dados do arquivo = cadastro mestre. No modo 'mesclar' nada que já existe é apagado:
+    quem já está no arquivo (por CPF) só tem os campos VAZIOS completados com dados do Calibra;
+    quem não está é acrescentado ao final. O que o Calibra não tem (ex.: gênero) é preservado.
+    """
+    cfg, cols = _colunas_marcadas(mapa, BLOCO_COLABORADOR)
+    if not cols or 'cpf' not in cols:
+        return None
+    aba, ini = cfg['aba'], int(cfg.get('linha_inicial') or 2)
+    fcat = {c['key']: c for c in CATALOGO[BLOCO_COLABORADOR]['campos']}
+    gravaveis = {k: c for k, c in cols.items() if not fcat[k].get('somente_arquivo')}
+    existentes = pl.ler_bloco(aba, ini, list(cols.values())) if modo == 'mesclar' else {}
+    indice = {}
+    for n, vals in sorted(existentes.items()):
+        k = _chave_cpf(vals.get(cols['cpf']))
+        if k and k not in indice:
+            indice[k] = n
+    ja_existiam = len(indice)
+    proxima = (max(existentes) if existentes else ini - 1) + 1
+    valores, finais, atualizados, novos, centro = {}, {}, 0, 0, {}
+    for p in dados['participantes']:
+        k = _chave_cpf(p.get('cpf'))
+        if k is None:
+            continue  # sem CPF não há chave de busca: o aviso de "sem CPF" já cobre
+        if k in indice:
+            n = indice[k]
+            atual = existentes.get(n, {})
+            vals = {col: p[f] for f, col in gravaveis.items()
+                    if p.get(f) not in (None, '') and atual.get(col) in (None, '')}
+            if vals:
+                valores[n] = vals
+                atualizados += 1
+            finais[n] = {**atual, **vals}
+        else:
+            n = proxima
+            proxima += 1
+            vals = {col: p[f] for f, col in gravaveis.items() if p.get(f) not in (None, '')}
+            valores[n] = vals
+            finais[n] = dict(vals)
+            indice[k] = n
+            novos += 1
+        if 'centro_custo' in cols:
+            centro[k] = finais[n].get(cols['centro_custo'])
+    pendencias = []
+    for f, col in cols.items():
+        sem = [(r.get(cols.get('nome')) or '(sem nome)') for r in finais.values() if r.get(col) in (None, '')]
+        if sem:
+            pendencias.append({'campo': f, 'label': fcat[f]['label'], 'vazios': len(sem), 'total': len(finais),
+                               'nomes': sorted(str(x) for x in sem)[:12]})
+    return {'aba': aba, 'ini': ini, 'cols': cols, 'modo': modo, 'valores': valores,
+            'limpar': set(cols.values()) if modo == 'substituir' else set(),
+            'ultima': max(list(valores) + [ini]), 'ja_existiam': ja_existiam, 'atualizados': atualizados,
+            'novos': novos, 'pendencias': pendencias, 'centro_por_cpf': centro}
+
+
+def _alinhar_com_listas(pl, cfg, cols, linhas, fixos):
+    """Ajusta a grafia ao que o arquivo aceita (validações de dados e aba Listas) e avisa o que destoa."""
+    avisos = []
+    aba, ini = cfg['aba'], int(cfg.get('linha_inicial') or 4)
+    referencias = {'estado_unidade': 'Estado do Laboratório', 'area_conhecimento': 'Área de Conhecimento'}
+    for campo in ('categoria', 'metodologia', 'area_conhecimento', 'estado_unidade', 'necessita_eficacia'):
+        if campo not in cols:
+            continue
+        opcoes = pl.opcoes_lista(aba, cols[campo], ini)
+        if not opcoes and campo in referencias:
+            opcoes = pl.valores_coluna_por_cabecalho('Listas', referencias[campo])
+        if not opcoes:
+            continue
+        canon = {_norm(o): o for o in opcoes}
+        fora = OrderedDict()
+        for l in linhas:
+            v = l.get(campo)
+            if v in (None, ''):
+                continue
+            n = _norm(v)
+            if n in canon:
+                l[campo] = canon[n]
+            else:
+                fora[v] = fora.get(v, 0) + 1
+        if fora:
+            label = campo_catalogo(BLOCO_TREINAMENTO, campo)['label']
+            total = sum(fora.values())
+            nomes = ', '.join(f'"{v}"' for v in list(fora)[:6]) + (' …' if len(fora) > 6 else '')
+            avisos.append(f'{label}: {len(fora)} valor(es) fora da lista do arquivo ({total} linha{"s" if total > 1 else ""}): '
+                          f'{nomes}. Mantidos como estão; inclua na aba Listas se forem válidos.')
+    return avisos
+
+
+def preparar(pl, mapa, inicio, fim):
+    """Coleta os dados do Calibra e os concilia com o arquivo, sem gravar nada (usado na prévia e na geração)."""
+    fixos = mapa.get('fixos') or {}
+    opcoes = {**OPCOES_PADRAO, **(mapa.get('opcoes') or {})}
+    if opcoes['cpf_formato'] == 'auto':
+        opcoes['cpf_formato'] = detectar_formato_cpf(pl, mapa)
+    dados = coletar_dados(inicio, fim, fixos, opcoes)
+    avisos = list(dados['avisos'])
+    banco = _preparar_banco(pl, mapa, dados, opcoes['banco_modo'])
+    cfg, cols = _colunas_marcadas(mapa, BLOCO_TREINAMENTO)
+    if cols and cfg.get('aba') and pl.aba(cfg['aba']):
+        if banco:  # a coluna "Tipo (colaborador)" segue o centro de custo do cadastro do arquivo
+            for l in dados['linhas']:
+                cc = banco['centro_por_cpf'].get(_chave_cpf(l.get('cpf')))
+                if cc:
+                    l['tipo_colaborador'] = cc
+        avisos += _alinhar_com_listas(pl, cfg, cols, dados['linhas'], fixos)
+    return {'dados': dados, 'opcoes': opcoes, 'avisos': avisos, 'banco': banco}
+
+
+def resumo_previa(pl, mapa, inicio, fim):
+    prep = preparar(pl, mapa, inicio, fim)
+    d, b = prep['dados'], prep['banco']
+    return {'registros': len(d['linhas']), 'participantes': len(d['participantes']),
+            'avisos': prep['avisos'], 'cobertura': cobertura(d, mapa),
+            'banco': ({'modo': b['modo'], 'ja_existiam': b['ja_existiam'], 'atualizados': b['atualizados'],
+                       'novos': b['novos'], 'pendencias': b['pendencias']} if b else None)}
+
 
 def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date, usuario=''):
     """Preenche o template com os treinamentos do período. Retorna (bytes, resumo)."""
@@ -773,9 +1056,12 @@ def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date, usuar
         raise ErroPlanilha('O mapeamento de campos tem pendências: ' +
                            '; '.join(f'{p["label"]}: {p["msg"]}' for p in erros[:5]))
 
-    dados = coletar_dados(inicio, fim, mapa.get('fixos'), mapa.get('opcoes'))
+    prep = preparar(pl, mapa, inicio, fim)
+    dados, banco = prep['dados'], prep['banco']
     resumo = {'registros': len(dados['linhas']), 'participantes': len(dados['participantes']),
-              'avisos': list(dados['avisos']), 'ignoradas': [], 'cobertura': cobertura(dados, mapa)}
+              'avisos': list(prep['avisos']), 'ignoradas': [], 'cobertura': cobertura(dados, mapa),
+              'banco': ({k: banco[k] for k in ('modo', 'ja_existiam', 'atualizados', 'novos', 'pendencias')}
+                        if banco else None)}
 
     # 1) Parâmetros (células únicas)
     cfg = mapa.get('blocos', {}).get(BLOCO_PARAMETRO, {})
@@ -788,32 +1074,41 @@ def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date, usuar
             raise ErroPlanilha(f'Célula inválida para "{key}": {pos["ref"]}.')
         pl.escrever_aba(pos['aba'], int(m.group(2)), [], {int(m.group(2)): {m.group(1): valor}}, {})
 
-    # 2) Blocos de linhas
-    for bloco, itens in ((BLOCO_TREINAMENTO, dados['linhas']), (BLOCO_COLABORADOR, dados['participantes'])):
-        cfg = mapa.get('blocos', {}).get(bloco, {})
-        marcados = mapa['campos_marcados'].get(bloco, [])
-        cols = {k: v['ref'].upper() for k, v in cfg.get('colunas', {}).items() if k in marcados}
-        if not cols:
-            continue
-        aba, ini = cfg['aba'], int(cfg.get('linha_inicial') or 2)
+    # 2) Banco de Dados (cadastro mestre: mescla com o que já existe no arquivo)
+    if banco:
+        estilos = {c: pl.celula_info(banco['aba'], banco['ini'], c)[0] for c in banco['cols'].values()}
+        pl.escrever_aba(banco['aba'], banco['ini'], banco['limpar'], banco['valores'], estilos)
+        pl.ajustar_tabela(banco['aba'], banco['ultima'])
+
+    # 3) Treinamentos
+    cfg, cols = _colunas_marcadas(mapa, BLOCO_TREINAMENTO)
+    if cols:
+        aba, ini = cfg['aba'], int(cfg.get('linha_inicial') or 4)
+        itens = dados['linhas']
         ultima = pl.ultima_linha(aba)
         if ini + len(itens) - 1 > ultima:
             if any(pl.celula_info(aba, ini, num_para_col(i))[1] for i in range(1, 40)):
                 raise ErroPlanilha(
                     f'A aba "{aba}" comporta {ultima - ini + 1} linhas e o período tem {len(itens)}. '
                     f'Reduza o período ou amplie as fórmulas do template.')
+        permitir = set()
+        if 'resultado' in cols and pl.celula_info(aba, ini, cols['resultado'])[1]:
+            permitir = {cols['resultado']}      # coluna com fórmula: só sobrescreve com avaliação concluída
+            for l in itens:
+                if not l.get('resultado_definitivo'):
+                    l['resultado'] = None
         estilos = {c: pl.celula_info(aba, ini, c)[0] for c in cols.values()}
         valores = {}
         for i, item in enumerate(itens):
             vals = {}
             for key, col in cols.items():
                 v = item.get(key)
-                if key in ('estado_unidade', 'empresa', 'vinculo') and v is None:
-                    v = (mapa.get('fixos') or {}).get(key) or None
                 if v is not None and v != '':
                     vals[col] = v
             valores[ini + i] = vals
-        resumo['ignoradas'] += pl.escrever_aba(aba, ini, set(cols.values()), valores, estilos)
+        resumo['ignoradas'] += pl.escrever_aba(aba, ini, set(cols.values()), valores, estilos, permitir)
+        pl.limpar_filtros(aba)   # filtros antigos deixavam as linhas novas ocultas
+
     resumo['tags'] = pl.substituir_tags(valores_tags(inicio, fim, dados, usuario))
     saida = pl.salvar()
     verificar_pacote(dados_xlsx, saida)

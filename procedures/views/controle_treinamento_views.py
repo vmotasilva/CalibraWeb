@@ -119,8 +119,8 @@ def controle_config_view(request):
                 novos[b] = [c['key'] for c in d['campos'] if c['key'] in escolhidos]
             mapa['campos_marcados'] = novos
             mapa['personalizado'] = True
-            fmt = request.POST.get('cpf_formato', 'numero')
-            mapa['opcoes']['cpf_formato'] = fmt if fmt in ('numero', 'texto') else 'numero'
+            fmt = request.POST.get('cpf_formato', 'auto')
+            mapa['opcoes']['cpf_formato'] = fmt if fmt in ('auto', 'numero', 'texto') else 'auto'
             for b in svc.CATALOGO:  # descarta posição de campo desmarcado
                 cfg = mapa['blocos'].get(b, {})
                 for grp in ('colunas', 'celulas'):
@@ -135,8 +135,10 @@ def controle_config_view(request):
                 '' if planilha else ' Envie o arquivo base para definir a posição de cada campo.'))
 
         elif acao == 'salvar_fixos':
-            for k in ('estado_unidade', 'empresa', 'vinculo'):
+            for k in svc.FIXOS:
                 mapa['fixos'][k] = request.POST.get(f'fixo__{k}', '').strip()
+            modo = request.POST.get('banco_modo', 'mesclar')
+            mapa['opcoes']['banco_modo'] = modo if modo in ('mesclar', 'substituir') else 'mesclar'
             t.mapeamento_campos = mapa
             t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
             messages.success(request, 'Valores fixos salvos.')
@@ -293,11 +295,17 @@ def controle_previa_api(request):
     ini, fim = _data(request.GET.get('inicio')), _data(request.GET.get('fim'))
     if not ini or not fim or fim < ini:
         return JsonResponse({'erro': 'Período inválido.'}, status=400)
-    mapa = _mapa(t, _planilha(t))
-    d = svc.coletar_dados(ini, fim, mapa.get('fixos'), mapa.get('opcoes'))
-    return JsonResponse({'registros': len(d['linhas']), 'participantes': len(d['participantes']),
-                         'avisos': d['avisos'][:30], 'total_avisos': len(d['avisos']),
-                         'cobertura': svc.cobertura(d, mapa)})
+    pl = _planilha(t)
+    if not pl:
+        return JsonResponse({'erro': 'Envie o arquivo base do Controle de Treinamento.'}, status=400)
+    mapa = _mapa(t, pl)
+    try:
+        d = svc.resumo_previa(pl, mapa, ini, fim)
+    except svc.ErroPlanilha as e:
+        return JsonResponse({'erro': str(e)}, status=400)
+    d['total_avisos'] = len(d['avisos'])
+    d['avisos'] = d['avisos'][:30]
+    return JsonResponse(d)
 
 
 @login_required

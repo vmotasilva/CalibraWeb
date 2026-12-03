@@ -279,3 +279,129 @@ class ControleTreinamentoTests(TestCase):
         self.assertContains(r, 'Configurar Controle de Treinamento')  # estado vazio aponta para a tela própria
         r = self.client.get(reverse('procedures:templates_config'))
         self.assertEqual([g for g in r.context['tags_grupos'] if g['aberto']], [])
+
+    # ------------------------------------------------------------------ cadastro mestre / referências do arquivo
+    def _template_com(self, banco=None, ajusta_controle=None):
+        """Base limpa + linhas pré-existentes no Banco de Dados (e, opcionalmente, ajuste no XML do Controle)."""
+        pl = svc.Planilha(open(BASE, 'rb').read())
+        if banco:
+            pl.escrever_aba('Banco de Dados', 2, [], banco, {})
+        if ajusta_controle:
+            parte = pl.aba('Controle de Treinamento')['parte']
+            pl._txt[parte] = ajusta_controle(pl.xml_aba('Controle de Treinamento'))
+        return pl.salvar()
+
+    def _gerar(self, tpl, ini=date(2026, 6, 1), fim=date(2026, 6, 30)):
+        pl = svc.Planilha(tpl)
+        m = svc.mapeamento_vazio()
+        m['fixos'] = {'estado_unidade': 'ba - bahia', 'empresa': 'Tecnolens - BA', 'vinculo': 'CLT', 'metodologia': 'Tradicional'}
+        svc.sugerir_mapeamento(pl, m)
+        saida, res = svc.gerar_controle(tpl, m, ini, fim)
+        return openpyxl.load_workbook(io.BytesIO(saida)), res
+
+    def test_banco_do_arquivo_e_preservado_e_completado(self):
+        tpl = self._template_com(banco={
+            2: {'A': 32998869831, 'B': 'MARIA (NOME DO ARQUIVO)', 'D': 'Feminino', 'G': 'CARGO DO ARQUIVO', 'H': 'INDUSTRIAL'},
+            3: {'A': 11111111111, 'B': 'ZE ANTIGO', 'D': 'Masculino'},
+        })
+        wb, res = self._gerar(tpl)
+        bd = wb['Banco de Dados']
+        linhas = {bd.cell(r, 1).value: [bd.cell(r, c).value for c in range(1, 10)] for r in range(2, 12) if bd.cell(r, 1).value}
+        maria = linhas[32998869831]
+        self.assertEqual((maria[1], maria[3], maria[6], maria[7]), ('MARIA (NOME DO ARQUIVO)', 'Feminino', 'CARGO DO ARQUIVO', 'INDUSTRIAL'))
+        self.assertEqual((maria[2], maria[4], maria[5], maria[8]), ('Tecnolens - BA', 236, 'CLT', 'ATIVO'))  # vazios completados
+        self.assertEqual(linhas[11111111111][1], 'ZE ANTIGO')                                               # quem não treinou segue lá
+        self.assertIn(11122233344, linhas)                                                                   # participante novo foi incluído
+        self.assertEqual((res['banco']['ja_existiam'], res['banco']['atualizados'], res['banco']['novos']), (2, 1, 1))
+        pend = {p['campo']: p for p in res['banco']['pendencias']}
+        self.assertEqual(pend['genero']['vazios'], 1)           # o externo novo não tem gênero no arquivo
+        self.assertEqual(pend['genero']['nomes'], ['JOAO EXTERNO'])
+
+    def test_substituir_apaga_o_cadastro_do_arquivo(self):
+        tpl = self._template_com(banco={2: {'A': 11111111111, 'B': 'ZE ANTIGO'}})
+        pl = svc.Planilha(tpl)
+        m = svc.mapeamento_vazio(); m['opcoes']['banco_modo'] = 'substituir'; svc.sugerir_mapeamento(pl, m)
+        saida, res = svc.gerar_controle(tpl, m, date(2026, 6, 1), date(2026, 6, 30))
+        bd = openpyxl.load_workbook(io.BytesIO(saida))['Banco de Dados']
+        self.assertNotIn(11111111111, {bd.cell(r, 1).value for r in range(2, 10)})
+
+    def test_tipo_do_colaborador_segue_o_centro_de_custo_do_cadastro(self):
+        tpl = self._template_com(banco={2: {'A': 32998869831, 'B': 'MARIA', 'H': 'INDUSTRIAL'}})
+        wb, _ = self._gerar(tpl)
+        self.assertEqual(wb['Controle de Treinamento']['N4'].value, 'INDUSTRIAL')
+
+    def test_grafia_segue_listas_e_validacoes_do_arquivo(self):
+        RegistroTreinamento.objects.create(colaborador=self.colab, procedimento=self.proc, tipo='PROCEDIMENTO',
+                                           data_treinamento=date(2026, 6, 8), area_conhecimento='qualidade',
+                                           categoria_comunicacao='REUNIAO', metodologia_treinamento='loft')
+        RegistroTreinamento.objects.create(colaborador=self.colab, procedimento=self.proc, tipo='PROCEDIMENTO',
+                                           data_treinamento=date(2026, 6, 9), area_conhecimento='Area Que Nao Existe')
+        wb, res = self._gerar(self._template_com())
+        ws = wb['Controle de Treinamento']
+        linha = next(r for r in range(4, 12) if ws.cell(r, 20).value.date() == date(2026, 6, 8))
+        self.assertEqual((ws.cell(linha, 15).value, ws.cell(linha, 12).value, ws.cell(linha, 13).value),
+                         ('Qualidade', 'Reunião', 'Loft'))            # grafia oficial (Listas / validações)
+        self.assertEqual(ws['K4'].value, 'BA - Bahia')                # "ba - bahia" ajustado à aba Listas
+        self.assertTrue(any('Area Que Nao Existe' in a for a in res['avisos']))  # destoa: avisado, não perdido
+
+    def test_facilitador_e_carga_horaria_usam_fontes_alternativas(self):
+        from procedures.models import ListaPresenca
+        instrutor = Colaborador.objects.create(nome_completo='INSTRUTOR FIXO', matricula='801', cpf='777.888.999-00', grupo='X', is_active=True)
+        proc2 = Procedimento.objects.create(codigo='DOC.099', nome='Outro', numero_revisao='2', instrutor_fixo=instrutor)
+        lp = ListaPresenca.objects.create(titulo='Sessão', data_sessao=date(2026, 6, 12), instrutor_nome='INSTRUTOR DA LISTA',
+                                          carga_horaria=2)
+        RegistroTreinamento.objects.create(colaborador=self.colab, procedimento=self.proc, tipo='PROCEDIMENTO', lista_presenca=lp,
+                                           data_treinamento=date(2026, 6, 12))
+        RegistroTreinamento.objects.create(colaborador=self.colab, procedimento=proc2, tipo='PROCEDIMENTO',
+                                           data_treinamento=date(2026, 6, 13))
+        wb, _ = self._gerar(self._template_com())
+        ws = wb['Controle de Treinamento']
+        por_data = {ws.cell(r, 20).value.date(): r for r in range(4, 14) if ws.cell(r, 20).value}
+        r1, r2 = por_data[date(2026, 6, 12)], por_data[date(2026, 6, 13)]
+        self.assertEqual(ws.cell(r1, 23).value, 'INSTRUTOR DA LISTA')
+        self.assertEqual(ws.cell(r1, 24).value.hour, 2)               # 2 h da lista de presença
+        self.assertEqual(ws.cell(r2, 23).value, 'INSTRUTOR FIXO')     # instrutor fixo do procedimento
+
+    def test_reuniao_repete_o_titulo_em_nome_do_procedimento(self):
+        wb, _ = self._gerar(self._template_com())
+        ws = wb['Controle de Treinamento']
+        self.assertEqual((ws['P5'].value, ws['Q5'].value, ws['R5'].value, ws['S5'].value),
+                         ('Alinhamento <A&B>', 'Alinhamento <A&B>', '-', '-'))
+
+    def test_resultado_com_formula_so_e_sobrescrito_quando_definitivo(self):
+        def com_formula(x):
+            for lin in (4, 5):
+                x = x.replace(f'<x:c r="AC{lin}" s="24" />', f'<x:c r="AC{lin}" s="24" t="str"><x:f>IF($AA{lin}="Não","n/a","No prazo")</x:f><x:v>n/a</x:v></x:c>')
+            return x
+        RegistroTreinamento.objects.create(colaborador=self.colab, procedimento=self.proc, tipo='PROCEDIMENTO',
+                                           data_treinamento=date(2026, 6, 5), necessita_avaliacao_eficacia=True,
+                                           avaliacao_eficacia_status='EFICAZ')
+        tpl = self._template_com(ajusta_controle=com_formula)
+        self.assertIn('<x:f>IF($AA4', zipfile.ZipFile(io.BytesIO(tpl)).read('xl/worksheets/sheet4.xml').decode())
+        wb, res = self._gerar(tpl)
+        ws = wb['Controle de Treinamento']
+        self.assertTrue(str(ws['AC4'].value).startswith('='))   # não avaliado: segue a fórmula do arquivo
+        self.assertEqual(ws['AC5'].value, 'Eficaz')             # avaliação concluída: valor definitivo
+        self.assertNotIn('resultado', res['ignoradas'])
+
+    def test_filtros_antigos_sao_limpos_e_linhas_ficam_visiveis(self):
+        def com_filtro(x):
+            x = x.replace('<x:sheetPr>', '<x:sheetPr filterMode="1">', 1)
+            return x.replace('<x:autoFilter ref="B3:AD3" />',
+                             '<x:autoFilter ref="B3:AD3"><x:filterColumn colId="14"><x:filters><x:filter val="X"/></x:filters></x:filterColumn></x:autoFilter>')
+        tpl = self._template_com(ajusta_controle=com_filtro)
+        self.assertIn('filterColumn', zipfile.ZipFile(io.BytesIO(tpl)).read('xl/worksheets/sheet4.xml').decode())
+        pl = svc.Planilha(tpl); m = svc.mapeamento_vazio(); svc.sugerir_mapeamento(pl, m)
+        saida, _ = svc.gerar_controle(tpl, m, date(2026, 6, 1), date(2026, 6, 30))
+        x = zipfile.ZipFile(io.BytesIO(saida)).read('xl/worksheets/sheet4.xml').decode()
+        self.assertNotIn('filterColumn', x)
+        self.assertNotIn('filterMode', x)
+        self.assertNotIn('hidden="1"', re.search(r'<x:row r="4".*?>', x).group(0))
+
+    def test_formato_do_cpf_acompanha_o_arquivo(self):
+        Colaborador.objects.filter(matricula='236').update(cpf='012.345.678-90')
+        # arquivo com CPF como TEXTO -> 11 dígitos com zero à esquerda; como NÚMERO -> sem zeros
+        texto, _ = self._gerar(self._template_com(banco={2: {'A': '99999999999', 'B': 'X'}}))
+        numero, _ = self._gerar(self._template_com(banco={2: {'A': 99999999999, 'B': 'X'}}))
+        self.assertEqual(texto['Controle de Treinamento']['B4'].value, '01234567890')
+        self.assertEqual(numero['Controle de Treinamento']['B4'].value, 1234567890)

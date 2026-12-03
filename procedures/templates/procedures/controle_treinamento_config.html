@@ -10,6 +10,7 @@
     .ct-field { border: 1px solid #e2e8f0; border-radius: 8px; padding: .5rem .75rem; background: #fff; }
     .ct-field.off { background: #f8fafc; opacity: .65; }
     .ct-req { color: #dc3545; font-weight: 700; }
+    .ct-status-info { color: #0b6bcb; }
     .ct-status-ok { color: #198754; } .ct-status-aviso { color: #b45309; } .ct-status-erro { color: #dc3545; }
 </style>
 {% endblock %}
@@ -74,16 +75,24 @@
         {% if tem_arquivo %}<div class="text-muted small mt-2">Revisou o formulário? Envie o novo arquivo: os campos são reencontrados pelo cabeçalho automaticamente.</div>{% endif %}
     </div>
 
-    <!-- VALORES FIXOS -->
+    <!-- VALORES FIXOS E PADRÕES -->
     <form method="post" class="ct-card bg-white p-4 mb-3">
         {% csrf_token %}<input type="hidden" name="acao" value="salvar_fixos">
-        <h6 class="fw-bold mb-1">Valores fixos</h6>
-        <div class="text-muted small mb-2">Dados que o Calibra não guarda por registro; entram iguais em todas as linhas.</div>
-        <div class="row g-2 align-items-end">
+        <h6 class="fw-bold mb-1">Valores fixos e padrões</h6>
+        <div class="text-muted small mb-2">Dados que o Calibra não guarda por registro; entram iguais em todas as linhas (a metodologia só quando o registro não informa).</div>
+        <div class="row g-2">
             <div class="col-md-3"><label class="small text-muted">Estado da unidade</label><input class="form-control form-control-sm" name="fixo__estado_unidade" placeholder="BA - Bahia" value="{{ mapa.fixos.estado_unidade }}"></div>
-            <div class="col-md-4"><label class="small text-muted">Empresa</label><input class="form-control form-control-sm" name="fixo__empresa" placeholder="Tecnolens - BA" value="{{ mapa.fixos.empresa }}"></div>
+            <div class="col-md-3"><label class="small text-muted">Empresa</label><input class="form-control form-control-sm" name="fixo__empresa" placeholder="Tecnolens - BA" value="{{ mapa.fixos.empresa }}"></div>
             <div class="col-md-3"><label class="small text-muted">Vínculo</label><input class="form-control form-control-sm" name="fixo__vinculo" placeholder="CLT" value="{{ mapa.fixos.vinculo }}"></div>
-            <div class="col-md-2"><button class="btn btn-sm btn-primary w-100">Salvar</button></div>
+            <div class="col-md-3"><label class="small text-muted">Metodologia padrão</label><input class="form-control form-control-sm" name="fixo__metodologia" placeholder="Tradicional" value="{{ mapa.fixos.metodologia }}"></div>
+        </div>
+        <div class="row g-2 mt-1 align-items-end">
+            <div class="col-md-9"><label class="small text-muted">Banco de Dados do arquivo</label>
+                <select class="form-select form-select-sm" name="banco_modo">
+                    <option value="mesclar" {% if mapa.opcoes.banco_modo != 'substituir' %}selected{% endif %}>Preservar o cadastro do arquivo: completa campos vazios e inclui quem falta (recomendado)</option>
+                    <option value="substituir" {% if mapa.opcoes.banco_modo == 'substituir' %}selected{% endif %}>Substituir: só os participantes do período (apaga o cadastro do arquivo)</option>
+                </select></div>
+            <div class="col-md-3"><button class="btn btn-sm btn-primary w-100">Salvar</button></div>
         </div>
     </form>
 
@@ -121,7 +130,8 @@
             <div class="col-md-5">
                 <label class="form-label small fw-semibold mb-1">Formato do CPF na planilha</label>
                 <select name="cpf_formato" class="form-select form-select-sm">
-                    <option value="numero" {% if mapa.opcoes.cpf_formato == 'numero' %}selected{% endif %}>Número (como o template atual — sem zeros à esquerda)</option>
+                    <option value="auto" {% if mapa.opcoes.cpf_formato == 'auto' or not mapa.opcoes.cpf_formato %}selected{% endif %}>Automático (copia o formato do arquivo)</option>
+                    <option value="numero" {% if mapa.opcoes.cpf_formato == 'numero' %}selected{% endif %}>Número (sem zeros à esquerda)</option>
                     <option value="texto" {% if mapa.opcoes.cpf_formato == 'texto' %}selected{% endif %}>Texto com 11 dígitos</option>
                 </select>
             </div>
@@ -251,6 +261,21 @@
                     h += '<div class="alert alert-warning py-2 mt-2 mb-0"><strong>' + d.total_avisos + ' aviso(s):</strong><ul class="mb-0">' +
                         d.avisos.slice(0, 8).map(function (a) { return '<li>' + a.replace(/</g, '&lt;') + '</li>'; }).join('') +
                         (d.total_avisos > 8 ? '<li>…</li>' : '') + '</ul></div>';
+                }
+                if (d.banco) {
+                    var b = d.banco;
+                    h += '<div class="mt-2"><strong>Banco de Dados:</strong> ' + (b.modo === 'mesclar'
+                        ? b.ja_existiam + ' cadastro(s) preservado(s), ' + b.atualizados + ' completado(s) com dados do Calibra e ' + b.novos + ' novo(s).'
+                        : b.novos + ' participante(s) gravado(s) (cadastro anterior substituído).') + '</div>';
+                    if (b.pendencias && b.pendencias.length) {
+                        h += '<div class="alert alert-warning py-2 mt-2 mb-0"><strong>Ainda em branco no Banco de Dados do arquivo</strong> (o Calibra não tem esses dados; complete no arquivo):<ul class="mb-0">' +
+                            b.pendencias.map(function (p) {
+                                return '<li><strong>' + p.label.replace(/</g, '&lt;') + '</strong>: ' + p.vazios + ' de ' + p.total + ' — ' +
+                                    p.nomes.slice(0, 6).map(function (n) { return n.replace(/</g, '&lt;'); }).join(', ') + (p.vazios > 6 ? ' …' : '') + '</li>';
+                            }).join('') + '</ul></div>';
+                    } else {
+                        h += '<div class="text-success small">Todos os participantes estão completos no Banco de Dados.</div>';
+                    }
                 }
                 if (d.cobertura && d.cobertura.length) {
                     var lin = d.cobertura.filter(function (c) { return c.total > 0; }).map(function (c) {
