@@ -652,7 +652,9 @@ class ControleTreinamentoTests(TestCase):
         self._enviar_template(self._template_com())
         opc = self._previa()['pendencias']['opcoes_campos']
         self.assertIn('Qualidade', opc['area_conhecimento'])               # aba Listas: Área de Conhecimento
-        self.assertEqual(opc['facilitador'], ['Nome A', 'Nome B', 'Nome C'])  # aba Listas: Nome do Facilitador ou Fornecedor
+        self.assertNotIn('Nome A', opc['facilitador'])                     # "Nome A/B/C" da aba Listas são exemplos
+        self.assertIn('MARIA DA SILVA', opc['facilitador'])                # colaboradores do módulo de Pessoas
+        self.assertIn('VINICIUS', opc['facilitador'])                      # facilitadores já usados nos registros
         self.assertEqual(opc['metodologia'], ['Loft', 'Tradicional'])      # validação de dados da coluna
 
     def test_preenchimento_livre_aceita_valor_novo_e_inclui_na_lista(self):
@@ -663,7 +665,10 @@ class ControleTreinamentoTests(TestCase):
         r = self._resolver(acao='registros', campo='metodologia', grupo='Alinhamento <A&B>', valor='tradicional',
                            inicio='2026-06-01', fim='2026-06-30')           # já existe na lista (grafia diferente)
         t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
-        self.assertEqual(t.mapeamento_campos['aceitos'], {'area_conhecimento': ['Area Totalmente Nova']})
+        self.assertFalse(t.mapeamento_campos['aceitos'].get('area_conhecimento'))   # área passa a fazer parte da lista do MODELO
+        import base64
+        guardado = svc.Planilha(base64.b64decode(t.arquivo_base64))
+        self.assertIn('Area Totalmente Nova', guardado.valores_coluna_por_cabecalho('Listas', 'Área de Conhecimento'))
         self.assertNotIn('Area Totalmente Nova', [x['valor'] for x in self._previa()['pendencias']['listas']])
         g = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
         wb = openpyxl.load_workbook(io.BytesIO(g.content))
@@ -677,5 +682,89 @@ class ControleTreinamentoTests(TestCase):
         self.assertEqual(self._resolver(acao='lista', campo='area_conhecimento', valor='Producao', destino='Produção Industrial').status_code, 200)
         t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
         self.assertEqual(t.mapeamento_campos['de_para']['area_conhecimento'], {'Producao': 'Produção Industrial'})
-        self.assertIn('Produção Industrial', t.mapeamento_campos['aceitos']['area_conhecimento'])
+        import base64
+        self.assertIn('Produção Industrial', svc.Planilha(base64.b64decode(t.arquivo_base64)).valores_coluna_por_cabecalho('Listas', 'Área de Conhecimento'))
         self.assertEqual(self._previa()['pendencias']['listas'], [])
+
+
+    # ------------------------------------------------------------------ lista do modelo, procedimento e regras por código
+    def test_aceitar_amplia_a_lista_e_a_validacao_de_dados_do_modelo(self):
+        pl = svc.Planilha(self._template_com())
+        antes = pl.valores_coluna_por_cabecalho('Listas', 'Área de Conhecimento')
+        novos = [f'Area nova {i}' for i in range(20)]            # passa do fim do intervalo original ($C$2:$C$29)
+        self.assertEqual(svc.anexar_na_lista(pl, 'area_conhecimento', novos + novos[:3] + [antes[0].upper()]), novos)  # sem duplicar
+        depois = pl.valores_coluna_por_cabecalho('Listas', 'Área de Conhecimento')
+        self.assertEqual(len(depois), len(antes) + 20)
+        col, ln, ultima = pl.coluna_por_cabecalho('Listas', 'Área de Conhecimento')
+        self.assertIn(f'Listas!$C$2:$C${ultima}', pl.xml_aba('Controle de Treinamento'))
+
+    def test_area_aplicada_fica_gravada_no_procedimento(self):
+        from django.contrib.auth.models import Permission
+        p1 = Procedimento.objects.create(codigo='PSQ.001', nome='Apostila', numero_revisao='1')
+        p2 = Procedimento.objects.create(codigo='PSQ.002', nome='Outra', numero_revisao='1', area_conhecimento='EHS')
+        c = self._colab('FULANO AREA', '9201', '200.000.000-02')
+        for proc, dia in ((p1, 12), (p2, 13)):
+            RegistroTreinamento.objects.create(colaborador=c, procedimento=proc, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, dia))
+        self._enviar_template(self._template_com())
+        r = self._resolver(acao='registros', campo='area_conhecimento', grupo='PSQ.001', valor='Qualidade',
+                           inicio='2026-06-01', fim='2026-06-30').json()
+        self.assertEqual((r['atualizados'], r['procedimentos']), (1, 1))
+        p1.refresh_from_db(); p2.refresh_from_db()
+        self.assertEqual((p1.area_conhecimento, p2.area_conhecimento), ('Qualidade', 'EHS'))   # referência futura; não sobrescreve
+        # quem altera registros mas não procedimentos: registros sim, procedimento não (e o sistema avisa)
+        p3 = Procedimento.objects.create(codigo='PSQ.003', nome='Terceira', numero_revisao='1')
+        RegistroTreinamento.objects.create(colaborador=c, procedimento=p3, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 14))
+        u = User.objects.create_user('editor', 'e@e.com', 'pw')
+        u.user_permissions.add(Permission.objects.get(codename='change_registrotreinamento'))
+        self.client.login(username='editor', password='pw')
+        r = self._resolver(acao='registros', campo='area_conhecimento', grupo='PSQ.003', valor='Qualidade',
+                           inicio='2026-06-01', fim='2026-06-30').json()
+        p3.refresh_from_db()
+        self.assertEqual((r['atualizados'], r['procedimentos'], r['procedimentos_sem_permissao']), (1, 0, True))
+        self.assertFalse(p3.area_conhecimento)
+
+    def test_codigo_casa_respeita_a_fronteira_e_o_prefixo_mais_especifico_vence(self):
+        self.assertTrue(svc.codigo_casa('PSQ.001', 'PSQ'))
+        self.assertTrue(svc.codigo_casa('doc.ehs.040', 'DOC.EHS'))
+        self.assertFalse(svc.codigo_casa('DOCX.1', 'DOC'))
+        regras = [{'prefixo': 'DOC', 'valor': 'Administrativo'}, {'prefixo': 'DOC.EHS', 'valor': 'EHS'}]
+        self.assertEqual((svc._area_por_regra('DOC.EHS.040', regras), svc._area_por_regra('DOC.032', regras)), ('EHS', 'Administrativo'))
+        self.assertEqual(svc.prefixos_do_codigo('DOC.EHS.040'), ['DOC.EHS', 'DOC'])
+
+    def test_regras_de_area_por_tipo_de_codigo(self):
+        c = self._colab('FULANO REGRA', '9202', '200.000.000-03')
+        procs = {cod: Procedimento.objects.create(codigo=cod, nome=cod, numero_revisao='1')
+                 for cod in ('PSQ.001', 'PSQ.002', 'DOC.EHS.040', 'DOC.032')}
+        for i, proc in enumerate(procs.values()):
+            RegistroTreinamento.objects.create(colaborador=c, procedimento=proc, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 10 + i))
+        self._enviar_template(self._template_com())
+        pref = {p['prefixo']: p for p in self._previa()['pendencias']['prefixos']}
+        self.assertEqual((pref['PSQ']['codigos'], pref['PSQ']['qtd']), (2, 2))
+        self.assertIn('DOC.EHS', pref)
+        self.assertEqual(self._resolver(acao='regra_area', prefixo='x', valor='Qualidade').status_code, 400)
+        r = self._resolver(acao='regra_area', prefixo='psq', valor='Qualidade').json()
+        self.assertEqual(r['atualizados'], 2)                                # os dois PSQ.* receberam a área
+        self._resolver(acao='regra_area', prefixo='DOC.EHS', valor='EHS')
+        self._resolver(acao='regra_area', prefixo='DOC', valor='Administrativo', aplicar=False)   # só regra, sem gravar nos procedimentos
+        for cod, area in (('PSQ.001', 'Qualidade'), ('PSQ.002', 'Qualidade'), ('DOC.EHS.040', 'EHS'), ('DOC.032', None)):
+            procs[cod].refresh_from_db()
+            self.assertEqual(procs[cod].area_conhecimento or None, area)
+        g = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
+        ws = openpyxl.load_workbook(io.BytesIO(g.content))['Controle de Treinamento']
+        areas = {ws.cell(r, 18).value: ws.cell(r, 15).value for r in range(4, 14) if ws.cell(r, 18).value in procs}
+        self.assertEqual(areas, {'PSQ.001': 'Qualidade', 'PSQ.002': 'Qualidade', 'DOC.EHS.040': 'EHS', 'DOC.032': 'Administrativo'})
+        self.assertEqual(self._resolver(acao='regra_area_remover', prefixo='DOC').status_code, 200)
+        t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
+        self.assertEqual(sorted(r['prefixo'] for r in t.mapeamento_campos['regras_area']), ['DOC.EHS', 'PSQ'])
+
+    def test_regra_sem_permissao_em_procedimentos_vale_apenas_na_extracao(self):
+        proc = Procedimento.objects.create(codigo='PSQ.050', nome='X', numero_revisao='1')
+        c = self._colab('FULANO PERM', '9203', '200.000.000-04')
+        RegistroTreinamento.objects.create(colaborador=c, procedimento=proc, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 15))
+        self._enviar_template(self._template_com())
+        User.objects.create_user('comum', 'c@c.com', 'pw')
+        self.client.login(username='comum', password='pw')
+        r = self._resolver(acao='regra_area', prefixo='PSQ', valor='Qualidade').json()
+        proc.refresh_from_db()
+        self.assertEqual((r['atualizados'], r['sem_permissao'], proc.area_conhecimento), (0, True, None))
+        self.assertEqual(self._previa()['pendencias']['regras_area'], [{'prefixo': 'PSQ', 'valor': 'Qualidade'}])

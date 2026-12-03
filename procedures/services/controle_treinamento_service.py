@@ -177,6 +177,7 @@ def mapeamento_vazio():
         'complementos': {},   # dados do Banco de Dados que o Calibra não tem: {'c:ID': {genero, empresa, ...}}
         'de_para': {},        # grafia: {campo: {valor_do_calibra: valor_da_lista}}
         'aceitos': {},        # valores fora da lista aceitos como válidos: {campo: [valores]}
+        'regras_area': [],    # área por tipo de código: [{'prefixo': 'PSQ', 'valor': 'Qualidade'}] (vence o prefixo mais longo)
         'opcoes': dict(OPCOES_PADRAO),
     }
 
@@ -521,6 +522,17 @@ class Planilha:
         self._txt[self.aba(nome)['parte']] = novo
         return novo != xml
 
+    def estender_listas(self, col, ultima):
+        """Amplia os intervalos de validação de dados que apontam para a coluna da aba Listas (ex.: $C$2:$C$29)."""
+        pad = re.compile(r"((?:'Listas'|Listas)!\$?%s\$?\d+:\$?%s\$?)(\d+)" % (col, col))
+        for a in self.abas:
+            xml = self.xml_aba(a['nome'])
+            if 'Listas' not in xml:
+                continue
+            novo = pad.sub(lambda m: m.group(1) + str(max(int(m.group(2)), ultima)), xml)
+            if novo != xml:
+                self._txt[a['parte']] = novo
+
     def ajustar_tabela(self, nome, ultima_linha):
         """Se a aba tem tabela do Excel e os dados passaram do fim dela, amplia o intervalo da tabela."""
         parte = self.aba(nome)['parte']
@@ -761,6 +773,29 @@ def _revisao(v):
     return int(v) if v.isdigit() else v
 
 
+def codigo_casa(codigo, prefixo):
+    """O código começa pelo prefixo respeitando a fronteira (PSQ casa PSQ.001, mas DOC não casa DOCX)."""
+    c, p = str(codigo or '').upper().strip(), str(prefixo or '').upper().strip()
+    return bool(p) and (c == p or (c.startswith(p) and c[len(p)] in '.-_ '))
+
+
+def _area_por_regra(codigo, regras):
+    """Área pela regra de prefixo de código mais específica (a mais longa) que casa; senão None."""
+    melhores = [r for r in (regras or []) if codigo_casa(codigo, r.get('prefixo'))]
+    return max(melhores, key=lambda r: len(r['prefixo']))['valor'] if melhores else None
+
+
+def prefixos_do_codigo(codigo):
+    """Candidatos a "tipo de código": 'DOC.EHS.040' -> ['DOC.EHS', 'DOC']; 'PSQ.001' -> ['PSQ']."""
+    t = [x for x in re.split(r'[.\-_ ]', str(codigo or '').upper().strip()) if x]
+    if not t or not re.match(r'^[A-Z]', t[0]):
+        return []
+    out = []
+    if len(t) > 1 and t[1].isalpha():
+        out.append(f'{t[0]}.{t[1]}')
+    return out + [t[0]]
+
+
 def _norm_matricula(m):
     """Matrícula comparável: sem zeros à esquerda quando numérica, maiúscula quando alfanumérica."""
     t = re.sub(r'[^0-9A-Za-z]', '', str(m or ''))
@@ -776,7 +811,7 @@ def _centro_custo(col):
     return nome or (col.setor.nome if col.setor_id else None)
 
 
-def coletar_dados(inicio, fim, fixos=None, opcoes=None, padroes=None):
+def coletar_dados(inicio, fim, fixos=None, opcoes=None, padroes=None, regras_area=None):
     """
     Lê TODOS os registros de treinamento do Calibra cuja data do treinamento está
     no período [inicio, fim] e devolve linhas prontas + participantes + avisos.
@@ -876,7 +911,8 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None, padroes=None):
             '_chave': chave, 'cpf': fmt_cpf(cpf), 'estado_unidade': fixos.get('estado_unidade') or None,
             'categoria': categoria, 'metodologia': r.metodologia_treinamento or pd.get('metodologia') or fixos.get('metodologia') or None,
             'tipo_colaborador': grupo or None,
-            'area_conhecimento': r.area_conhecimento or (proc.area_conhecimento if proc else None) or pd.get('area_conhecimento') or None,
+            'area_conhecimento': (r.area_conhecimento or (proc.area_conhecimento if proc else None) or pd.get('area_conhecimento')
+                                  or (_area_por_regra(proc.codigo, regras_area) if proc else None) or None),
             '_grupo': grupo_chave, '_rotulo': (f'{proc.codigo} - {proc.nome}' if proc else (r.titulo_treinamento or '(sem título)')),
             'titulo': titulo or None,
             'procedimento_nome': (proc.nome if proc else None) or titulo or '-',  # reunião: repete o título
@@ -1227,18 +1263,27 @@ def _alinhar_com_listas(pl, cfg, cols, linhas, mapa):
     return fora_lista
 
 
+def anexar_na_lista(pl, campo, valores):
+    """Inclui valores na lista do modelo (aba Listas) e amplia a validação de dados. Retorna o que foi incluído."""
+    cabecalho = REFERENCIAS_LISTAS.get(campo)
+    achado = pl.coluna_por_cabecalho('Listas', cabecalho) if cabecalho else None
+    if not achado:
+        return []
+    col, ln, ultima = achado
+    existentes = {_norm(v) for v in pl.valores_coluna_por_cabecalho('Listas', cabecalho)}
+    faltam = [v for v in OrderedDict.fromkeys(str(x).strip() for x in valores) if v and _norm(v) not in existentes]
+    if faltam:
+        pl.escrever_aba('Listas', ultima + 1, [], {ultima + 1 + i: {col: v} for i, v in enumerate(faltam)}, {})
+        pl.estender_listas(col, ultima + len(faltam))
+    return faltam
+
+
 def _acrescentar_em_listas(pl, mapa):
-    """Valores aceitos pelo usuário entram na aba Listas do arquivo gerado (quando a lista vem de lá)."""
-    for campo, cabecalho in REFERENCIAS_LISTAS.items():
-        novos = [v for v in (mapa.get('aceitos') or {}).get(campo, []) if v]
-        achado = pl.coluna_por_cabecalho('Listas', cabecalho) if novos else None
-        if not achado:
-            continue
-        col, ln, ultima = achado
-        existentes = {_norm(v) for v in pl.valores_coluna_por_cabecalho('Listas', cabecalho)}
-        faltam = [v for v in OrderedDict.fromkeys(novos) if _norm(v) not in existentes]
-        if faltam:
-            pl.escrever_aba('Listas', ultima + 1, [], {ultima + 1 + i: {col: v} for i, v in enumerate(faltam)}, {})
+    """Valores aceitos antes (guardados na configuração) também passam a constar na aba Listas do arquivo gerado."""
+    for campo in REFERENCIAS_LISTAS:
+        novos = (mapa.get('aceitos') or {}).get(campo, [])
+        if novos:
+            anexar_na_lista(pl, campo, novos)
 
 
 def _agrupar(itens, chaves=('campo', 'origem')):
@@ -1250,6 +1295,25 @@ def _agrupar(itens, chaves=('campo', 'origem')):
         if len(e['nomes']) < 8:
             e['nomes'].append(i['nome'])
     return list(g.values())
+
+
+def _opcoes_facilitador(da_lista):
+    """Facilitadores: aba Listas do modelo + colaboradores ativos (módulo de Pessoas) + já usados em registros."""
+    from procedures.models import RegistroTreinamento
+    from rh.models import Colaborador
+    vistos, out = set(), []
+    fontes = [da_lista or [],
+              Colaborador.objects.filter(is_active=True).order_by('nome_completo').values_list('nome_completo', flat=True),
+              RegistroTreinamento.objects.exclude(facilitador_fornecedor__isnull=True).exclude(facilitador_fornecedor='')
+              .order_by('facilitador_fornecedor').values_list('facilitador_fornecedor', flat=True).distinct()]
+    for fonte in fontes:
+        for v in fonte:
+            v = str(v or '').strip()
+            if not v or re.match(r'^nome [a-z]$', v, re.I) or _norm(v) in vistos:   # ignora "Nome A/B/C" de exemplo
+                continue
+            vistos.add(_norm(v))
+            out.append(v)
+    return out
 
 
 CAMPOS_REGISTRO = {'carga_horaria': 'Carga horária (hh:mm)', 'metodologia': 'Metodologia',
@@ -1280,12 +1344,24 @@ def _montar_pendencias(pl, mapa, dados, cfg, cols, banco, fora_lista):
                             'exemplo': 'Tradicional', 'qtd': totais['metodologia'],
                             'opcoes': _opcoes_do_campo(pl, cfg, cols, 'metodologia')})
     opcoes_campos = {c: _opcoes_do_campo(pl, cfg, cols, c) for c in ('metodologia', 'area_conhecimento', 'facilitador') if c in cols}
+    if 'facilitador' in cols:
+        opcoes_campos['facilitador'] = _opcoes_facilitador(opcoes_campos['facilitador'])
+    contagem = {}
+    for l in dados['linhas']:      # tipos de código (prefixos) com registros ainda sem área
+        if 'area_conhecimento' in cols and l.get('area_conhecimento') in (None, '') and l.get('codigo_documento') not in (None, '', '-'):
+            for pre in prefixos_do_codigo(l['codigo_documento']):
+                e = contagem.setdefault(pre, {'prefixo': pre, 'qtd': 0, 'codigos': set()})
+                e['qtd'] += 1
+                e['codigos'].add(l['codigo_documento'])
+    prefixos = sorted(({'prefixo': e['prefixo'], 'qtd': e['qtd'], 'codigos': len(e['codigos'])} for e in contagem.values()),
+                      key=lambda e: (-e['qtd'], e['prefixo']))[:40]
     cpf = [{'colaborador_id': i['colaborador_id'], 'nome': i['nome'], 'matricula': i['matricula'], 'qtd': i['qtd']}
            for i in dados['sem_cpf'].values() if i.get('colaborador_id')]
     registros = sorted(grupos.values(), key=lambda g: -g['qtd'])[:400]
     pb = banco['pendentes'] if banco else []
     return {'fixos': lista_fixos, 'registros': registros, 'totais_registros': totais, 'opcoes_campos': opcoes_campos,
-            'cpf': cpf, 'banco': pb[:400], 'listas': fora_lista,
+            'cpf': cpf, 'banco': pb[:400], 'listas': fora_lista, 'prefixos': prefixos,
+            'regras_area': list(mapa.get('regras_area') or []),
             'total': len(lista_fixos) + len(registros) + len(cpf) + len(pb) + len(fora_lista)}
 
 
@@ -1295,7 +1371,7 @@ def preparar(pl, mapa, inicio, fim):
     opcoes = {**OPCOES_PADRAO, **(mapa.get('opcoes') or {})}
     if opcoes['cpf_formato'] == 'auto':
         opcoes['cpf_formato'] = detectar_formato_cpf(pl, mapa)
-    dados = coletar_dados(inicio, fim, fixos, opcoes, mapa.get('padroes'))
+    dados = coletar_dados(inicio, fim, fixos, opcoes, mapa.get('padroes'), mapa.get('regras_area'))
     avisos = list(dados['avisos'])
     cfgB, colsB = _colunas_marcadas(mapa, BLOCO_COLABORADOR)
     existentes = pl.ler_bloco(cfgB['aba'], int(cfgB.get('linha_inicial') or 2), list(colsB.values())) \
