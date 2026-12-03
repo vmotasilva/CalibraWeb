@@ -418,6 +418,54 @@ _CAMPOS_REGISTRO_MODELO = {'carga_horaria': 'carga_horaria', 'metodologia': 'met
 _COMPLEMENTOS_PERMITIDOS = ('genero', 'empresa', 'vinculo', 'matricula', 'cargo', 'centro_custo', 'status')
 
 
+def _opcoes_do_modelo(t, campo):
+    """Opções que o arquivo-modelo oferece para o campo (validação de dados / aba Listas)."""
+    pl = _planilha(t)
+    if not pl:
+        return []
+    mapa = _mapa(t, pl)
+    cfg, cols = svc._colunas_marcadas(mapa, svc.BLOCO_TREINAMENTO)
+    if campo not in cols or not cfg.get('aba') or not pl.aba(cfg['aba']):
+        return []
+    return svc._opcoes_do_campo(pl, cfg, cols, campo)
+
+
+def _persistir_na_lista_do_modelo(t, campo, valor):
+    """
+    "Aceitar como válido": o valor passa a fazer parte da lista do PRÓPRIO modelo (aba Listas do arquivo guardado,
+    com a validação de dados ampliada), valendo para todas as próximas extrações. Retorna True se incluiu.
+    """
+    if campo not in svc.REFERENCIAS_LISTAS or campo == 'facilitador':
+        return False
+    dados = _bytes_template(t)
+    if not dados:
+        return False
+    pl = svc.Planilha(dados)
+    if not svc.anexar_na_lista(pl, campo, [valor]):
+        return False
+    novo = pl.salvar()
+    svc.verificar_pacote(dados, novo)
+    t.arquivo_base64 = base64.b64encode(novo).decode('ascii')
+    try:
+        if t.arquivo:
+            t.arquivo.delete(save=False)
+        t.arquivo.save(t.nome_arquivo_original or 'controle.xlsx', ContentFile(novo), save=False)
+    except Exception:
+        pass  # armazenamento somente leitura: o Base64 no banco é a fonte da verdade
+    t.save()
+    return True
+
+
+def _aceitar_se_novo(t, mapa, campo, valor):
+    """Valor novo (digitado livremente ou aceito): entra na lista do modelo; onde a lista é fixa, fica como aceito."""
+    opcoes = _opcoes_do_modelo(t, campo)
+    if opcoes and svc._norm(valor) not in {svc._norm(o) for o in opcoes}:
+        if not _persistir_na_lista_do_modelo(t, campo, valor):
+            lista = mapa['aceitos'].setdefault(campo, [])
+            if valor not in lista:
+                lista.append(valor)
+
+
 def _valor_registro(campo, valor):
     """Valida/normaliza o valor digitado para um campo de registro. Retorna (valor|None, erro|None)."""
     v = re.sub(r'\s+', ' ', str(valor or '')).strip()
@@ -480,12 +528,24 @@ def controle_resolver_view(request):
         if grupo != '*':
             qs = qs.filter(Q(procedimento__codigo=grupo) | Q(procedimento__isnull=True, titulo_treinamento=grupo))
         qs = qs.filter(Q(**{f'{modelo}__isnull': True}) | Q(**{modelo: ''}))   # só o que está em branco
+        procs_ids = list(qs.exclude(procedimento__isnull=True).values_list('procedimento_id', flat=True).distinct()) \
+            if campo == 'area_conhecimento' else []
         n = qs.update(**{modelo: valor})
+        procs_atualizados, procs_sem_permissao = 0, False
+        if procs_ids:                       # a área aplicada fica referenciada no próprio procedimento (referência futura)
+            if request.user.has_perm('procedures.change_procedimento'):
+                from procedures.models import Procedimento
+                procs_atualizados = Procedimento.objects.filter(id__in=procs_ids).filter(
+                    Q(area_conhecimento__isnull=True) | Q(area_conhecimento='')).update(area_conhecimento=valor)
+            else:
+                procs_sem_permissao = True
+        if campo in ('area_conhecimento', 'metodologia'):
+            _aceitar_se_novo(t, mapa, campo, valor)       # preenchimento livre: o valor novo passa a ser aceito
+            salvar = True
         if c.get('lembrar') and grupo != '*':          # vale também para os próximos registros do mesmo procedimento
             mapa['padroes'].setdefault(grupo, {})[campo] = valor
-        elif c.get('lembrar'):
-            salvar = False
-        resp = {'ok': True, 'atualizados': n}
+        resp = {'ok': True, 'atualizados': n, 'procedimentos': procs_atualizados,
+                'procedimentos_sem_permissao': procs_sem_permissao}
 
     elif acao == 'cpf':
         if not _pode_gravar_cpf(request.user):
@@ -516,6 +576,31 @@ def controle_resolver_view(request):
         mapa['complementos'].setdefault(chave, {}).update(limpos)
         resp = {'ok': True}
 
+    elif acao == 'regra_area':
+        pref = str(c.get('prefixo') or '').strip().upper()
+        valor = re.sub(r'\s+', ' ', str(c.get('valor') or '')).strip()
+        if not re.match(r'^[A-Z0-9][A-Z0-9._-]{1,29}$', pref) or not valor:
+            return JsonResponse({'erro': 'Informe o tipo de código (ex.: PSQ ou DOC.EHS) e a área.'}, status=400)
+        mapa['regras_area'] = [r for r in mapa['regras_area'] if r['prefixo'] != pref] + [{'prefixo': pref, 'valor': valor[:200]}]
+        _aceitar_se_novo(t, mapa, 'area_conhecimento', valor)
+        atualizados, sem_permissao = 0, False
+        if c.get('aplicar', True):                      # grava a área no cadastro dos procedimentos (vale para todos os registros)
+            if request.user.has_perm('procedures.change_procedimento'):
+                from django.db.models import Q
+                from procedures.models import Procedimento
+                cand = Procedimento.objects.filter(codigo__istartswith=pref).filter(
+                    Q(area_conhecimento__isnull=True) | Q(area_conhecimento=''))
+                ids = [p.id for p in cand if svc.codigo_casa(p.codigo, pref)]
+                atualizados = Procedimento.objects.filter(id__in=ids).update(area_conhecimento=valor)
+            else:
+                sem_permissao = True
+        resp = {'ok': True, 'atualizados': atualizados, 'sem_permissao': sem_permissao}
+
+    elif acao == 'regra_area_remover':
+        pref = str(c.get('prefixo') or '').strip().upper()
+        mapa['regras_area'] = [r for r in mapa['regras_area'] if r['prefixo'] != pref]
+        resp = {'ok': True}
+
     elif acao == 'lista':
         campo, valor = c.get('campo'), str(c.get('valor') or '').strip()
         if campo not in ('categoria', 'metodologia', 'area_conhecimento', 'estado_unidade', 'necessita_eficacia') or not valor:
@@ -523,10 +608,12 @@ def controle_resolver_view(request):
         destino = str(c.get('destino') or '').strip()
         if destino:
             mapa['de_para'].setdefault(campo, {})[valor] = destino
+            _aceitar_se_novo(t, mapa, campo, destino)         # destino digitado livremente também é aceito
         elif c.get('aceitar'):
-            lista = mapa['aceitos'].setdefault(campo, [])
-            if valor not in lista:
-                lista.append(valor)
+            if not _persistir_na_lista_do_modelo(t, campo, valor):   # área/estado: passa a fazer parte da lista do modelo
+                lista = mapa['aceitos'].setdefault(campo, [])
+                if valor not in lista:
+                    lista.append(valor)
         else:
             return JsonResponse({'erro': 'Escolha um valor da lista ou aceite o valor atual.'}, status=400)
         resp = {'ok': True}

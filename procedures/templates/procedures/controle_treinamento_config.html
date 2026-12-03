@@ -260,6 +260,10 @@
     // ---------------------------------------------------------------- Central de pendências (correção definitiva)
     function esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
     var ROTULOS = { carga_horaria: 'Carga horária', metodologia: 'Metodologia', area_conhecimento: 'Área de conhecimento', facilitador: 'Facilitador' };
+    function datalistHtml(id, lista) { return '<datalist id="' + id + '">' + (lista || []).map(function (o) { return '<option value="' + esc(o) + '">'; }).join('') + '</datalist>'; }
+    function inputLivre(id, lista, largura, dica) {
+        return '<input class="form-control form-control-sm js-valor" ' + (lista && lista.length ? 'list="' + id + '" ' : '') + 'style="max-width:' + largura + 'px" placeholder="' + esc(dica || (lista && lista.length ? 'escolha ou digite…' : 'digite…')) + '" autocomplete="off">';
+    }
     function opcoesHtml(lista, vazio) { return '<option value="">' + (vazio || 'escolha…') + '</option>' + (lista || []).map(function (o) { return '<option>' + esc(o) + '</option>'; }).join(''); }
 
     function renderPendencias(d) {
@@ -267,18 +271,22 @@
         var h = '<div class="border border-warning border-2 rounded p-3 mt-3" id="ctPend"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">' +
             '<strong><i class="bi bi-tools me-1"></i>Resolver antes de gerar</strong><span><span class="badge bg-warning text-dark" id="ctPendBadge">' + p.total + ' pendência(s)</span> ' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" id="ctReavaliar"><i class="bi bi-arrow-repeat"></i> Reavaliar</button></span></div>' +
-            '<div class="text-muted small mb-2">Cada correção é <strong>definitiva</strong>: grava na origem (registros do Calibra, cadastro de Pessoas ou configuração do template) e vale para as próximas extrações.</div>';
+            '<div class="text-muted small mb-2">Cada correção é <strong>definitiva</strong>: grava na origem (registros do Calibra, cadastro de Pessoas ou configuração do template) e vale para as próximas extrações. ' +
+            'Os campos sugerem os valores da aba <strong>Listas</strong> do modelo, mas aceitam <strong>digitação livre</strong>: um valor novo (ou "aceitar como válido") passa a <strong>fazer parte da lista</strong> do modelo. A área aplicada a um procedimento fica gravada no cadastro dele.</div>';
+        Object.keys(p.opcoes_campos || {}).forEach(function (c) { h += datalistHtml('dl-reg-' + c, p.opcoes_campos[c]); });
+        p.fixos.forEach(function (f) { h += datalistHtml('dl-fix-' + f.campo, f.opcoes); });
+        var vistos = {}; p.listas.forEach(function (l) { if (!vistos[l.campo]) { vistos[l.campo] = 1; h += datalistHtml('dl-lst-' + l.campo, l.opcoes); } });
         if (p.fixos.length) {
             h += '<h6 class="mt-3">Valores fixos</h6>' + p.fixos.map(function (f) {
                 return '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="fixos" data-campo="' + f.campo + '"><span class="small" style="min-width:300px">' + esc(f.label) + ' <span class="text-muted">(' + f.qtd + ' linha(s))</span></span>' +
-                    (f.opcoes && f.opcoes.length ? '<select class="form-select form-select-sm js-valor" style="max-width:260px">' + opcoesHtml(f.opcoes) + '</select>' :
-                        '<input class="form-control form-control-sm js-valor" style="max-width:260px" placeholder="' + esc(f.exemplo) + '">') +
+                    inputLivre('dl-fix-' + f.campo, f.opcoes, 260, f.exemplo) +
                     '<button type="button" class="btn btn-sm btn-primary js-salvar">Salvar</button><span class="js-msg small"></span></div>';
             }).join('');
         }
         if (p.registros.length) {
             var tot = p.totais_registros, bulk = Object.keys(tot).filter(function (c) { return tot[c] > 0; });
             h += '<h6 class="mt-3">Dados ausentes nos registros de treinamento <span class="text-muted small">(grava nos registros do Calibra)</span></h6>';
+            h += regrasCodigo(p);
             h += bulk.map(function (c) {
                 return '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="registros" data-campo="' + c + '" data-grupo="*"><span class="small" style="min-width:300px"><strong>Todos</strong> sem ' + ROTULOS[c].toLowerCase() + ' <span class="text-muted">(' + tot[c] + ')</span></span>' +
                     campoRegistro(c, p.opcoes_campos) + '<button type="button" class="btn btn-sm btn-outline-primary js-salvar">Aplicar a todos</button><span class="js-msg small"></span></div>';
@@ -314,20 +322,44 @@
         if (p.listas.length) {
             h += '<h6 class="mt-3">Valores fora da lista do arquivo <span class="text-muted small">(escolha o valor da lista ou aceite)</span></h6>' + p.listas.map(function (l) {
                 return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-acao="lista" data-campo="' + l.campo + '" data-valor="' + esc(l.valor) + '"><span class="small" style="min-width:300px">' + esc(l.label) + ': <strong>' + esc(l.valor) + '</strong> <span class="text-muted">(' + l.qtd + ' linha(s))</span></span>' +
-                    '<select class="form-select form-select-sm js-valor" style="max-width:230px">' + opcoesHtml(l.opcoes, 'trocar por…') + '</select>' +
-                    '<button type="button" class="btn btn-sm btn-primary js-salvar">Usar o da lista</button>' +
-                    '<button type="button" class="btn btn-sm btn-outline-secondary js-aceitar" title="' + (l.pode_adicionar ? 'Passa a ser válido e é incluído na aba Listas do arquivo gerado' : 'Passa a ser válido nesta configuração') + '">Aceitar como válido</button><span class="js-msg small"></span></div>';
+                    inputLivre('dl-lst-' + l.campo, l.opcoes, 240, 'trocar por… (escolha ou digite)') +
+                    '<button type="button" class="btn btn-sm btn-primary js-salvar">Usar este valor</button>' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary js-aceitar" title="' + (l.pode_adicionar ? 'Passa a fazer parte da lista (aba Listas do modelo) para todas as próximas extrações' : 'Passa a ser válido nesta configuração') + '">Aceitar como válido</button><span class="js-msg small"></span></div>';
             }).join('');
         }
         return h + '</div>';
     }
 
-    function campoRegistro(c, opc) {
-        if (c === 'carga_horaria') return '<input class="form-control form-control-sm js-valor" style="max-width:120px" placeholder="hh:mm">';
-        if (opc && opc[c] && opc[c].length) return '<select class="form-select form-select-sm js-valor" style="max-width:240px">' + opcoesHtml(opc[c]) + '</select>';
-        return '<input class="form-control form-control-sm js-valor" style="max-width:240px" placeholder="' + (ROTULOS[c] || '') + '">';
+    function regrasCodigo(p) {
+        var h = '<div class="border rounded p-2 mb-2 bg-light"><div class="small fw-semibold mb-1">Área de conhecimento por tipo de código <span class="text-muted fw-normal">(ex.: PSQ → Qualidade; DOC.EHS → EHS). Vale o tipo mais específico. Grava a área no cadastro de cada procedimento.</span></div>';
+        if (p.regras_area && p.regras_area.length) {
+            h += '<div class="mb-2">' + p.regras_area.map(function (r) {
+                return '<span class="badge bg-secondary me-1">' + esc(r.prefixo) + ' → ' + esc(r.valor) + ' <a href="#" class="text-white ms-1 js-rm-regra" data-prefixo="' + esc(r.prefixo) + '" title="Remover regra">×</a></span>';
+            }).join('') + '</div>';
+        }
+        (p.prefixos || []).slice(0, 12).forEach(function (x) {
+            h += '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="regra_area" data-prefixo="' + esc(x.prefixo) + '" data-massa="1">' +
+                '<span class="small" style="min-width:200px"><code>' + esc(x.prefixo) + '</code> <span class="text-muted">' + x.codigos + ' código(s) · ' + x.qtd + ' registro(s) sem área</span></span>' +
+                inputLivre('dl-reg-area_conhecimento', p.opcoes_campos && p.opcoes_campos.area_conhecimento, 240, 'área para ' + x.prefixo + '…') +
+                '<button type="button" class="btn btn-sm btn-primary js-salvar">Aplicar regra</button><span class="js-msg small"></span></div>';
+        });
+        h += '<div class="d-flex gap-2 align-items-center js-pend" data-acao="regra_area" data-massa="1"><span class="small" style="min-width:200px">Outro tipo de código:</span>' +
+            '<input class="form-control form-control-sm js-prefixo" style="max-width:130px" placeholder="ex.: DOC.EHS" autocomplete="off">' +
+            inputLivre('dl-reg-area_conhecimento', p.opcoes_campos && p.opcoes_campos.area_conhecimento, 240, 'área…') +
+            '<button type="button" class="btn btn-sm btn-outline-primary js-salvar">Aplicar regra</button><span class="js-msg small"></span></div></div>';
+        return h;
     }
 
+    function campoRegistro(c, opc) {
+        if (c === 'carga_horaria') return '<input class="form-control form-control-sm js-valor" style="max-width:120px" placeholder="hh:mm">';
+        return inputLivre('dl-reg-' + c, opc && opc[c], 260, (opc && opc[c] && opc[c].length) ? null : ROTULOS[c]);
+    }
+
+    function textoOk(acao, r) {
+        if (acao === 'regra_area') return 'regra salva · ' + (r.atualizados || 0) + ' procedimento(s) com a área gravada' + (r.sem_permissao ? ' (sem permissão para alterar procedimentos: vale na extração)' : '');
+        if (r.atualizados == null) return null;
+        return r.atualizados + ' registro(s)' + (r.procedimentos ? ' · ' + r.procedimentos + ' procedimento(s) com a área gravada' : '') + (r.procedimentos_sem_permissao ? ' (sem permissão para gravar no procedimento)' : '');
+    }
     function csrf() { return document.querySelector('[name=csrfmiddlewaretoken]').value; }
     function enviar(corpo) {
         return fetch("{% url 'procedures:controle_treinamento_resolver' %}", { method: 'POST',
@@ -351,17 +383,21 @@
                 if (acao === 'fixos') { corpo.acao = 'fixos'; corpo.valores = {}; corpo.valores[linha.dataset.campo] = v; ok = !!v; }
                 else if (acao === 'registros') { corpo.acao = 'registros'; corpo.campo = linha.dataset.campo; corpo.grupo = linha.dataset.grupo; corpo.valor = v; var lb = linha.querySelector('.js-lembrar'); corpo.lembrar = lb ? lb.checked : false; ok = !!v;
                     if (ok && linha.dataset.grupo === '*' && !confirm('Aplicar "' + v + '" a TODOS os registros do período sem ' + ROTULOS[corpo.campo].toLowerCase() + '? Isso altera os registros no Calibra.')) return; }
+                else if (acao === 'regra_area') { corpo.acao = 'regra_area'; corpo.prefixo = linha.dataset.prefixo || (linha.querySelector('.js-prefixo') || {}).value; corpo.valor = v; ok = !!(corpo.prefixo && v); }
                 else if (acao === 'cpf') { corpo.acao = 'cpf'; corpo.colaborador_id = linha.dataset.id; corpo.cpf = v; ok = !!v; }
                 else if (acao === 'complemento') { corpo.acao = 'complemento'; corpo.chave = linha.dataset.chave; corpo.campos = {}; linha.querySelectorAll('.js-campo').forEach(function (c) { if (c.value) corpo.campos[c.dataset.campo] = c.value; }); ok = Object.keys(corpo.campos).length > 0; }
                 else if (acao === 'lista') { corpo.acao = 'lista'; corpo.campo = linha.dataset.campo; corpo.valor = linha.dataset.valor; corpo.destino = v; ok = !!v; }
                 if (!ok) { erro(linha, 'Preencha o valor.'); return; }
                 salvar.disabled = true;
-                enviar(corpo).then(function (r) { if (r.erro) { erro(linha, r.erro); salvar.disabled = false; } else { concluir(linha, r.atualizados != null ? r.atualizados + ' registro(s)' : null); } })
+                enviar(corpo).then(function (r) { if (r.erro) { erro(linha, r.erro); salvar.disabled = false; } else { concluir(linha, textoOk(acao, r)); } })
                     .catch(function () { erro(linha, 'Erro de rede.'); salvar.disabled = false; });
             });
             if (aceitar) aceitar.addEventListener('click', function () {
                 enviar({ acao: 'lista', campo: linha.dataset.campo, valor: linha.dataset.valor, aceitar: true }).then(function (r) { if (r.erro) erro(linha, r.erro); else concluir(linha, 'aceito'); });
             });
+        });
+        root.querySelectorAll('.js-rm-regra').forEach(function (a) {
+            a.addEventListener('click', function (e) { e.preventDefault(); enviar({ acao: 'regra_area_remover', prefixo: a.dataset.prefixo }).then(function () { previa(); }); });
         });
         var ac = document.getElementById('ctAceitaSug');
         if (ac) ac.addEventListener('click', function () {
