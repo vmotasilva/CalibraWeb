@@ -153,6 +153,8 @@ def valores_tags(inicio, fim, dados, usuario=''):
 # banco_modo: 'mesclar' (preserva o cadastro do arquivo, completa vazios e inclui novos) | 'substituir'
 OPCOES_PADRAO = {'cpf_formato': 'auto', 'banco_modo': 'mesclar', 'completar_lacunas': True}
 FIXOS = ('estado_unidade', 'empresa', 'vinculo', 'metodologia')
+# Padrões adotados para esta operação (editáveis e salvos na tela; "Restaurar padrões" volta a estes valores).
+FIXOS_PADRAO = {'estado_unidade': 'BA - Bahia', 'empresa': 'Tecnolens - BA', 'vinculo': 'CLT', 'metodologia': 'Tradicional'}
 
 
 def campo_catalogo(bloco, key):
