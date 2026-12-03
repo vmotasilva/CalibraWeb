@@ -344,6 +344,7 @@ urlpatterns = [
     path('configuracoes/controle-treinamento/estrutura/', controle_treinamento_views.controle_estrutura_api, name='controle_treinamento_estrutura'),
     path('configuracoes/controle-treinamento/previa/', controle_treinamento_views.controle_previa_api, name='controle_treinamento_previa'),
     path('configuracoes/controle-treinamento/gravar-cpfs/', controle_treinamento_views.controle_gravar_cpfs_view, name='controle_treinamento_gravar_cpfs'),
+    path('configuracoes/controle-treinamento/contexto/', controle_treinamento_views.controle_contexto_api, name='controle_treinamento_contexto'),
     path('configuracoes/controle-treinamento/resolver/', controle_treinamento_views.controle_resolver_view, name='controle_treinamento_resolver'),
     path('configuracoes/controle-treinamento/gerar/', controle_treinamento_views.controle_gerar_view, name='controle_treinamento_gerar'),
     path('configuracoes/templates/<int:template_id>/deletar/', templates_config_views.template_config_delete_view, name='template_config_delete'),
