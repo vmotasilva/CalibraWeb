@@ -274,6 +274,17 @@
                                 c.nomes.slice(0, 5).map(function (n) { return n.replace(/</g, '&lt;'); }).join(', ') + (c.qtd > 5 ? ' …' : '') + '</li>';
                         }).join('') + '</ul></div>';
                 }
+                if (d.propostas_cpf && d.propostas_cpf.length) {
+                    h += '<div class="border border-primary rounded p-3 mt-2"><strong><i class="bi bi-person-vcard me-1"></i>Gravar CPFs no cadastro de Pessoas</strong>' +
+                        '<div class="text-muted small mb-2">Estes colaboradores estão sem CPF no cadastro; a extração achou o CPF em outra fonte. Só CPF vazio é preenchido (nunca sobrescreve), com registro no histórico do colaborador.</div>' +
+                        '<table class="table table-sm align-middle mb-2"><tbody>' + d.propostas_cpf.map(function (p) {
+                            return '<tr><td style="width:30px"><input type="checkbox" class="form-check-input js-cpf-grava" value="' + p.colaborador_id + '"' + (p.valido ? ' checked' : ' disabled') + '></td>' +
+                                '<td>' + p.nome.replace(/</g, '&lt;') + '</td><td class="text-muted small">mat. ' + String(p.matricula).replace(/</g, '&lt;') + '</td>' +
+                                '<td><code>' + p.cpf_formatado + '</code>' + (p.valido ? '' : ' <span class="badge bg-danger">CPF inválido</span>') + '</td>' +
+                                '<td class="small text-muted">' + p.origem.replace(/</g, '&lt;') + '</td></tr>';
+                        }).join('') + '</tbody></table>' +
+                        '<button type="button" class="btn btn-sm btn-primary" id="ctGravaCpf"><i class="bi bi-save me-1"></i>Gravar selecionados no cadastro</button> <span id="ctGravaMsg" class="small ms-2"></span></div>';
+                }
                 if (d.sugestoes && d.sugestoes.length) {
                     h += '<div class="alert alert-secondary py-2 mt-2 mb-0"><strong>Sugestões (não gravadas)</strong> — preencha no arquivo se concordar:<ul class="mb-0">' +
                         d.sugestoes.slice(0, 12).map(function (g) {
@@ -306,6 +317,27 @@
                         '<div class="text-muted">Campos incompletos refletem cadastros sem esse dado no Calibra; complete-os lá para a planilha sair 100%.</div></div>';
                 }
                 out.innerHTML = h;
+                var btn = document.getElementById('ctGravaCpf');
+                if (btn) btn.addEventListener('click', function () {
+                    var ids = Array.prototype.map.call(document.querySelectorAll('.js-cpf-grava:checked'), function (c) { return parseInt(c.value, 10); });
+                    var msg = document.getElementById('ctGravaMsg');
+                    if (!ids.length) { msg.textContent = 'Selecione ao menos uma pessoa.'; return; }
+                    if (!confirm('Gravar o CPF de ' + ids.length + ' colaborador(es) no cadastro de Pessoas? Esta ação altera dados do RH e fica registrada no histórico.')) return;
+                    btn.disabled = true; msg.textContent = 'Gravando…';
+                    fetch("{% url 'procedures:controle_treinamento_gravar_cpfs' %}", {
+                        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value },
+                        body: JSON.stringify({ ids: ids, inicio: ini.value, fim: fim.value })
+                    }).then(function (r) { return r.json(); }).then(function (r) {
+                        if (r.erro) { msg.className = 'small ms-2 text-danger'; msg.textContent = r.erro; btn.disabled = false; return; }
+                        var extra = (r.ignorados || []).map(function (i) { return i.nome + ': ' + i.motivo; });
+                        previa();
+                        setTimeout(function () {
+                            var o = document.getElementById('ctPrevia');
+                            o.insertAdjacentHTML('afterbegin', '<div class="alert alert-success py-2">' + r.gravados + ' CPF(s) gravado(s) no cadastro de Pessoas.' +
+                                (extra.length ? '<br><span class="small text-danger">Não gravados — ' + extra.map(function (x) { return x.replace(/</g, '&lt;'); }).join('; ') + '</span>' : '') + '</div>');
+                        }, 1500);
+                    }).catch(function () { msg.className = 'small ms-2 text-danger'; msg.textContent = 'Erro de rede.'; btn.disabled = false; });
+                });
             });
     }
     function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }

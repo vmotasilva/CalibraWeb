@@ -10,6 +10,7 @@ Fluxo:
 """
 
 import base64
+import json
 import os
 import re
 from datetime import date, datetime
@@ -17,6 +18,7 @@ from datetime import date, datetime
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
@@ -304,6 +306,8 @@ def controle_previa_api(request):
         d = svc.resumo_previa(pl, mapa, ini, fim)
     except svc.ErroPlanilha as e:
         return JsonResponse({'erro': str(e)}, status=400)
+    if not _pode_gravar_cpf(request.user):  # CPF é dado sensível: só quem pode alterar e ver CPF recebe as propostas
+        d['propostas_cpf'] = []
     d['total_avisos'] = len(d['avisos'])
     d['avisos'] = d['avisos'][:30]
     return JsonResponse(d)
@@ -331,3 +335,65 @@ def controle_gerar_view(request):
     resp['Content-Disposition'] = (
         f'attachment; filename="{codigo}_Controle_de_Treinamento_{ini:%Y%m%d}_{fim:%Y%m%d}.xlsx"')
     return resp
+
+
+def _pode_gravar_cpf(user):
+    """Gravar CPF no cadastro de Pessoas exige poder alterar colaboradores e ver CPF."""
+    from rh.views.views import can_user_see_cpf
+    return bool(user.is_authenticated and user.has_perm('rh.change_colaborador') and can_user_see_cpf(user))
+
+
+@login_required
+@require_POST
+def controle_gravar_cpfs_view(request):
+    """
+    Grava no cadastro de Pessoas os CPFs que a extração completou (documento pessoal / cadastro do arquivo).
+    Regras: só preenche CPF VAZIO (nunca sobrescreve), valida os dígitos, recusa CPF que já pertence a outro
+    colaborador, recalcula a proposta no servidor (não confia no navegador) e registra no histórico.
+    """
+    from rh.models import Colaborador, HistoricoColaborador
+    if not _pode_gravar_cpf(request.user):
+        return JsonResponse({'erro': 'Você não tem permissão para alterar o CPF de colaboradores.'}, status=403)
+    try:
+        corpo = json.loads(request.body or '{}')
+        ids = {int(i) for i in corpo.get('ids', [])}
+    except (ValueError, TypeError):
+        return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+    ini, fim = _data(corpo.get('inicio')), _data(corpo.get('fim'))
+    t = _template_atual()
+    pl = _planilha(t)
+    if not ids or not ini or not fim or fim < ini or not pl:
+        return JsonResponse({'erro': 'Selecione as pessoas e um período válido.'}, status=400)
+    prep = svc.preparar(pl, _mapa(t, pl), ini, fim)
+    propostas = {p['colaborador_id']: p for p in prep['propostas_cpf']}
+    em_uso = {}
+    for cid, cpf in Colaborador.objects.exclude(cpf__isnull=True).exclude(cpf='').values_list('id', 'cpf'):
+        em_uso.setdefault(svc._digitos(cpf), cid)
+
+    gravados, ignorados = 0, []
+    for cid in sorted(ids):
+        prop = propostas.get(cid)
+        if not prop:
+            ignorados.append({'nome': f'#{cid}', 'motivo': 'sem proposta de CPF (já possui CPF no cadastro ou não há CPF novo neste período)'})
+            continue
+        if not prop['valido']:
+            ignorados.append({'nome': prop['nome'], 'motivo': 'CPF inválido (dígitos verificadores)'})
+            continue
+        dono = em_uso.get(prop['cpf'])
+        if dono and dono != cid:
+            ignorados.append({'nome': prop['nome'], 'motivo': 'esse CPF já pertence a outro colaborador'})
+            continue
+        with transaction.atomic():
+            colab = Colaborador.objects.select_for_update().get(pk=cid)
+            if (colab.cpf or '').strip():
+                ignorados.append({'nome': prop['nome'], 'motivo': 'já possui CPF (não é sobrescrito)'})
+                continue
+            colab.cpf = prop['cpf_formatado']
+            colab.save(update_fields=['cpf'])
+            HistoricoColaborador.objects.create(
+                colaborador=colab, tipo_mudanca='OUTRO', registrado_por=request.user, data_efetiva=date.today(),
+                descricao=f'CPF preenchido a partir da extração do Controle de Treinamento ({prop["origem"]}).',
+                dados_anteriores={'cpf': None}, dados_novos={'cpf_preenchido': True, 'origem': prop['origem']})
+        em_uso[prop['cpf']] = cid
+        gravados += 1
+    return JsonResponse({'gravados': gravados, 'ignorados': ignorados})
