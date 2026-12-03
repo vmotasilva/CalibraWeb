@@ -235,7 +235,7 @@ def controle_config_view(request):
         'template': t, 'mapa': mapa, 'blocos': blocos, 'abas': planilha.nomes_abas() if planilha else [],
         'tem_arquivo': bool(planilha), 'problemas': problemas, 'pronto': pronto,
         'inicio': inicio.isoformat(), 'fim': fim.isoformat(),
-        'tags_documento': svc.TAGS_DOCUMENTO,
+        'tags_documento': svc.TAGS_DOCUMENTO, 'padroes': svc.FIXOS_PADRAO,
         'qtd_erros': sum(p['nivel'] == 'erro' for p in problemas),
         'qtd_avisos': sum(p['nivel'] == 'aviso' for p in problemas),
     })
