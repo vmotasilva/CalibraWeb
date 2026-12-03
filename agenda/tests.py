@@ -2100,3 +2100,16 @@ class ModeloChecklistTests(TestCase):
         m = ModeloChecklist.objects.get(titulo="Rotina diária do líder de setor")
         ModeloChecklist.objects.filter(pk=m.pk).update(ativo=False)
         self.assertEqual(self.client.get(reverse("agenda:api_modelo_detalhe", args=[m.pk])).status_code, 404)
+
+
+class TreinamentosNoCalendarioTests(TestCase):
+    def test_planejados_e_registrados_aparecem_na_agenda(self):
+        from agenda.services import treinamentos_do_periodo
+        from procedures.models import PlanejamentoTreinamento
+
+        hoje = timezone.localdate()
+        PlanejamentoTreinamento.objects.create(titulo="Treino X", data_prevista=hoje, status="CONFIRMADO")
+        PlanejamentoTreinamento.objects.create(titulo="Fora", data_prevista=hoje + timedelta(days=40))
+        ocs = treinamentos_do_periodo(hoje, hoje + timedelta(days=7))
+        self.assertEqual([(o["titulo"], o["status"], o["tipo"]) for o in ocs], [("Treino X", "Confirmado", "treinamento")])
+        self.assertIn("planejamentos", ocs[0]["href"])

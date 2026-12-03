@@ -54,6 +54,7 @@
                 <button class="btn btn-outline-success" data-c="meu"><i class="bi bi-check2-square me-1"></i>Meus</button>
                 <button class="btn btn-outline-info" data-c="colega"><i class="bi bi-person-check me-1"></i>De colegas</button>
                 <button class="btn btn-outline-primary" data-c="grupo"><i class="bi bi-people me-1"></i>Em grupo</button>
+                <button class="btn btn-outline-warning" data-c="treinamento"><i class="bi bi-mortarboard me-1"></i>Treinamentos</button>
             </div>
             <a class="btn btn-sm btn-outline-success" href="{% url 'agenda:checklist' %}{{ alvo_qs }}"><i class="bi bi-check2-square me-1"></i>Meu checklist</a>
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'agenda:checklists' %}{{ alvo_qs }}"><i class="bi bi-list-check me-1"></i>{% if gerindo %}Checklists dele(a){% else %}Meus checklists{% endif %}</a>
@@ -168,9 +169,9 @@
     const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
     let view = localStorage.getItem("agView") || "mes", ref = new Date(), filtro = "todas", eventos = [];
-    const CAMADAS = ["evento", "meu", "colega", "grupo"];
+    const CAMADAS = ["evento", "meu", "colega", "grupo", "treinamento"];
     let camadas = new Set(CAMADAS);
-    try { const s = JSON.parse(localStorage.getItem("agCamadas")); if (Array.isArray(s)) camadas = new Set(s.filter(c => CAMADAS.includes(c))); } catch (e) {}
+    try { const s = JSON.parse(localStorage.getItem("agCamadas2")); if (Array.isArray(s)) camadas = new Set(s.filter(c => CAMADAS.includes(c))); } catch (e) {}
     ref.setHours(0,0,0,0);
 
     function intervalo() {
@@ -206,12 +207,12 @@
         const hora = e.hora_inicio ? e.hora_inicio + " " : "";
         const prog = e.itens_total ? " (" + e.itens_feitos + "/" + e.itens_total + ")" : "";
         const ck = e.checklist ? (e.feito ? "✔ " : "☐ ") : "";
-        const fixo = e.tipo !== "evento";
+        const fixo = e.tipo === "checklist_diario" || e.tipo === "checklist_grupo";
         const quem = e.origem ? " · de " + e.origem : "";
         // checklists aparecem com o nome do usuário dono (o meu ou o de quem enviou); o título fica na dica
         const rotulo = e.rotulo || (e.camada === "meu" ? ALVO_NOME : e.camada === "colega" ? e.origem : e.titulo);
-        const icone = e.camada === "grupo" ? "👥 " : e.camada === "colega" ? "↪ " : "";
-        return `<span class="ag-ev ${e.feito ? "feito" : ""} ${fixo ? "fixo" : ""}" style="background:${esc(e.cor)}" data-id="${e.id}" data-fixo="${fixo ? e.dia : ""}" data-href="${esc(e.href)}" title="${esc(e.titulo)}${quem}${e.escopo === "comum" ? " (comum)" : ""}">${ck}${icone}${esc(hora)}${esc(rotulo || e.titulo)}${prog}</span>`;
+        const icone = e.camada === "grupo" ? "👥 " : e.camada === "colega" ? "↪ " : e.camada === "treinamento" ? "🎓 " : "";
+        return `<span class="ag-ev ${e.feito ? "feito" : ""} ${fixo ? "fixo" : ""}" style="background:${esc(e.cor)}" data-id="${e.id}" data-fixo="${fixo ? e.dia : ""}" data-href="${esc(e.href)}" title="${esc(e.titulo)}${quem}${e.status ? " · " + esc(e.status) : ""}${e.escopo === "comum" && !e.status ? " (comum)" : ""}">${ck}${icone}${esc(hora)}${esc(rotulo || e.titulo)}${prog}</span>`;
     }
 
     function desenhar() {
@@ -349,7 +350,7 @@
     $("agCamadas").addEventListener("click", e => {
         const b = e.target.closest("button"); if (!b) return;
         camadas.has(b.dataset.c) ? camadas.delete(b.dataset.c) : camadas.add(b.dataset.c);
-        try { localStorage.setItem("agCamadas", JSON.stringify([...camadas])); } catch (err) {}
+        try { localStorage.setItem("agCamadas2", JSON.stringify([...camadas])); } catch (err) {}
         desenhar();
     });
     $("agFiltro").addEventListener("click", e => {

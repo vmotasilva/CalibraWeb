@@ -96,9 +96,10 @@ def _parse_data(valor, padrao=None):
 def _serializa(o):
     return {
         "tipo": o["tipo"],
-        "camada": {"evento": "evento", "checklist_grupo": "grupo"}.get(o["tipo"], "colega" if o.get("origem") else "meu"),
+        "camada": {"evento": "evento", "checklist_grupo": "grupo", "treinamento": "treinamento"}.get(o["tipo"], "colega" if o.get("origem") else "meu"),
         "origem": o.get("origem", ""),
-        "href": reverse("agenda:compartilhado_detalhe", args=[o["id"]]) if o["tipo"] == "checklist_grupo" else "",
+        "href": o.get("href") or (reverse("agenda:compartilhado_detalhe", args=[o["id"]]) if o["tipo"] == "checklist_grupo" else ""),
+        "status": o.get("status", ""),
         "id": o["id"],
         "titulo": o["titulo"],
         "descricao": o["descricao"],
