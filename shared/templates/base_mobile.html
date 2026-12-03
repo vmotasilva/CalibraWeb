@@ -603,6 +603,7 @@ ENVIOS EQC <i class="bi bi-chevron-down transition-transform"></i>
                                 {% if nav_met_cat %}<li><a class="dropdown-item" href="{% url 'metrologia:categorias_list' %}"><i class="bi bi-tags"></i> Categorias</a></li>{% endif %}
                                 {% if nav_met_uni %}<li><a class="dropdown-item" href="{% url 'metrologia:unidades_list' %}"><i class="bi bi-rulers"></i> Unidades de Medida</a></li>{% endif %}
                                 {% if nav_met_etq %}<li><a class="dropdown-item" href="{% url 'metrologia:templates_etiquetas_list' %}"><i class="bi bi-sliders"></i> Modelos de Etiquetas</a></li>{% endif %}
+                                {% if nav_met_etq %}<li><a class="dropdown-item" href="{% url 'metrologia:templates_planilha_list' %}"><i class="bi bi-file-earmark-spreadsheet"></i> Planilha de Controle (FOR.139)</a></li>{% endif %}
                                     </ul>
                                 </li>
                                 <li><hr class="dropdown-divider"></li>

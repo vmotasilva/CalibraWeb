@@ -162,6 +162,13 @@ __all__ = [
     'template_etiqueta_toggle_view',
     'template_etiqueta_delete_view',
     'export_etiquetas_excel_view',
+    'templates_planilha_list_view',
+    'template_planilha_upload_view',
+    'template_planilha_mapeamento_view',
+    'template_planilha_download_view',
+    'template_planilha_toggle_view',
+    'template_planilha_delete_view',
+    'extrair_planilha_controle_view',
 ]
 
 from .templates_etiquetas_views import (
@@ -171,4 +178,14 @@ from .templates_etiquetas_views import (
     template_etiqueta_toggle_view,
     template_etiqueta_delete_view,
     export_etiquetas_excel_view,
+)
+
+from .templates_planilha_views import (
+    templates_planilha_list_view,
+    template_planilha_upload_view,
+    template_planilha_mapeamento_view,
+    template_planilha_download_view,
+    template_planilha_toggle_view,
+    template_planilha_delete_view,
+    extrair_planilha_controle_view,
 )
