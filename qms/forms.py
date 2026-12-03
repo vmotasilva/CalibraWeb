@@ -8,7 +8,7 @@ class InstrumentoForm(forms.ModelForm):
         model = Instrumento
         fields = [
             'tag', 'codigo', 'descricao', 'categoria', 'modelo', 'serie',
-            'setor', 'localizacao', 'ativo', 'responsavel',
+            'setor', 'localizacao', 'aplicacao', 'documento_referencia', 'ativo', 'responsavel',
             'data_ultima_calibracao', 'data_proxima_calibracao',
         ]
         widgets = {
@@ -20,6 +20,8 @@ class InstrumentoForm(forms.ModelForm):
             'serie': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Série'}),
             'setor': forms.Select(attrs={'class': 'form-select'}),
             'localizacao': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Localização no setor'}),
+            'aplicacao': forms.Textarea(attrs={'class': 'form-control', 'rows': 2, 'placeholder': 'Para que o instrumento é usado'}),
+            'documento_referencia': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ex.: POP.1083 - Verificação de Lux'}),
             'ativo': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'responsavel': forms.Select(attrs={'class': 'form-select'}),
             'data_ultima_calibracao': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),

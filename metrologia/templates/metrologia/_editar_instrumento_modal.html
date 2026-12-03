@@ -66,6 +66,14 @@
                         </select>
                     </div>
                     <div class="col-md-6">
+                        <label for="id_aplicacao" class="form-label small fw-semibold mb-1">Aplicação</label>
+                        <textarea class="form-control form-control-sm" id="id_aplicacao" name="aplicacao" rows="2">{{ instrumento.aplicacao }}</textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="id_documento_referencia" class="form-label small fw-semibold mb-1">Documento de referência</label>
+                        <input type="text" class="form-control form-control-sm" id="id_documento_referencia" name="documento_referencia" maxlength="200" value="{{ instrumento.documento_referencia }}">
+                    </div>
+                    <div class="col-md-6">
                         <label for="id_localizacao" class="form-label small fw-semibold mb-1">Localização específica</label>
                         <input type="text" class="form-control form-control-sm" id="id_localizacao" name="localizacao" value="{{ instrumento.localizacao|default:'' }}">
                     </div>

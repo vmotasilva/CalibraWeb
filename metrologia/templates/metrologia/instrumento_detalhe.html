@@ -138,6 +138,12 @@
                     
                     <div class="label-detail">Setor / Localização</div>
                     <div class="value-detail">{{ instrumento.setor.nome|default:"-" }} - {{ instrumento.localizacao|default:"-" }}</div>
+
+                    <div class="label-detail mt-2">Aplicação</div>
+                    <div class="value-detail">{{ instrumento.aplicacao|default:"-" }}</div>
+
+                    <div class="label-detail mt-2">Documento de referência</div>
+                    <div class="value-detail">{{ instrumento.documento_referencia|default:"-" }}</div>
                 </div>
             </div>
 

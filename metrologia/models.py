@@ -183,6 +183,12 @@ class Instrumento(models.Model):
         'organization.Setor', on_delete=models.SET_NULL, null=True, blank=True
     )
     localizacao = models.CharField(max_length=100, blank=True, null=True)
+    aplicacao = models.TextField(
+        blank=True, default='', verbose_name='Aplicação',
+        help_text='Para que o instrumento é usado (coluna "Aplicação" da planilha FOR.139)')
+    documento_referencia = models.CharField(
+        max_length=200, blank=True, default='', verbose_name='Documento de referência',
+        help_text='PCP/POP que controla o uso do instrumento (ex.: POP.1083 - Verificação de Lux)')
     
     # Tratativa de Calibração
     TRATATIVA_CHOICES = [

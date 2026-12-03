@@ -106,6 +106,7 @@ class _Base(TestCase):
         return Instrumento.objects.create(
             tag=tag, descricao='Balança Digital', categoria=cat, setor=self.setor,
             fabricante='Frazzano', modelo='FZ-40', serie='661842', localizacao='Capela',
+            aplicacao='Pesar materiais', documento_referencia='POP.554',
             frequencia_meses=12, **kw)
 
 
@@ -177,8 +178,8 @@ class GeracaoPlanilhaTests(_Base):
         self.assertEqual(r6['data_avaliacao'].date(), date(2025, 8, 22))
         # Fórmulas do template e colunas manuais intactas
         self.assertEqual(r6['ema'], '=IF(N6="","-",N6*2/4)')
-        self.assertIsNone(r6['aplicacao'])
-        self.assertIsNone(r6['documento_referencia'])
+        self.assertEqual(r6['aplicacao'], 'Pesar materiais')
+        self.assertEqual(r6['documento_referencia'], 'POP.554')
         # Segunda faixa na linha seguinte, mesmo certificado
         self.assertEqual(ws['I7'].value, '40 a 100')
         self.assertEqual(ws['S7'].value, 'V3X9E925')

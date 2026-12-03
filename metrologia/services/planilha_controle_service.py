@@ -74,8 +74,7 @@ _c('faixa_indicacao', 'Faixa de Indicação do equipamento',
    ajuda='Faixa de medição (mínimo a máximo)')
 _c('resolucao', 'Resolução', ['resolucao'], 'J')
 _c('unidade', 'Unidade', ['unidade'], 'K')
-_c('aplicacao', 'Aplicação (Texto)', ['aplicacao'], 'L', origem='manual',
-   ajuda='O Calibra ainda não guarda este texto')
+_c('aplicacao', 'Aplicação (Texto)', ['aplicacao'], 'L', ajuda='Cadastro do instrumento')
 _c('nominal', 'Tolerância do Processo — Nominal', ['nominal'], 'M')
 _c('tolerancia', 'Tolerância do Processo — Tolerância (+/-)',
    ['tolerancia (+/-)', 'tolerancia'], 'N')
@@ -94,8 +93,7 @@ _c('data_proxima', 'Data Próxima: Calibração/Verificação',
 _c('fornecedor', 'Fornecedor ou Prestador de Serviço',
    ['fornecedor ou prestador de servico', 'fornecedor'], 'V')
 _c('documento_referencia', 'Documento de Referência (PCP/POP)',
-   ['documento de referencia'], 'W', origem='manual',
-   ajuda='O Calibra ainda não guarda este vínculo')
+   ['documento de referencia'], 'W', ajuda='Cadastro do instrumento')
 _c('ema', 'Critério de Aceitação — EMA', ['criterio de aceitacao'], 'X', origem='formula')
 _c('erro', 'Erro (absoluto) do certificado', ['erro (absoluto) do certificado'], 'Y')
 _c('incerteza', 'Incerteza (absoluta) do certificado',
@@ -263,6 +261,8 @@ def linhas_do_instrumento(inst):
         'equipamento': inst.descricao,
         'setor': inst.setor.nome if inst.setor_id else None,
         'localizacao': inst.localizacao,
+        'aplicacao': inst.aplicacao or None,
+        'documento_referencia': inst.documento_referencia or None,
         'fabricante': inst.fabricante,
         'modelo': inst.modelo,
         'serie': inst.serie,
