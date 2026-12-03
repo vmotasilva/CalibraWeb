@@ -515,6 +515,8 @@ class ControleTreinamentoTests(TestCase):
         r2 = self._gravar([c.id]).json()                                              # já preenchido: não sobrescreve
         self.assertEqual(r2['gravados'], 0)
         self.assertIn('já possui CPF', r2['ignorados'][0]['motivo'])
+        c.refresh_from_db()
+        self.assertEqual(c.cpf, f'{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}')       # intacto
 
     def test_nao_grava_cpf_invalido_nem_de_outro_colaborador(self):
         invalido, repetido = self._colab('CPF INVALIDO', '9102'), self._colab('CPF REPETIDO', '9103')

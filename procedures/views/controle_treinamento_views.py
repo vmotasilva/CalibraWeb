@@ -374,7 +374,7 @@ def controle_gravar_cpfs_view(request):
     for cid in sorted(ids):
         prop = propostas.get(cid)
         if not prop:
-            ignorados.append({'nome': f'#{cid}', 'motivo': 'sem proposta de CPF neste período'})
+            ignorados.append({'nome': f'#{cid}', 'motivo': 'sem proposta de CPF (já possui CPF no cadastro ou não há CPF novo neste período)'})
             continue
         if not prop['valido']:
             ignorados.append({'nome': prop['nome'], 'motivo': 'CPF inválido (dígitos verificadores)'})
