@@ -59,6 +59,7 @@ def _mapa(t, planilha=None):
     if t and t.mapeamento_campos:
         base.update({k: v for k, v in t.mapeamento_campos.items() if k in base})
         base['opcoes'] = {**svc.OPCOES_PADRAO, **(base.get('opcoes') or {})}
+    base['fixos'] = {**svc.FIXOS_PADRAO, **(base.get('fixos') or {})}   # padrões adotados; o que foi salvo na tela prevalece
     if not base.get('personalizado'):
         base['campos_marcados'] = svc.todos_os_campos()
     for b in svc.CATALOGO:
@@ -146,6 +147,12 @@ def controle_config_view(request):
             t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
             messages.success(request, 'Valores fixos salvos.')
 
+        elif acao == 'restaurar_fixos':
+            mapa['fixos'] = dict(svc.FIXOS_PADRAO)
+            t.mapeamento_campos = mapa
+            t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
+            messages.success(request, 'Valores fixos e padrões restaurados.')
+
         elif acao == 'marcar_todos':
             mapa['campos_marcados'] = svc.todos_os_campos()
             mapa['personalizado'] = True
@@ -228,7 +235,7 @@ def controle_config_view(request):
         'template': t, 'mapa': mapa, 'blocos': blocos, 'abas': planilha.nomes_abas() if planilha else [],
         'tem_arquivo': bool(planilha), 'problemas': problemas, 'pronto': pronto,
         'inicio': inicio.isoformat(), 'fim': fim.isoformat(),
-        'tags_documento': svc.TAGS_DOCUMENTO,
+        'tags_documento': svc.TAGS_DOCUMENTO, 'padroes': svc.FIXOS_PADRAO,
         'qtd_erros': sum(p['nivel'] == 'erro' for p in problemas),
         'qtd_avisos': sum(p['nivel'] == 'aviso' for p in problemas),
     })

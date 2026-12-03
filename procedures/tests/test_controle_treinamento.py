@@ -641,7 +641,9 @@ class ControleTreinamentoTests(TestCase):
         self._enviar_template(self._template_com())
         self.assertEqual(self._resolver(acao='fixos', valores={'estado_unidade': 'BA - Bahia', 'metodologia': 'Tradicional', 'xpto': 'z'}).status_code, 200)
         t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
-        self.assertEqual(t.mapeamento_campos['fixos'], {'estado_unidade': 'BA - Bahia', 'metodologia': 'Tradicional'})
+        self.assertEqual(t.mapeamento_campos['fixos']['estado_unidade'], 'BA - Bahia')
+        self.assertEqual(self.client.get(reverse('procedures:controle_treinamento_config')).context['mapa']['fixos'],
+                         {'estado_unidade': 'BA - Bahia', 'empresa': 'Tecnolens - BA', 'vinculo': 'CLT', 'metodologia': 'Tradicional'})   # padrões adotados
         pend = self._previa()['pendencias']
         self.assertEqual([f['campo'] for f in pend['fixos']], [])
         r = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
@@ -808,3 +810,18 @@ class ControleTreinamentoTests(TestCase):
                             {'campo': 'carga_horaria', 'grupo': 'DOC.710', 'inicio': '2026-06-01', 'fim': '2026-06-30'}).json()
         self.assertEqual(r['total_pendentes'], 0)
         self.assertEqual(r['historico'], [{'valor': '01:00', 'qtd': 1}])
+
+    def test_tela_tem_icones_com_notificacao_e_popups(self):
+        self._enviar_template(self._template_com())
+        html = self.client.get(reverse('procedures:controle_treinamento_config')).content.decode()
+        for marca in ('id="ctIcones"', 'ctBadge-fixos', 'ctModal-fixos', 'ctModal-avancado', 'ctIconesDin', 'Restaurar padrões (BA - Bahia'):
+            self.assertIn(marca, html)
+
+    def test_tela_protege_os_campos_contra_autofill_do_navegador(self):
+        self.client.login(username='adm', password='pw')
+        self.assertContains(self.client.get(reverse('procedures:controle_treinamento_config')), 'data-lpignore')   # sem arquivo
+        self._enviar_template(self._template_com())
+        html = self.client.get(reverse('procedures:controle_treinamento_config')).content.decode()
+        for marca in ("'data-lpignore': 'true'", "'data-1p-ignore': 'true'", "'data-bwignore': 'true'", "autocomplete: 'off'",
+                      'blindar(bf)', 'blindar(linha.nextElementSibling)', "removeAttribute('readonly')"):
+            self.assertIn(marca, html)

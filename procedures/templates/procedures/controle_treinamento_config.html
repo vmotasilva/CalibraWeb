@@ -11,12 +11,18 @@
     .ct-field.off { background: #f8fafc; opacity: .65; }
     .ct-req { color: #dc3545; font-weight: 700; }
     .ct-status-info { color: #0b6bcb; }
+    .ct-ico { position: relative; display: inline-flex; align-items: center; gap: .45rem; }
+    .ct-ico i { font-size: 1.15rem; }
+    .ct-badge { position: absolute; top: -9px; right: -9px; min-width: 21px; height: 21px; padding: 0 6px; border-radius: 11px; font-size: .72rem;
+                font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #fff; }
+    .ct-b-warn { background: #f59e0b; color: #212529; } .ct-b-danger { background: #dc3545; color: #fff; }
+    .ct-b-info { background: #0dcaf0; color: #212529; } .ct-b-ok { background: #198754; color: #fff; }
     .ct-status-ok { color: #198754; } .ct-status-aviso { color: #b45309; } .ct-status-erro { color: #dc3545; }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid px-4 py-4" style="max-width: 980px;">
+<div class="container-fluid px-4 py-4 ct-scope" style="max-width: 980px;">
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
         <div>
             <h2 class="h3 fw-bold text-dark mb-1"><i class="bi bi-table text-success me-1"></i> Controle de Treinamento <span class="text-muted fs-6">{{ template.codigo|default:"FOR.092" }}</span></h2>
@@ -32,7 +38,8 @@
     {% if tem_arquivo %}
     <!-- EXTRAIR -->
     <div class="ct-card bg-white p-4 mb-3 border-success border-2">
-        <h5 class="fw-bold mb-3"><i class="bi bi-file-earmark-excel-fill text-success me-1"></i> Extrair período</h5>
+        <h5 class="fw-bold mb-3"><i class="bi bi-file-earmark-excel-fill text-success me-1"></i> Extrair período
+            <span class="text-muted fs-6 fw-normal ms-2"><i class="bi bi-filetype-xlsx"></i> {{ template.nome_arquivo_original|default:template.codigo }}</span></h5>
         <form method="get" action="{% url 'procedures:controle_treinamento_gerar' %}" class="row g-2 align-items-end">
             <div class="col-6 col-md-3"><label class="small text-muted">De</label><input type="date" id="ctIni" name="inicio" class="form-control" value="{{ inicio }}" required></div>
             <div class="col-6 col-md-3"><label class="small text-muted">Até</label><input type="date" id="ctFim" name="fim" class="form-control" value="{{ fim }}" required></div>
@@ -43,14 +50,20 @@
             </div>
             <div class="col-12 mt-3">
                 <button class="btn btn-success btn-lg" {% if not pronto %}disabled{% endif %}><i class="bi bi-download me-1"></i> Gerar planilha</button>
-                {% if not pronto %}<span class="text-danger small ms-2">Há {{ qtd_erros }} campo(s) sem posição no arquivo — abra <strong>Avançado</strong> abaixo.</span>{% endif %}
+                {% if not pronto %}<span class="text-danger small ms-2">Há {{ qtd_erros }} campo(s) sem posição no arquivo — abra o ícone <strong>Campos e posições</strong>.</span>{% endif %}
             </div>
         </form>
+        <div class="d-flex flex-wrap gap-3 align-items-center mt-4" id="ctIcones">
+            <button type="button" class="btn btn-outline-secondary ct-ico" data-bs-toggle="modal" data-bs-target="#ctModal-arquivo" title="Arquivo do formulário (enviar nova revisão)"><i class="bi bi-filetype-xlsx"></i><span>Arquivo</span></button>
+            <button type="button" class="btn btn-outline-secondary ct-ico" data-bs-toggle="modal" data-bs-target="#ctModal-fixos" title="Valores fixos e padrões"><i class="bi bi-sliders"></i><span>Valores fixos</span><span class="ct-badge ct-b-warn d-none" id="ctBadge-fixos"></span></button>
+            <button type="button" class="btn btn-outline-secondary ct-ico" data-bs-toggle="modal" data-bs-target="#ctModal-avancado" title="Campos, posições no arquivo e tags"><i class="bi bi-diagram-3"></i><span>Campos e posições</span>{% if qtd_erros %}<span class="ct-badge ct-b-danger">{{ qtd_erros }}</span>{% elif qtd_avisos %}<span class="ct-badge ct-b-warn">{{ qtd_avisos }}</span>{% endif %}</button>
+            <span id="ctIconesDin" class="d-contents"></span>
+            <button type="button" class="btn btn-outline-secondary ct-ico" id="ctReavaliar" title="Recalcular a prévia"><i class="bi bi-arrow-repeat"></i><span>Reavaliar</span></button>
+        </div>
         <div id="ctPrevia" class="mt-3 small"></div>
     </div>
-    {% endif %}
-
-    <!-- ARQUIVO -->
+    {% else %}
+    <!-- ARQUIVO (inline: ainda não há arquivo) -->
     <div class="ct-card bg-white p-4 mb-3">
         <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
             <div>
@@ -75,11 +88,60 @@
         {% if tem_arquivo %}<div class="text-muted small mt-2">Revisou o formulário? Envie o novo arquivo: os campos são reencontrados pelo cabeçalho automaticamente.</div>{% endif %}
     </div>
 
+
+    <div class="d-flex flex-wrap gap-3 mb-4">
+        <button type="button" class="btn btn-outline-secondary ct-ico" data-bs-toggle="modal" data-bs-target="#ctModal-fixos" title="Valores fixos e padrões"><i class="bi bi-sliders"></i><span>Valores fixos</span></button>
+        <button type="button" class="btn btn-outline-secondary ct-ico" data-bs-toggle="modal" data-bs-target="#ctModal-avancado" title="Campos, posições no arquivo e tags"><i class="bi bi-diagram-3"></i><span>Campos e posições</span></button>
+    </div>
+    {% endif %}
+</div>
+
+<!-- POP-UPS (tratativa) -->
+{% if tem_arquivo %}
+    <div class="modal fade ct-scope" id="ctModal-arquivo" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Arquivo do formulário</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+            <div class="modal-body">
+    <!-- ARQUIVO -->
+    <div class="p-1">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+            <div>
+                <h6 class="fw-bold mb-1">Arquivo do formulário</h6>
+                {% if tem_arquivo %}
+                <i class="bi bi-filetype-xlsx text-success fs-5 align-middle"></i> <strong>{{ template.nome_arquivo_original|default:template.codigo }}</strong>
+                <span class="text-muted small ms-1">· {{ template.atualizado_em|date:"d/m/Y H:i" }}</span>
+                <a class="ms-2 small" href="{% url 'procedures:template_config_download' template.id %}">Baixar</a>
+                {% if qtd_erros %}<span class="badge bg-danger ms-2">{{ qtd_erros }} pendência(s)</span>
+                {% elif qtd_avisos %}<span class="badge bg-warning text-dark ms-2">{{ qtd_avisos }} aviso(s)</span>
+                {% else %}<span class="badge bg-success ms-2">Campos localizados</span>{% endif %}
+                {% else %}
+                <span class="text-muted small">Envie o formulário (.xlsx). Ele é preservado integralmente: formatação, fórmulas, gráficos e tabela dinâmica.</span>
+                {% endif %}
+            </div>
+            <form method="post" action="{% url 'procedures:controle_treinamento_upload' %}" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
+                {% csrf_token %}
+                <input type="file" name="arquivo" accept=".xlsx" class="form-control form-control-sm" style="max-width: 300px;" required>
+                <button class="btn btn-sm btn-success text-nowrap"><i class="bi bi-cloud-arrow-up-fill me-1"></i> {% if tem_arquivo %}Nova revisão{% else %}Enviar{% endif %}</button>
+            </form>
+        </div>
+        {% if tem_arquivo %}<div class="text-muted small mt-2">Revisou o formulário? Envie o novo arquivo: os campos são reencontrados pelo cabeçalho automaticamente.</div>{% endif %}
+    </div>
+
+
+            </div>
+        </div></div>
+    </div>
+{% endif %}
+    <div class="modal fade ct-scope" id="ctModal-fixos" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Valores fixos e padrões</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+            <div class="modal-body">
+                <div id="ctBody-fixos"></div>
     <!-- VALORES FIXOS E PADRÕES -->
-    <form method="post" class="ct-card bg-white p-4 mb-3">
+    <form method="post">
         {% csrf_token %}<input type="hidden" name="acao" value="salvar_fixos">
-        <h6 class="fw-bold mb-1">Valores fixos e padrões</h6>
-        <div class="text-muted small mb-2">Dados que o Calibra não guarda por registro; entram iguais em todas as linhas (a metodologia só quando o registro não informa).</div>
+                <div class="text-muted small mb-2">Dados que o Calibra não guarda por registro; entram iguais em todas as linhas (a metodologia só quando o registro não informa).
+            Os valores abaixo já vêm como <strong>padrão</strong>; ao salvar, passam a ser o padrão desta planilha.</div>
         <div class="row g-2">
             <div class="col-md-3"><label class="small text-muted">Estado da unidade</label><input class="form-control form-control-sm" name="fixo__estado_unidade" placeholder="BA - Bahia" value="{{ mapa.fixos.estado_unidade }}"></div>
             <div class="col-md-3"><label class="small text-muted">Empresa</label><input class="form-control form-control-sm" name="fixo__empresa" placeholder="Tecnolens - BA" value="{{ mapa.fixos.empresa }}"></div>
@@ -99,15 +161,20 @@
             <label class="form-check-label small" for="ctCompletar"><strong>Completar lacunas automaticamente</strong> — CPF ausente pelo módulo de Pessoas e pelo cadastro do arquivo (matrícula/nome),
                 gênero pelo mesmo primeiro nome já cadastrado no arquivo e empresa/vínculo pelo padrão predominante. Tudo é listado na prévia; sugestões incertas não são gravadas.</label>
         </div>
+        <div class="mt-3 pt-2 border-top">
+            <button class="btn btn-sm btn-outline-secondary" name="acao" value="restaurar_fixos" formnovalidate title="Volta aos padrões do sistema"><i class="bi bi-arrow-counterclockwise me-1"></i> Restaurar padrões ({{ padroes.estado_unidade }} · {{ padroes.empresa }} · {{ padroes.vinculo }} · {{ padroes.metodologia }})</button>
+        </div>
     </form>
 
-    <!-- AVANÇADO -->
-    <div class="accordion mb-5" id="ctAvancado">
-        <div class="accordion-item">
-            <h2 class="accordion-header"><button class="accordion-button {% if not qtd_erros %}collapsed{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#ctAv">
-                <i class="bi bi-sliders me-2"></i> Avançado: campos, posições no arquivo e tags</button></h2>
-            <div id="ctAv" class="accordion-collapse collapse {% if qtd_erros %}show{% endif %}" data-bs-parent="#ctAvancado">
-                <div class="accordion-body">
+
+            </div>
+        </div></div>
+    </div>
+
+    <div class="modal fade ct-scope" id="ctModal-avancado" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Campos, posições no arquivo e tags</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+            <div class="modal-body">
     <!-- 1. CAMPOS DEFINIDOS -->
     <form method="post" class="border rounded p-3 mb-3">
         {% csrf_token %}<input type="hidden" name="acao" value="salvar_campos">
@@ -224,16 +291,34 @@
         <div class="text-muted small mt-2">Dica: se o Excel quebrar a tag em partes de formatação diferentes, digite-a de novo com um único formato.</div>
     </div>
 
-                </div>
             </div>
-        </div>
+        </div></div>
     </div>
-</div>
+
 {% endblock %}
 
 {% block extra_js %}
 <script>
 (function () {
+    // Sem preenchimento automático do navegador/gerenciadores de senha (Chrome, Bitwarden, 1Password, LastPass, Proton):
+    // mesmo padrão da Estrutura de Equipes (atributos de ignorar, nome neutro e readonly removido no foco).
+    var ANTI_AUTOFILL = { autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'data-lpignore': 'true', 'data-1p-ignore': 'true',
+        'data-bwignore': 'true', 'data-form-type': 'other', 'data-protonpass-ignore': 'true' };
+    var ctSeq = 0;
+    function blindar(raiz) {
+        (raiz || document).querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=file]):not([type=date]):not([data-ct-blindado])').forEach(function (el) {
+            Object.keys(ANTI_AUTOFILL).forEach(function (k) { el.setAttribute(k, ANTI_AUTOFILL[k]); });
+            if (!el.getAttribute('name') || /user|login|senha|pass|mail/i.test(el.getAttribute('name'))) el.setAttribute('name', 'ct-campo-' + (++ctSeq));
+            if (!el.hasAttribute('readonly')) {
+                el.setAttribute('readonly', 'readonly');
+                var libera = function () { el.removeAttribute('readonly'); el.removeEventListener('focus', libera); el.removeEventListener('pointerdown', libera); };
+                el.addEventListener('focus', libera); el.addEventListener('pointerdown', libera);
+            }
+            el.setAttribute('data-ct-blindado', '1');
+        });
+    }
+    document.querySelectorAll('.ct-scope').forEach(function (el) { blindar(el); });
+
     // Recarrega as opções de coluna quando muda aba/linha do cabeçalho
     document.querySelectorAll('[data-bloco]').forEach(function (box) {
         var aba = box.querySelector('.js-aba'), linha = box.querySelector('.js-linha');
@@ -253,107 +338,193 @@
         aba.addEventListener('change', recarregar); linha.addEventListener('change', recarregar);
     });
 
-    // Prévia do período
     var ini = document.getElementById('ctIni'), fim = document.getElementById('ctFim'), out = document.getElementById('ctPrevia');
     if (!ini) return;
 
-    // ---------------------------------------------------------------- Central de pendências (correção definitiva)
+    // ---------------------------------------------------------------- utilitários
     function esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
     var ROTULOS = { carga_horaria: 'Carga horária', metodologia: 'Metodologia', area_conhecimento: 'Área de conhecimento', facilitador: 'Facilitador' };
     function datalistHtml(id, lista) { return '<datalist id="' + id + '">' + (lista || []).map(function (o) { return '<option value="' + esc(o) + '">'; }).join('') + '</datalist>'; }
     function inputLivre(id, lista, largura, dica) {
         return '<input class="form-control form-control-sm js-valor" ' + (lista && lista.length ? 'list="' + id + '" ' : '') + 'style="max-width:' + largura + 'px" placeholder="' + esc(dica || (lista && lista.length ? 'escolha ou digite…' : 'digite…')) + '" autocomplete="off">';
     }
-    function opcoesHtml(lista, vazio) { return '<option value="">' + (vazio || 'escolha…') + '</option>' + (lista || []).map(function (o) { return '<option>' + esc(o) + '</option>'; }).join(''); }
-
-    function renderPendencias(d) {
-        var p = d.pendencias; if (!p || !p.total) return '<div class="alert alert-success py-2 mt-2 mb-0"><i class="bi bi-check-circle-fill me-1"></i> Nenhuma pendência: a planilha sairá completa.</div>';
-        var h = '<div class="border border-warning border-2 rounded p-3 mt-3" id="ctPend"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">' +
-            '<strong><i class="bi bi-tools me-1"></i>Resolver antes de gerar</strong><span><span class="badge bg-warning text-dark" id="ctPendBadge">' + p.total + ' pendência(s)</span> ' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary" id="ctReavaliar"><i class="bi bi-arrow-repeat"></i> Reavaliar</button></span></div>' +
-            '<div class="text-muted small mb-2">Cada correção é <strong>definitiva</strong>: grava na origem (registros do Calibra, cadastro de Pessoas ou configuração do template) e vale para as próximas extrações. ' +
-            'Os campos sugerem os valores da aba <strong>Listas</strong> do modelo, mas aceitam <strong>digitação livre</strong>: um valor novo (ou "aceitar como válido") passa a <strong>fazer parte da lista</strong> do modelo. A área aplicada a um procedimento fica gravada no cadastro dele.</div>';
-        Object.keys(p.opcoes_campos || {}).forEach(function (c) { h += datalistHtml('dl-reg-' + c, p.opcoes_campos[c]); });
-        p.fixos.forEach(function (f) { h += datalistHtml('dl-fix-' + f.campo, f.opcoes); });
-        var vistos = {}; p.listas.forEach(function (l) { if (!vistos[l.campo]) { vistos[l.campo] = 1; h += datalistHtml('dl-lst-' + l.campo, l.opcoes); } });
-        if (p.fixos.length) {
-            h += '<h6 class="mt-3">Valores fixos</h6>' + p.fixos.map(function (f) {
-                return '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="fixos" data-campo="' + f.campo + '"><span class="small" style="min-width:300px">' + esc(f.label) + ' <span class="text-muted">(' + f.qtd + ' linha(s))</span></span>' +
-                    inputLivre('dl-fix-' + f.campo, f.opcoes, 260, f.exemplo) +
-                    '<button type="button" class="btn btn-sm btn-primary js-salvar">Salvar</button><span class="js-msg small"></span></div>';
-            }).join('');
-        }
-        if (p.registros.length) {
-            var tot = p.totais_registros, bulk = Object.keys(tot).filter(function (c) { return tot[c] > 0; });
-            h += '<h6 class="mt-3">Dados ausentes nos registros de treinamento <span class="text-muted small">(grava nos registros do Calibra)</span></h6>';
-            h += regrasCodigo(p);
-            h += bulk.map(function (c) {
-                return '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="registros" data-campo="' + c + '" data-grupo="*"><span class="small" style="min-width:300px"><strong>Todos</strong> sem ' + ROTULOS[c].toLowerCase() + ' <span class="text-muted">(' + tot[c] + ')</span></span>' +
-                    campoRegistro(c, p.opcoes_campos) + '<button type="button" class="btn btn-sm btn-outline-primary js-salvar">Aplicar a todos</button><span class="js-msg small"></span></div>';
-            }).join('');
-            h += '<div class="small text-muted mt-2 mb-1">Ou por procedimento / reunião:</div><div class="table-responsive" style="max-height:340px;overflow:auto"><table class="table table-sm align-middle mb-0"><tbody>';
-            p.registros.forEach(function (g) {
-                Object.keys(g.faltando).forEach(function (c) {
-                    h += '<tr class="js-pend" data-acao="registros" data-campo="' + c + '" data-grupo="' + esc(g.grupo) + '"><td class="small">' + esc(g.rotulo) + '</td><td class="small text-muted">' + ROTULOS[c] + ' · ' + g.faltando[c] + ' reg.</td><td>' +
-                        campoRegistro(c, p.opcoes_campos) + '</td><td class="small"><label class="mb-0"><input type="checkbox" class="form-check-input js-lembrar" checked> lembrar</label></td>' +
-                        '<td class="text-nowrap"><button type="button" class="btn btn-sm btn-primary js-salvar">Aplicar</button> <button type="button" class="btn btn-sm btn-outline-secondary js-ctx" title="Datas, participantes e outros treinamentos do mesmo dia">Contexto</button> <span class="js-msg small"></span></td></tr>';
-                });
-            });
-            h += '</tbody></table></div>';
-        }
-        if (p.cpf.length) {
-            h += '<h6 class="mt-3">Colaboradores sem CPF <span class="text-muted small">(grava no cadastro de Pessoas)</span></h6>' + p.cpf.map(function (c) {
-                return '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="cpf" data-id="' + c.colaborador_id + '"><span class="small" style="min-width:300px">' + esc(c.nome) + ' <span class="text-muted">mat. ' + esc(c.matricula) + ' · ' + c.qtd + ' treinamento(s)</span></span>' +
-                    '<input class="form-control form-control-sm js-valor" style="max-width:190px" placeholder="000.000.000-00" maxlength="14"><button type="button" class="btn btn-sm btn-primary js-salvar">Gravar no cadastro</button><span class="js-msg small"></span></div>';
-            }).join('');
-        }
-        if (p.banco.length) {
-            var comSug = p.banco.filter(function (x) { return x.sugestoes && x.sugestoes.genero; }).length;
-            h += '<h6 class="mt-3">Cadastro do arquivo em branco <span class="text-muted small">(dados que o Calibra não tem; vale em toda extração)</span></h6>' +
-                (comSug ? '<button type="button" class="btn btn-sm btn-outline-success mb-2" id="ctAceitaSug"><i class="bi bi-magic"></i> Aceitar as ' + comSug + ' sugestões de gênero</button>' : '') +
-                '<div style="max-height:340px;overflow:auto">' + p.banco.map(function (b) {
-                    return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-acao="complemento" data-chave="' + b.chave + '"><span class="small" style="min-width:300px">' + esc(b.nome) + '</span>' +
-                        b.faltando.map(function (f) {
-                            if (f.campo === 'genero') return '<select class="form-select form-select-sm js-campo" data-campo="genero" style="max-width:170px"><option value="">Gênero…</option><option' + (b.sugestoes.genero === 'Masculino' ? ' selected' : '') + '>Masculino</option><option' + (b.sugestoes.genero === 'Feminino' ? ' selected' : '') + '>Feminino</option></select>' + (b.sugestoes.genero ? '<span class="small text-muted">sugestão</span>' : '');
-                            return '<input class="form-control form-control-sm js-campo" data-campo="' + f.campo + '" style="max-width:170px" placeholder="' + esc(f.label) + '">';
-                        }).join('') + '<button type="button" class="btn btn-sm btn-primary js-salvar">Salvar</button><span class="js-msg small"></span></div>';
-                }).join('') + '</div>';
-        }
-        if (p.listas.length) {
-            h += '<h6 class="mt-3">Valores fora da lista do arquivo <span class="text-muted small">(escolha o valor da lista ou aceite)</span></h6>' + p.listas.map(function (l) {
-                return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-acao="lista" data-campo="' + l.campo + '" data-valor="' + esc(l.valor) + '"><span class="small" style="min-width:300px">' + esc(l.label) + ': <strong>' + esc(l.valor) + '</strong> <span class="text-muted">(' + l.qtd + ' linha(s))</span></span>' +
-                    inputLivre('dl-lst-' + l.campo, l.opcoes, 240, 'trocar por… (escolha ou digite)') +
-                    '<button type="button" class="btn btn-sm btn-primary js-salvar">Usar este valor</button>' +
-                    '<button type="button" class="btn btn-sm btn-outline-secondary js-aceitar" title="' + (l.pode_adicionar ? 'Passa a fazer parte da lista (aba Listas do modelo) para todas as próximas extrações' : 'Passa a ser válido nesta configuração') + '">Aceitar como válido</button><span class="js-msg small"></span></div>';
-            }).join('');
-        }
-        return h + '</div>';
+    function csrf() { return document.querySelector('[name=csrfmiddlewaretoken]').value; }
+    function enviar(corpo) {
+        return fetch("{% url 'procedures:controle_treinamento_resolver' %}", { method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() }, body: JSON.stringify(corpo) }).then(function (r) { return r.json().then(function (j) { j._status = r.status; return j; }); });
     }
 
+    // ---------------------------------------------------------------- ícones + pop-ups (um por assunto que pede tratativa)
+    var ICONES = {
+        registros: { icone: 'bi-journal-text', rotulo: 'Registros', titulo: 'Dados ausentes nos registros de treinamento', tipo: 'warn' },
+        cpf: { icone: 'bi-person-vcard', rotulo: 'CPF', titulo: 'CPF dos colaboradores', tipo: 'warn' },
+        banco: { icone: 'bi-database', rotulo: 'Cadastro', titulo: 'Cadastro do arquivo em branco (Banco de Dados)', tipo: 'warn' },
+        listas: { icone: 'bi-list-check', rotulo: 'Fora da lista', titulo: 'Valores fora da lista do arquivo', tipo: 'warn' },
+        avisos: { icone: 'bi-exclamation-triangle', rotulo: 'Avisos', titulo: 'Avisos da extração', tipo: 'info' },
+        completados: { icone: 'bi-magic', rotulo: 'Completado', titulo: 'Completado automaticamente (confira)', tipo: 'info' },
+        cobertura: { icone: 'bi-bar-chart-steps', rotulo: 'Preenchimento', titulo: 'Preenchimento dos campos no Calibra', tipo: 'info' }
+    };
+    var ORDEM = ['registros', 'cpf', 'banco', 'listas', 'avisos', 'completados', 'cobertura'];
+
+    function garantirModal(sec) {
+        var id = 'ctModal-' + sec, el = document.getElementById(id);
+        if (el) return el;
+        var c = ICONES[sec];
+        document.body.insertAdjacentHTML('beforeend', '<div class="modal fade ct-scope" id="' + id + '" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">' +
+            '<div class="modal-header"><h5 class="modal-title"><i class="bi ' + c.icone + ' me-2"></i>' + esc(c.titulo) + '</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>' +
+            '<div class="modal-body" id="ctBody-' + sec + '"></div></div></div></div>');
+        return document.getElementById(id);
+    }
+    function iconeHtml(sec, qtd) {
+        var c = ICONES[sec], cls = qtd > 0 ? (c.tipo === 'warn' ? 'ct-b-warn' : 'ct-b-info') : 'ct-b-ok';
+        return '<button type="button" class="btn btn-outline-secondary ct-ico" id="ctIco-' + sec + '" data-bs-toggle="modal" data-bs-target="#ctModal-' + sec + '" title="' + esc(c.titulo) + '">' +
+            '<i class="bi ' + c.icone + '"></i><span>' + esc(c.rotulo) + '</span><span class="ct-badge ' + cls + '">' + (qtd > 0 ? qtd : '✓') + '</span></button>';
+    }
+    function marcarBadge(el, qtd, tipo) {
+        if (!el) return;
+        el.className = 'ct-badge ' + (qtd > 0 ? (tipo === 'warn' ? 'ct-b-warn' : 'ct-b-info') : 'ct-b-ok');
+        el.classList.remove('d-none');
+        el.textContent = qtd > 0 ? qtd : '✓';
+    }
+    // Uma pendência a menos: atualiza a notificação do ícone do pop-up e o total geral.
+    function baixar(linha) {
+        if (!linha.dataset.conta || linha.dataset.contada) return;
+        linha.dataset.contada = '1';
+        window.ctPendTotal = Math.max(0, (window.ctPendTotal || 0) - 1);
+        var modal = linha.closest('.modal'); if (!modal) return;
+        var sec = modal.id.replace('ctModal-', ''), n = modal.querySelectorAll('[data-conta]:not([data-contada])').length;
+        marcarBadge(sec === 'fixos' ? document.getElementById('ctBadge-fixos') : document.querySelector('#ctIco-' + sec + ' .ct-badge'), n, 'warn');
+    }
+
+    // ---------------------------------------------------------------- corpos dos pop-ups
     function regrasCodigo(p) {
-        var h = '<div class="border rounded p-2 mb-2 bg-light"><div class="small fw-semibold mb-1">Área de conhecimento por tipo de código <span class="text-muted fw-normal">(ex.: PSQ → Qualidade; DOC.EHS → EHS). Vale o tipo mais específico. Grava a área no cadastro de cada procedimento.</span></div>';
+        var h = '<div class="border rounded p-2 mb-3 bg-light"><div class="small fw-semibold mb-1">Área de conhecimento por tipo de código <span class="text-muted fw-normal">(ex.: PSQ → Qualidade; DOC.EHS → EHS). Vale o tipo mais específico. Grava a área no cadastro de cada procedimento.</span></div>';
         if (p.regras_area && p.regras_area.length) {
             h += '<div class="mb-2">' + p.regras_area.map(function (r) {
                 return '<span class="badge bg-secondary me-1">' + esc(r.prefixo) + ' → ' + esc(r.valor) + ' <a href="#" class="text-white ms-1 js-rm-regra" data-prefixo="' + esc(r.prefixo) + '" title="Remover regra">×</a></span>';
             }).join('') + '</div>';
         }
         (p.prefixos || []).slice(0, 12).forEach(function (x) {
-            h += '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="regra_area" data-prefixo="' + esc(x.prefixo) + '" data-massa="1">' +
+            h += '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-acao="regra_area" data-prefixo="' + esc(x.prefixo) + '" data-massa="1">' +
                 '<span class="small" style="min-width:200px"><code>' + esc(x.prefixo) + '</code> <span class="text-muted">' + x.codigos + ' código(s) · ' + x.qtd + ' registro(s) sem área</span></span>' +
                 inputLivre('dl-reg-area_conhecimento', p.opcoes_campos && p.opcoes_campos.area_conhecimento, 240, 'área para ' + x.prefixo + '…') +
                 '<button type="button" class="btn btn-sm btn-primary js-salvar">Aplicar regra</button><span class="js-msg small"></span></div>';
         });
-        h += '<div class="d-flex gap-2 align-items-center js-pend" data-acao="regra_area" data-massa="1"><span class="small" style="min-width:200px">Outro tipo de código:</span>' +
+        h += '<div class="d-flex gap-2 align-items-center flex-wrap js-pend" data-acao="regra_area" data-massa="1"><span class="small" style="min-width:200px">Outro tipo de código:</span>' +
             '<input class="form-control form-control-sm js-prefixo" style="max-width:130px" placeholder="ex.: DOC.EHS" autocomplete="off">' +
             inputLivre('dl-reg-area_conhecimento', p.opcoes_campos && p.opcoes_campos.area_conhecimento, 240, 'área…') +
             '<button type="button" class="btn btn-sm btn-outline-primary js-salvar">Aplicar regra</button><span class="js-msg small"></span></div></div>';
         return h;
     }
-
     function campoRegistro(c, opc) {
         if (c === 'carga_horaria') return '<input class="form-control form-control-sm js-valor" style="max-width:120px" placeholder="hh:mm">';
         return inputLivre('dl-reg-' + c, opc && opc[c], c === 'facilitador' ? 360 : 260, (opc && opc[c] && opc[c].length) ? null : ROTULOS[c]);
     }
+    function corpoRegistros(p) {
+        var tot = p.totais_registros || {}, bulk = Object.keys(tot).filter(function (c) { return tot[c] > 0; });
+        var h = '<div class="text-muted small mb-2">Cada correção é <strong>definitiva</strong>: grava nos registros do Calibra e vale para as próximas extrações. Os campos sugerem os valores da aba <strong>Listas</strong> do modelo, mas aceitam <strong>digitação livre</strong>. A área aplicada a um procedimento fica gravada no cadastro dele.</div>';
+        h += regrasCodigo(p);
+        h += bulk.map(function (c) {
+            return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-acao="registros" data-campo="' + c + '" data-grupo="*"><span class="small" style="min-width:300px"><strong>Todos</strong> sem ' + ROTULOS[c].toLowerCase() + ' <span class="text-muted">(' + tot[c] + ')</span></span>' +
+                campoRegistro(c, p.opcoes_campos) + '<button type="button" class="btn btn-sm btn-outline-primary js-salvar">Aplicar a todos</button><span class="js-msg small"></span></div>';
+        }).join('');
+        h += '<div class="small text-muted mt-3 mb-1">Ou por procedimento / reunião:</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><tbody>';
+        p.registros.forEach(function (g) {
+            Object.keys(g.faltando).forEach(function (c) {
+                h += '<tr class="js-pend" data-conta="1" data-acao="registros" data-campo="' + c + '" data-grupo="' + esc(g.grupo) + '"><td class="small">' + esc(g.rotulo) + '</td><td class="small text-muted">' + ROTULOS[c] + ' · ' + g.faltando[c] + ' reg.</td><td>' +
+                    campoRegistro(c, p.opcoes_campos) + '</td><td class="small"><label class="mb-0"><input type="checkbox" class="form-check-input js-lembrar" checked> lembrar</label></td>' +
+                    '<td class="text-nowrap"><button type="button" class="btn btn-sm btn-primary js-salvar">Aplicar</button> <button type="button" class="btn btn-sm btn-outline-secondary js-ctx" title="Datas, participantes e outros treinamentos do mesmo dia">Contexto</button> <span class="js-msg small"></span></td></tr>';
+            });
+        });
+        return h + '</tbody></table></div>';
+    }
+    function corpoCpf(d) {
+        var p = d.pendencias, h = '';
+        if (d.propostas_cpf && d.propostas_cpf.length) {
+            h += '<div class="border border-primary rounded p-3 mb-3"><strong>Gravar CPFs encontrados em outra fonte</strong>' +
+                '<div class="text-muted small mb-2">Estes colaboradores estão sem CPF no cadastro de Pessoas; a extração achou o CPF em outra fonte. Só CPF vazio é preenchido (nunca sobrescreve), com registro no histórico do colaborador.</div>' +
+                '<table class="table table-sm align-middle mb-2"><tbody>' + d.propostas_cpf.map(function (x) {
+                    return '<tr data-conta="1"><td style="width:30px"><input type="checkbox" class="form-check-input js-cpf-grava" value="' + x.colaborador_id + '"' + (x.valido ? ' checked' : ' disabled') + '></td>' +
+                        '<td>' + esc(x.nome) + '</td><td class="text-muted small">mat. ' + esc(x.matricula) + '</td>' +
+                        '<td><code>' + esc(x.cpf_formatado) + '</code>' + (x.valido ? '' : ' <span class="badge bg-danger">CPF inválido</span>') + '</td>' +
+                        '<td class="small text-muted">' + esc(x.origem) + '</td></tr>';
+                }).join('') + '</tbody></table>' +
+                '<button type="button" class="btn btn-sm btn-primary" id="ctGravaCpf"><i class="bi bi-save me-1"></i>Gravar selecionados no cadastro</button> <span id="ctGravaMsg" class="small ms-2"></span></div>';
+        }
+        if (p && p.cpf.length) {
+            h += '<h6>Colaboradores sem CPF <span class="text-muted small">(grava no cadastro de Pessoas)</span></h6>' + p.cpf.map(function (c) {
+                return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-conta="1" data-acao="cpf" data-id="' + c.colaborador_id + '"><span class="small" style="min-width:300px">' + esc(c.nome) + ' <span class="text-muted">mat. ' + esc(c.matricula) + ' · ' + c.qtd + ' treinamento(s)</span></span>' +
+                    '<input class="form-control form-control-sm js-valor" style="max-width:190px" placeholder="000.000.000-00" maxlength="14"><button type="button" class="btn btn-sm btn-primary js-salvar">Gravar no cadastro</button><span class="js-msg small"></span></div>';
+            }).join('');
+        }
+        return h;
+    }
+    function corpoBanco(p) {
+        var comSug = p.banco.filter(function (x) { return x.sugestoes && x.sugestoes.genero; }).length;
+        return '<div class="text-muted small mb-2">Dados que o Calibra não tem; valem em toda extração.</div>' +
+            (comSug ? '<button type="button" class="btn btn-sm btn-outline-success mb-2" id="ctAceitaSug"><i class="bi bi-magic"></i> Aceitar as ' + comSug + ' sugestões de gênero</button>' : '') +
+            p.banco.map(function (b) {
+                return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-conta="1" data-acao="complemento" data-chave="' + b.chave + '"><span class="small" style="min-width:300px">' + esc(b.nome) + '</span>' +
+                    b.faltando.map(function (f) {
+                        if (f.campo === 'genero') return '<select class="form-select form-select-sm js-campo" data-campo="genero" style="max-width:170px"><option value="">Gênero…</option><option' + (b.sugestoes.genero === 'Masculino' ? ' selected' : '') + '>Masculino</option><option' + (b.sugestoes.genero === 'Feminino' ? ' selected' : '') + '>Feminino</option></select>' + (b.sugestoes.genero ? '<span class="small text-muted">sugestão</span>' : '');
+                        return '<input class="form-control form-control-sm js-campo" data-campo="' + f.campo + '" style="max-width:170px" placeholder="' + esc(f.label) + '">';
+                    }).join('') + '<button type="button" class="btn btn-sm btn-primary js-salvar">Salvar</button><span class="js-msg small"></span></div>';
+            }).join('');
+    }
+    function corpoListas(p) {
+        return '<div class="text-muted small mb-2">Escolha o valor da lista ou aceite: um valor aceito passa a <strong>fazer parte da lista</strong> (aba Listas do modelo) nas próximas extrações.</div>' + p.listas.map(function (l) {
+            return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-conta="1" data-acao="lista" data-campo="' + l.campo + '" data-valor="' + esc(l.valor) + '"><span class="small" style="min-width:300px">' + esc(l.label) + ': <strong>' + esc(l.valor) + '</strong> <span class="text-muted">(' + l.qtd + ' linha(s))</span></span>' +
+                inputLivre('dl-lst-' + l.campo, l.opcoes, 240, 'trocar por… (escolha ou digite)') +
+                '<button type="button" class="btn btn-sm btn-primary js-salvar">Usar este valor</button>' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary js-aceitar" title="' + (l.pode_adicionar ? 'Passa a fazer parte da lista (aba Listas do modelo) para todas as próximas extrações' : 'Passa a ser válido nesta configuração') + '">Aceitar como válido</button><span class="js-msg small"></span></div>';
+        }).join('');
+    }
+    function corpoAvisos(d) {
+        return '<ul class="mb-0">' + d.avisos.slice(0, 40).map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + (d.total_avisos > 40 ? '<li>… e mais ' + (d.total_avisos - 40) + '</li>' : '') + '</ul>';
+    }
+    function corpoCompletados(d) {
+        return '<ul class="mb-0">' + d.completados.map(function (c) {
+            return '<li><strong>' + esc(c.campo) + '</strong> — ' + c.qtd + ' pessoa(s) por ' + esc(c.origem) + ': ' + c.nomes.slice(0, 8).map(esc).join(', ') + (c.qtd > 8 ? ' …' : '') + '</li>';
+        }).join('') + '</ul>';
+    }
+    function corpoCobertura(d) {
+        var h = '';
+        if (d.banco) {
+            var b = d.banco;
+            h += '<div class="mb-3"><strong>Banco de Dados:</strong> ' + (b.modo === 'mesclar'
+                ? b.ja_existiam + ' cadastro(s) preservado(s), ' + b.atualizados + ' completado(s) com dados do Calibra e ' + b.novos + ' novo(s).'
+                : b.novos + ' participante(s) gravado(s) (cadastro anterior substituído).') + '</div>';
+        }
+        var lin = (d.cobertura || []).filter(function (c) { return c.total > 0; }).map(function (c) {
+            var pct = Math.round(100 * c.preenchidos / c.total), cor = pct === 100 ? 'success' : (pct >= 70 ? 'warning' : 'danger');
+            return '<tr><td>' + esc(c.label) + '</td><td class="text-end">' + c.preenchidos + '/' + c.total +
+                '</td><td style="width:35%"><div class="progress" style="height:8px"><div class="progress-bar bg-' + cor + '" style="width:' + pct + '%"></div></div></td>' +
+                '<td class="text-' + (pct === 100 ? 'success' : cor) + '">' + (pct === 100 ? 'completo' : (c.vazios + ' sem dado no Calibra')) + '</td></tr>';
+        }).join('');
+        return h + '<table class="table table-sm align-middle mb-1"><tbody>' + lin + '</tbody></table><div class="text-muted small">Campos incompletos refletem cadastros sem esse dado no Calibra; complete-os lá (ou pelos pop-ups) para a planilha sair 100%.</div>';
+    }
+    function corpoFixos(p) {
+        if (!p.fixos.length) return '<div class="alert alert-success py-2"><i class="bi bi-check-circle-fill me-1"></i> Todos os valores fixos estão definidos para este período.</div>';
+        return '<div class="text-muted small mb-2">Pendências deste período (grava no padrão da planilha):</div>' + p.fixos.map(function (f) {
+            return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-conta="1" data-acao="fixos" data-campo="' + f.campo + '"><span class="small" style="min-width:300px">' + esc(f.label) + ' <span class="text-muted">(' + f.qtd + ' linha(s))</span></span>' +
+                inputLivre('dl-fix-' + f.campo, f.opcoes, 260, f.exemplo) +
+                '<button type="button" class="btn btn-sm btn-primary js-salvar">Salvar como padrão</button><span class="js-msg small"></span></div>';
+        }).join('') + '<hr>';
+    }
+
+    // ---------------------------------------------------------------- ações
+    function textoOk(acao, r) {
+        if (acao === 'regra_area') return 'regra salva · ' + (r.atualizados || 0) + ' procedimento(s) com a área gravada' + (r.sem_permissao ? ' (sem permissão para alterar procedimentos: vale na extração)' : '');
+        if (r.atualizados == null) return null;
+        return r.atualizados + ' registro(s)' + (r.procedimentos ? ' · ' + r.procedimentos + ' procedimento(s) com a área gravada' : '') + (r.procedimentos_sem_permissao ? ' (sem permissão para gravar no procedimento)' : '');
+    }
+    function concluir(linha, texto) {
+        linha.classList.add('opacity-50'); linha.querySelectorAll('input,select,button').forEach(function (e) { e.disabled = true; });
+        var m = linha.querySelector('.js-msg'); if (m) { m.className = 'js-msg small text-success ms-1'; m.textContent = '✓ ' + (texto || 'resolvido'); }
+        baixar(linha);
+        if (linha.dataset.grupo === '*' || linha.dataset.massa) setTimeout(previa, 1200);   // aplicação em massa muda várias linhas de uma vez
+    }
+    function erro(linha, msg) { var m = linha.querySelector('.js-msg'); if (m) { m.className = 'js-msg small text-danger ms-1'; m.textContent = msg; } }
 
     function contextoHtml(c, campo) {
         var h = '<div class="p-2 border rounded bg-white">';
@@ -374,31 +545,12 @@
         return h + '</div>';
     }
 
-    function textoOk(acao, r) {
-        if (acao === 'regra_area') return 'regra salva · ' + (r.atualizados || 0) + ' procedimento(s) com a área gravada' + (r.sem_permissao ? ' (sem permissão para alterar procedimentos: vale na extração)' : '');
-        if (r.atualizados == null) return null;
-        return r.atualizados + ' registro(s)' + (r.procedimentos ? ' · ' + r.procedimentos + ' procedimento(s) com a área gravada' : '') + (r.procedimentos_sem_permissao ? ' (sem permissão para gravar no procedimento)' : '');
-    }
-    function csrf() { return document.querySelector('[name=csrfmiddlewaretoken]').value; }
-    function enviar(corpo) {
-        return fetch("{% url 'procedures:controle_treinamento_resolver' %}", { method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() }, body: JSON.stringify(corpo) }).then(function (r) { return r.json().then(function (j) { j._status = r.status; return j; }); });
-    }
-    function concluir(linha, texto) {
-        linha.classList.add('opacity-50'); linha.querySelectorAll('input,select,button').forEach(function (e) { e.disabled = true; });
-        var m = linha.querySelector('.js-msg'); if (m) { m.className = 'js-msg small text-success ms-1'; m.textContent = '✓ ' + (texto || 'resolvido'); }
-        var b = document.getElementById('ctPendBadge'); if (b) { b.className = 'badge bg-info text-dark'; b.textContent = 'clique em Reavaliar para atualizar'; }
-        if (linha.dataset.grupo === '*') setTimeout(previa, 1200);   // aplicação em massa muda várias linhas de uma vez
-    }
-    function erro(linha, msg) { var m = linha.querySelector('.js-msg'); if (m) { m.className = 'js-msg small text-danger ms-1'; m.textContent = msg; } }
-
-    function bindPendencias(root, d) {
-        var rv = document.getElementById('ctReavaliar'); if (rv) rv.addEventListener('click', function () { previa(); });
+    function bindPendencias(root) {
         root.querySelectorAll('.js-pend').forEach(function (linha) {
+            if (linha.dataset.ligado) return; linha.dataset.ligado = '1';
             var acao = linha.dataset.acao, salvar = linha.querySelector('.js-salvar'), aceitar = linha.querySelector('.js-aceitar');
-            function corpoBase() { return { inicio: ini.value, fim: fim.value }; }
             if (salvar) salvar.addEventListener('click', function () {
-                var corpo = corpoBase(), v = (linha.querySelector('.js-valor') || {}).value, ok;
+                var corpo = { inicio: ini.value, fim: fim.value }, v = (linha.querySelector('.js-valor') || {}).value, ok;
                 if (acao === 'fixos') { corpo.acao = 'fixos'; corpo.valores = {}; corpo.valores[linha.dataset.campo] = v; ok = !!v; }
                 else if (acao === 'registros') { corpo.acao = 'registros'; corpo.campo = linha.dataset.campo; corpo.grupo = linha.dataset.grupo; corpo.valor = v; var lb = linha.querySelector('.js-lembrar'); corpo.lembrar = lb ? lb.checked : false; ok = !!v;
                     if (ok && linha.dataset.grupo === '*' && !confirm('Aplicar "' + v + '" a TODOS os registros do período sem ' + ROTULOS[corpo.campo].toLowerCase() + '? Isso altera os registros no Calibra.')) return; }
@@ -425,6 +577,7 @@
                     btn.disabled = false;
                     if (c.erro) { erro(linha, c.erro); return; }
                     linha.insertAdjacentHTML('afterend', '<tr class="js-ctx-row"><td colspan="5" class="bg-light">' + contextoHtml(c, linha.dataset.campo) + '</td></tr>');
+                    blindar(linha.nextElementSibling);
                     linha.nextElementSibling.querySelectorAll('.js-chip').forEach(function (chip) {
                         chip.addEventListener('click', function () { var i = linha.querySelector('.js-valor'); if (i) { i.value = chip.dataset.v; i.focus(); } });
                     });
@@ -434,87 +587,86 @@
         root.querySelectorAll('.js-rm-regra').forEach(function (a) {
             a.addEventListener('click', function (e) { e.preventDefault(); enviar({ acao: 'regra_area_remover', prefixo: a.dataset.prefixo }).then(function () { previa(); }); });
         });
-        var ac = document.getElementById('ctAceitaSug');
+        var ac = root.querySelector('#ctAceitaSug');
         if (ac) ac.addEventListener('click', function () {
             var linhas = Array.prototype.filter.call(root.querySelectorAll('.js-pend[data-acao=complemento]'), function (l) { var s = l.querySelector('select.js-campo'); return s && s.value && !l.classList.contains('opacity-50'); });
             if (!confirm('Gravar a sugestão de gênero para ' + linhas.length + ' pessoa(s)? Confira os nomes antes; você pode ajustar depois pelo mesmo painel.')) return;
             ac.disabled = true;
             Promise.all(linhas.map(function (l) { return enviar({ acao: 'complemento', chave: l.dataset.chave, campos: { genero: l.querySelector('select.js-campo').value } }).then(function (r) { if (!r.erro) concluir(l, 'gravado'); }); })).then(function () { previa(); });
         });
+        var btn = root.querySelector('#ctGravaCpf');
+        if (btn) btn.addEventListener('click', function () {
+            var ids = Array.prototype.map.call(root.querySelectorAll('.js-cpf-grava:checked'), function (c) { return parseInt(c.value, 10); });
+            var msg = document.getElementById('ctGravaMsg');
+            if (!ids.length) { msg.textContent = 'Selecione ao menos uma pessoa.'; return; }
+            if (!confirm('Gravar o CPF de ' + ids.length + ' colaborador(es) no cadastro de Pessoas? Esta ação altera dados do RH e fica registrada no histórico.')) return;
+            btn.disabled = true; msg.textContent = 'Gravando…';
+            fetch("{% url 'procedures:controle_treinamento_gravar_cpfs' %}", {
+                method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+                body: JSON.stringify({ ids: ids, inicio: ini.value, fim: fim.value })
+            }).then(function (r) { return r.json(); }).then(function (r) {
+                if (r.erro) { msg.className = 'small ms-2 text-danger'; msg.textContent = r.erro; btn.disabled = false; return; }
+                var extra = (r.ignorados || []).map(function (i) { return i.nome + ': ' + i.motivo; });
+                msg.className = 'small ms-2 text-success';
+                msg.textContent = '✓ ' + r.gravados + ' CPF(s) gravado(s) no cadastro de Pessoas.' + (extra.length ? ' Não gravados — ' + extra.join('; ') : '');
+                setTimeout(previa, 1200);
+            }).catch(function () { msg.className = 'small ms-2 text-danger'; msg.textContent = 'Erro de rede.'; btn.disabled = false; });
+        });
     }
 
+    // ---------------------------------------------------------------- prévia: resumo + ícones
     function previa() {
         if (!ini.value || !fim.value) return;
         fetch("{% url 'procedures:controle_treinamento_previa' %}?inicio=" + ini.value + "&fim=" + fim.value)
             .then(function (r) { return r.json(); }).then(function (d) {
-                if (d.erro) { out.innerHTML = '<span class="text-danger">' + d.erro + '</span>'; return; }
-                var h = '<strong>' + d.registros + '</strong> treinamento(s) e <strong>' + d.participantes + '</strong> participante(s) no período.';
-                window.ctPendTotal = d.pendencias ? d.pendencias.total : 0;
-                h += renderPendencias(d);
-                if (d.total_avisos) {
-                    h += '<div class="alert alert-warning py-2 mt-2 mb-0"><strong>' + d.total_avisos + ' aviso(s):</strong><ul class="mb-0">' +
-                        d.avisos.slice(0, 8).map(function (a) { return '<li>' + a.replace(/</g, '&lt;') + '</li>'; }).join('') +
-                        (d.total_avisos > 8 ? '<li>…</li>' : '') + '</ul></div>';
-                }
-                if (d.completados && d.completados.length) {
-                    h += '<div class="alert alert-info py-2 mt-2 mb-0"><strong>Completado automaticamente</strong> (confira):<ul class="mb-0">' +
-                        d.completados.map(function (c) {
-                            return '<li><strong>' + c.campo.replace(/</g, '&lt;') + '</strong> — ' + c.qtd + ' pessoa(s) por ' + c.origem.replace(/</g, '&lt;') + ': ' +
-                                c.nomes.slice(0, 5).map(function (n) { return n.replace(/</g, '&lt;'); }).join(', ') + (c.qtd > 5 ? ' …' : '') + '</li>';
-                        }).join('') + '</ul></div>';
-                }
-                if (d.propostas_cpf && d.propostas_cpf.length) {
-                    h += '<div class="border border-primary rounded p-3 mt-2"><strong><i class="bi bi-person-vcard me-1"></i>Gravar CPFs no cadastro de Pessoas</strong>' +
-                        '<div class="text-muted small mb-2">Estes colaboradores estão sem CPF no cadastro; a extração achou o CPF em outra fonte. Só CPF vazio é preenchido (nunca sobrescreve), com registro no histórico do colaborador.</div>' +
-                        '<table class="table table-sm align-middle mb-2"><tbody>' + d.propostas_cpf.map(function (p) {
-                            return '<tr><td style="width:30px"><input type="checkbox" class="form-check-input js-cpf-grava" value="' + p.colaborador_id + '"' + (p.valido ? ' checked' : ' disabled') + '></td>' +
-                                '<td>' + p.nome.replace(/</g, '&lt;') + '</td><td class="text-muted small">mat. ' + String(p.matricula).replace(/</g, '&lt;') + '</td>' +
-                                '<td><code>' + p.cpf_formatado + '</code>' + (p.valido ? '' : ' <span class="badge bg-danger">CPF inválido</span>') + '</td>' +
-                                '<td class="small text-muted">' + p.origem.replace(/</g, '&lt;') + '</td></tr>';
-                        }).join('') + '</tbody></table>' +
-                        '<button type="button" class="btn btn-sm btn-primary" id="ctGravaCpf"><i class="bi bi-save me-1"></i>Gravar selecionados no cadastro</button> <span id="ctGravaMsg" class="small ms-2"></span></div>';
-                }
-                if (d.banco) {
-                    var b = d.banco;
-                    h += '<div class="mt-2"><strong>Banco de Dados:</strong> ' + (b.modo === 'mesclar'
-                        ? b.ja_existiam + ' cadastro(s) preservado(s), ' + b.atualizados + ' completado(s) com dados do Calibra e ' + b.novos + ' novo(s).'
-                        : b.novos + ' participante(s) gravado(s) (cadastro anterior substituído).') + '</div>';
-                }
-                if (d.cobertura && d.cobertura.length) {
-                    var lin = d.cobertura.filter(function (c) { return c.total > 0; }).map(function (c) {
-                        var pct = Math.round(100 * c.preenchidos / c.total), cor = pct === 100 ? 'success' : (pct >= 70 ? 'warning' : 'danger');
-                        return '<tr><td>' + c.label.replace(/</g, '&lt;') + '</td><td class="text-end">' + c.preenchidos + '/' + c.total +
-                            '</td><td style="width:35%"><div class="progress" style="height:8px"><div class="progress-bar bg-' + cor + '" style="width:' + pct + '%"></div></div></td>' +
-                            '<td class="text-' + (pct === 100 ? 'success' : cor) + '">' + (pct === 100 ? 'completo' : (c.vazios + ' sem dado no Calibra')) + '</td></tr>';
-                    }).join('');
-                    h += '<div class="mt-3"><strong>Preenchimento dos campos no Calibra</strong><table class="table table-sm align-middle mt-1 mb-0" style="max-width:760px"><tbody>' + lin + '</tbody></table>' +
-                        '<div class="text-muted">Campos incompletos refletem cadastros sem esse dado no Calibra; complete-os lá para a planilha sair 100%.</div></div>';
-                }
-                out.innerHTML = h;
-                bindPendencias(out, d);
-                var btn = document.getElementById('ctGravaCpf');
-                if (btn) btn.addEventListener('click', function () {
-                    var ids = Array.prototype.map.call(document.querySelectorAll('.js-cpf-grava:checked'), function (c) { return parseInt(c.value, 10); });
-                    var msg = document.getElementById('ctGravaMsg');
-                    if (!ids.length) { msg.textContent = 'Selecione ao menos uma pessoa.'; return; }
-                    if (!confirm('Gravar o CPF de ' + ids.length + ' colaborador(es) no cadastro de Pessoas? Esta ação altera dados do RH e fica registrada no histórico.')) return;
-                    btn.disabled = true; msg.textContent = 'Gravando…';
-                    fetch("{% url 'procedures:controle_treinamento_gravar_cpfs' %}", {
-                        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value },
-                        body: JSON.stringify({ ids: ids, inicio: ini.value, fim: fim.value })
-                    }).then(function (r) { return r.json(); }).then(function (r) {
-                        if (r.erro) { msg.className = 'small ms-2 text-danger'; msg.textContent = r.erro; btn.disabled = false; return; }
-                        var extra = (r.ignorados || []).map(function (i) { return i.nome + ': ' + i.motivo; });
-                        previa();
-                        setTimeout(function () {
-                            var o = document.getElementById('ctPrevia');
-                            o.insertAdjacentHTML('afterbegin', '<div class="alert alert-success py-2">' + r.gravados + ' CPF(s) gravado(s) no cadastro de Pessoas.' +
-                                (extra.length ? '<br><span class="small text-danger">Não gravados — ' + extra.map(function (x) { return x.replace(/</g, '&lt;'); }).join('; ') + '</span>' : '') + '</div>');
-                        }, 1500);
-                    }).catch(function () { msg.className = 'small ms-2 text-danger'; msg.textContent = 'Erro de rede.'; btn.disabled = false; });
+                if (d.erro) { out.innerHTML = '<span class="text-danger">' + esc(d.erro) + '</span>'; return; }
+                var p = d.pendencias || { total: 0, fixos: [], registros: [], cpf: [], banco: [], listas: [], opcoes_campos: {} };
+                window.ctPendTotal = p.total || 0;
+                out.innerHTML = '<strong>' + d.registros + '</strong> treinamento(s) e <strong>' + d.participantes + '</strong> participante(s) no período. ' +
+                    (p.total ? '<span class="text-warning-emphasis fw-semibold">' + p.total + ' pendência(s): use os ícones acima para tratar.</span>' : '<span class="text-success fw-semibold"><i class="bi bi-check-circle-fill"></i> Nenhuma pendência: a planilha sairá completa.</span>');
+
+                // listas de sugestões (compartilhadas por todos os pop-ups)
+                var dl = document.getElementById('ctDatalists');
+                if (!dl) { document.body.insertAdjacentHTML('beforeend', '<div id="ctDatalists"></div>'); dl = document.getElementById('ctDatalists'); }
+                var h = '';
+                Object.keys(p.opcoes_campos || {}).forEach(function (c) { h += datalistHtml('dl-reg-' + c, p.opcoes_campos[c]); });
+                p.fixos.forEach(function (f) { h += datalistHtml('dl-fix-' + f.campo, f.opcoes); });
+                var vistos = {}; p.listas.forEach(function (l) { if (!vistos[l.campo]) { vistos[l.campo] = 1; h += datalistHtml('dl-lst-' + l.campo, l.opcoes); } });
+                dl.innerHTML = h;
+
+                var qtd = {
+                    registros: p.registros.reduce(function (n, g) { return n + Object.keys(g.faltando).length; }, 0),
+                    cpf: p.cpf.length + ((d.propostas_cpf || []).length),
+                    banco: p.banco.length, listas: p.listas.length,
+                    avisos: d.total_avisos || 0, completados: (d.completados || []).length,
+                    cobertura: (d.cobertura || []).filter(function (c) { return c.total > 0 && c.preenchidos < c.total; }).length
+                };
+                var corpos = {
+                    registros: function () { return corpoRegistros(p); }, cpf: function () { return corpoCpf(d); }, banco: function () { return corpoBanco(p); },
+                    listas: function () { return corpoListas(p); }, avisos: function () { return corpoAvisos(d); },
+                    completados: function () { return corpoCompletados(d); }, cobertura: function () { return corpoCobertura(d); }
+                };
+                var icones = '';
+                ORDEM.forEach(function (sec) {
+                    var existe = document.getElementById('ctModal-' + sec);
+                    var mostrar = qtd[sec] > 0 || sec === 'cobertura' || (existe && sec !== 'avisos' && sec !== 'completados');
+                    if (!mostrar) { if (existe) existe.querySelector('.modal-body').innerHTML = ''; return; }
+                    garantirModal(sec);
+                    var corpo = qtd[sec] > 0 || sec === 'cobertura' ? corpos[sec]() : '<div class="alert alert-success py-2 mb-0"><i class="bi bi-check-circle-fill me-1"></i> Nada pendente aqui.</div>';
+                    document.getElementById('ctBody-' + sec).innerHTML = corpo;
+                    blindar(document.getElementById('ctBody-' + sec));
+                    bindPendencias(document.getElementById('ctBody-' + sec));
+                    icones += iconeHtml(sec, qtd[sec]);
                 });
+                document.getElementById('ctIconesDin').innerHTML = icones;
+
+                // valores fixos: ícone estático com a notificação das pendências do período
+                var bf = document.getElementById('ctBody-fixos');
+                if (bf) { bf.innerHTML = corpoFixos(p); blindar(bf); bindPendencias(bf); }
+                marcarBadge(document.getElementById('ctBadge-fixos'), p.fixos.length, 'warn');
             });
     }
+
     function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
     document.querySelectorAll('.js-preset').forEach(function (b) {
         b.addEventListener('click', function () {
@@ -524,6 +676,7 @@
             ini.value = iso(a); fim.value = iso(z); previa();
         });
     });
+    var rv = document.getElementById('ctReavaliar'); if (rv) rv.addEventListener('click', previa);
     var formGerar = document.querySelector('form[action*="gerar"]');
     if (formGerar) formGerar.addEventListener('submit', function (e) {
         if ((window.ctPendTotal || 0) > 0 && !confirm('Ainda há ' + window.ctPendTotal + ' pendência(s) sem resolver: esses campos sairão em branco ou fora do padrão na planilha. Gerar mesmo assim?')) e.preventDefault();
