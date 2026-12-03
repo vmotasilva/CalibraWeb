@@ -317,9 +317,72 @@ def compartilhados_do_periodo(user, de: date, ate: date):
     return saida
 
 
+# status do planejamento de treinamento -> (rótulo, cor)
+_TREINO_STATUS = {
+    "PLANEJADO": ("Planejado", "#6c757d"),
+    "CONFIRMADO": ("Confirmado", "#0d6efd"),
+    "REALIZADO": ("Realizado", "#198754"),
+    "CANCELADO": ("Cancelado", "#343a40"),
+    "ATRASADO": ("Atrasado", "#dc3545"),
+}
+
+
+def treinamentos_do_periodo(de: date, ate: date):
+    """Treinamentos do módulo de Procedimentos no intervalo: planejados (data prevista) e registrados (listas de presença).
+
+    Mesmos dados do calendário de treinamentos, no formato das ocorrências da agenda.
+    """
+    from django.urls import reverse
+
+    from procedures.models import ListaPresenca, PlanejamentoTreinamento
+
+    def so_hora(valor):
+        """Hora do dia (time) de um time ou datetime; vazio se não houver."""
+        if not valor:
+            return None
+        if isinstance(valor, datetime):
+            return (timezone.localtime(valor) if timezone.is_aware(valor) else valor).time()
+        return valor
+
+    def ocorrencia(titulo, dia, hora, status, cor, url, id_):
+        hora = so_hora(hora)
+        return {
+            "tipo": "treinamento", "origem": "", "checklist_id": None, "id": id_, "titulo": titulo, "descricao": "", "local": "",
+            "escopo": Evento.ESCOPO_COMUM, "cor": cor, "dia": dia, "hora_inicio": hora, "hora_fim": None, "dia_inteiro": hora is None,
+            "checklist": False, "checklist_titulo": "", "itens": [], "grupos": [], "feito": False, "recorrente": False,
+            "editavel": False, "href": url, "status": status,
+        }
+
+    saida = []
+    for p in PlanejamentoTreinamento.objects.filter(data_prevista__range=(de, ate)):
+        rotulo, cor = _TREINO_STATUS.get(p.status, (p.status, "#6c757d"))
+        saida.append(ocorrencia(p.titulo, p.data_prevista, p.horario_previsto, rotulo, cor,
+                                reverse("procedures:detalhe_planejamento", kwargs={"planejamento_id": p.id}), p.id))
+    for l in ListaPresenca.objects.filter(data_sessao__range=(de, ate)):
+        saida.append(ocorrencia(l.titulo, l.data_sessao, l.hora_inicio, "Registrado", "#0aa2c0",
+                                reverse("procedures:lista_presenca_detail", kwargs={"pk": l.pk}), l.pk))
+    return saida
+
+
+def _treinamentos_seguro(de: date, ate: date):
+    """Os treinamentos são um extra: qualquer falha deles não pode derrubar o calendário da agenda."""
+    try:
+        return treinamentos_do_periodo(de, ate)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("Falha ao carregar treinamentos para o calendário da agenda")
+        return []
+
+
 def calendario_do_periodo(user, de: date, ate: date, editor=None):
-    """Tudo o que o calendário pode mostrar: eventos, todos os checklists recorrentes (próprios e recebidos) e prazos dos de grupo."""
-    todos = ocorrencias(user, de, ate, editor=editor) + checklists_diarios(user, de, ate) + compartilhados_do_periodo(user, de, ate)
+    """Tudo o que o calendário pode mostrar: eventos, checklists recorrentes (próprios e recebidos), prazos dos de grupo e treinamentos."""
+    todos = (
+        ocorrencias(user, de, ate, editor=editor)
+        + checklists_diarios(user, de, ate)
+        + compartilhados_do_periodo(user, de, ate)
+        + _treinamentos_seguro(de, ate)
+    )
     todos.sort(key=lambda o: (o["dia"], o["hora_inicio"] or datetime.min.time(), o["titulo"]))
     return todos
 
