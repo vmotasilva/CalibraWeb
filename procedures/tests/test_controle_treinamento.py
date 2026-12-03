@@ -768,3 +768,43 @@ class ControleTreinamentoTests(TestCase):
         proc.refresh_from_db()
         self.assertEqual((r['atualizados'], r['sem_permissao'], proc.area_conhecimento), (0, True, None))
         self.assertEqual(self._previa()['pendencias']['regras_area'], [{'prefixo': 'PSQ', 'valor': 'Qualidade'}])
+
+    # ------------------------------------------------------------------ contexto para decidir uma pendência
+    def test_contexto_ajuda_a_decidir_o_facilitador(self):
+        lider = self._colab('LIDER DA EQUIPE', '9301', '300.000.000-01')
+        a = self._colab('PARTICIPANTE A', '9302', '300.000.000-02')
+        a.lider = lider; a.save()
+        pendente = Procedimento.objects.create(codigo='DOC.700', nome='Pendente', numero_revisao='1')
+        outro = Procedimento.objects.create(codigo='DOC.701', nome='Outro do dia', numero_revisao='1')
+        RegistroTreinamento.objects.create(colaborador=a, procedimento=pendente, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 22))
+        RegistroTreinamento.objects.create(colaborador=a, procedimento=outro, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 22),
+                                           facilitador_fornecedor='FAC DO DIA', carga_horaria='02:00')
+        RegistroTreinamento.objects.create(colaborador=lider, procedimento=pendente, tipo='PROCEDIMENTO',
+                                           data_treinamento=date(2026, 5, 10), facilitador_fornecedor='FAC HISTORICO')   # outro mês, mesmo procedimento
+        self._enviar_template(self._template_com())
+        url = reverse('procedures:controle_treinamento_contexto')
+        r = self.client.get(url, {'campo': 'facilitador', 'grupo': 'DOC.700', 'inicio': '2026-06-01', 'fim': '2026-06-30'}).json()
+        self.assertEqual(r['total_pendentes'], 1)
+        self.assertEqual((r['registros'][0]['data'], r['registros'][0]['participantes']), ('22/06/2026', ['PARTICIPANTE A']))
+        self.assertEqual([(m['rotulo'], m['valor'], m['carga'], m['qtd']) for m in r['mesmo_dia']],
+                         [('DOC.701 - Outro do dia', 'FAC DO DIA', '02:00', 1)])
+        sug = {s['valor']: s['origens'] for s in r['sugestoes']}
+        self.assertIn('já usado neste procedimento/reunião', sug['FAC HISTORICO'])
+        self.assertIn('ministrou outro treinamento no mesmo dia', sug['FAC DO DIA'])
+        self.assertIn('líder dos participantes', sug['LIDER DA EQUIPE'])
+        # pedido inválido e acesso anônimo
+        self.assertEqual(self.client.get(url, {'campo': 'xpto', 'grupo': 'DOC.700', 'inicio': '2026-06-01', 'fim': '2026-06-30'}).status_code, 400)
+        self.client.logout()
+        self.assertEqual(self.client.get(url, {'campo': 'facilitador', 'grupo': 'DOC.700', 'inicio': '2026-06-01', 'fim': '2026-06-30'}).status_code, 302)
+
+    def test_contexto_nao_lista_registro_que_ja_tem_padrao_lembrado(self):
+        proc = Procedimento.objects.create(codigo='DOC.710', nome='Com padrão', numero_revisao='1')
+        a = self._colab('PARTICIPANTE B', '9303', '300.000.000-03')
+        RegistroTreinamento.objects.create(colaborador=a, procedimento=proc, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 23))
+        self._enviar_template(self._template_com())
+        self.assertEqual(self._resolver(acao='registros', campo='carga_horaria', grupo='DOC.710', valor='01:00',
+                                        inicio='2026-06-01', fim='2026-06-30', lembrar=True).json()['atualizados'], 1)
+        r = self.client.get(reverse('procedures:controle_treinamento_contexto'),
+                            {'campo': 'carga_horaria', 'grupo': 'DOC.710', 'inicio': '2026-06-01', 'fim': '2026-06-30'}).json()
+        self.assertEqual(r['total_pendentes'], 0)
+        self.assertEqual(r['historico'], [{'valor': '01:00', 'qtd': 1}])

@@ -296,7 +296,7 @@
                 Object.keys(g.faltando).forEach(function (c) {
                     h += '<tr class="js-pend" data-acao="registros" data-campo="' + c + '" data-grupo="' + esc(g.grupo) + '"><td class="small">' + esc(g.rotulo) + '</td><td class="small text-muted">' + ROTULOS[c] + ' · ' + g.faltando[c] + ' reg.</td><td>' +
                         campoRegistro(c, p.opcoes_campos) + '</td><td class="small"><label class="mb-0"><input type="checkbox" class="form-check-input js-lembrar" checked> lembrar</label></td>' +
-                        '<td><button type="button" class="btn btn-sm btn-primary js-salvar">Aplicar</button> <span class="js-msg small"></span></td></tr>';
+                        '<td class="text-nowrap"><button type="button" class="btn btn-sm btn-primary js-salvar">Aplicar</button> <button type="button" class="btn btn-sm btn-outline-secondary js-ctx" title="Datas, participantes e outros treinamentos do mesmo dia">Contexto</button> <span class="js-msg small"></span></td></tr>';
                 });
             });
             h += '</tbody></table></div>';
@@ -352,7 +352,26 @@
 
     function campoRegistro(c, opc) {
         if (c === 'carga_horaria') return '<input class="form-control form-control-sm js-valor" style="max-width:120px" placeholder="hh:mm">';
-        return inputLivre('dl-reg-' + c, opc && opc[c], 260, (opc && opc[c] && opc[c].length) ? null : ROTULOS[c]);
+        return inputLivre('dl-reg-' + c, opc && opc[c], c === 'facilitador' ? 360 : 260, (opc && opc[c] && opc[c].length) ? null : ROTULOS[c]);
+    }
+
+    function contextoHtml(c, campo) {
+        var h = '<div class="p-2 border rounded bg-white">';
+        if (c.sugestoes && c.sugestoes.length) {
+            h += '<div class="mb-2"><span class="small fw-semibold">Sugestões (clique para preencher):</span> ' + c.sugestoes.map(function (s) {
+                return '<button type="button" class="btn btn-sm btn-outline-success me-1 mb-1 js-chip" data-v="' + esc(s.valor) + '" title="' + esc(s.origens.join(' · ')) + '">' + esc(s.valor) + ' <small class="text-muted">' + esc(s.origens.join(' · ')) + '</small></button>';
+            }).join('') + '</div>';
+        }
+        h += '<div class="small fw-semibold">Registros pendentes (' + c.total_pendentes + ')</div><ul class="small mb-2">' + (c.registros || []).map(function (r) {
+            return '<li><strong>' + esc(r.data) + '</strong> · ' + r.qtd + ' participante(s): ' + r.participantes.map(esc).join(', ') + (r.qtd > r.participantes.length ? ' …' : '') + '</li>';
+        }).join('') + '</ul>';
+        if (c.mesmo_dia && c.mesmo_dia.length) {
+            h += '<div class="small fw-semibold">Outros treinamentos nos mesmos dias</div><div style="max-height:200px;overflow:auto"><table class="table table-sm small mb-1"><thead><tr><th>Data</th><th>Treinamento</th><th>' + esc(ROTULOS[campo] || campo) + '</th><th>Carga</th><th>Part.</th></tr></thead><tbody>' +
+                c.mesmo_dia.map(function (m) {
+                    return '<tr><td>' + esc(m.data) + '</td><td>' + esc(m.rotulo) + '</td><td>' + (m.valor ? esc(m.valor) : '<span class="text-muted">—</span>') + '</td><td>' + esc(m.carga || '') + '</td><td>' + m.qtd + '</td></tr>';
+                }).join('') + '</tbody></table></div>';
+        } else { h += '<div class="small text-muted">Nenhum outro treinamento registrado nesses dias.</div>'; }
+        return h + '</div>';
     }
 
     function textoOk(acao, r) {
@@ -394,6 +413,22 @@
             });
             if (aceitar) aceitar.addEventListener('click', function () {
                 enviar({ acao: 'lista', campo: linha.dataset.campo, valor: linha.dataset.valor, aceitar: true }).then(function (r) { if (r.erro) erro(linha, r.erro); else concluir(linha, 'aceito'); });
+            });
+        });
+        root.querySelectorAll('.js-ctx').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var linha = btn.closest('.js-pend'), prox = linha.nextElementSibling;
+                if (prox && prox.classList.contains('js-ctx-row')) { prox.remove(); return; }
+                btn.disabled = true;
+                fetch("{% url 'procedures:controle_treinamento_contexto' %}?campo=" + encodeURIComponent(linha.dataset.campo) + "&grupo=" + encodeURIComponent(linha.dataset.grupo) +
+                    "&inicio=" + ini.value + "&fim=" + fim.value).then(function (r) { return r.json(); }).then(function (c) {
+                    btn.disabled = false;
+                    if (c.erro) { erro(linha, c.erro); return; }
+                    linha.insertAdjacentHTML('afterend', '<tr class="js-ctx-row"><td colspan="5" class="bg-light">' + contextoHtml(c, linha.dataset.campo) + '</td></tr>');
+                    linha.nextElementSibling.querySelectorAll('.js-chip').forEach(function (chip) {
+                        chip.addEventListener('click', function () { var i = linha.querySelector('.js-valor'); if (i) { i.value = chip.dataset.v; i.focus(); } });
+                    });
+                }).catch(function () { btn.disabled = false; erro(linha, 'Erro de rede.'); });
             });
         });
         root.querySelectorAll('.js-rm-regra').forEach(function (a) {

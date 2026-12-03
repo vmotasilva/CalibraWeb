@@ -624,3 +624,87 @@ def controle_resolver_view(request):
         t.mapeamento_campos = mapa
         t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
     return JsonResponse(resp)
+
+
+# ------------------------------------------------------------------ contexto para decidir uma pendência
+
+def _valor_campo(r, campo):
+    """Valor do campo no registro, com as mesmas fontes alternativas usadas na extração."""
+    lp, proc = r.lista_presenca, r.procedimento
+    if campo == 'facilitador':
+        return (r.facilitador_fornecedor or (lp.instrutor_nome if lp else None)
+                or (lp.instrutor.nome_completo if lp and lp.instrutor else None)
+                or (proc.instrutor_fixo.nome_completo if proc and proc.instrutor_fixo else None))
+    if campo == 'carga_horaria':
+        return r.carga_horaria or (f'{lp.carga_horaria:g}h' if lp and lp.carga_horaria else None)
+    if campo == 'metodologia':
+        return r.metodologia_treinamento
+    return r.area_conhecimento or (proc.area_conhecimento if proc else None)
+
+
+def _nome_participante(r):
+    return (r.colaborador.nome_completo if r.colaborador else
+            r.participante_externo.nome_completo if r.participante_externo else (r.colaborador_nome or '(sem nome)'))
+
+
+@login_required
+def controle_contexto_api(request):
+    """
+    Contexto para resolver uma pendência de registros: datas e participantes dos registros pendentes, o que
+    aconteceu no mesmo dia (e quem ministrou), histórico do mesmo procedimento e líder dos participantes,
+    com sugestões de preenchimento.
+    """
+    from collections import Counter, OrderedDict
+    from django.db.models import Q
+    from procedures.models import RegistroTreinamento
+    campo, grupo = request.GET.get('campo'), request.GET.get('grupo', '')
+    ini, fim = _data(request.GET.get('inicio')), _data(request.GET.get('fim'))
+    if campo not in _CAMPOS_REGISTRO_MODELO or not grupo or not ini or not fim or fim < ini:
+        return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+    t = _template_atual()
+    padrao = ((_mapa(t).get('padroes') or {}).get(grupo, {}) if t else {}).get(campo)
+    base = RegistroTreinamento.objects.select_related(
+        'colaborador', 'colaborador__lider', 'participante_externo', 'procedimento', 'procedimento__instrutor_fixo',
+        'lista_presenca', 'lista_presenca__instrutor')
+    do_grupo = base.filter(Q(procedimento__codigo=grupo) | Q(procedimento__isnull=True, titulo_treinamento=grupo))
+    no_periodo = do_grupo.filter(data_treinamento__gte=ini, data_treinamento__lte=fim)
+    pendentes = [r for r in no_periodo.order_by('data_treinamento', 'id') if not _valor_campo(r, campo) and not padrao]
+
+    por_data = OrderedDict()
+    for r in pendentes:
+        por_data.setdefault(r.data_treinamento, []).append(_nome_participante(r))
+    datas = list(por_data)[:12]
+    registros = [{'data': d.strftime('%d/%m/%Y'), 'qtd': len(por_data[d]), 'participantes': sorted(set(por_data[d]))[:15]} for d in datas]
+
+    ids_pend = {r.id for r in pendentes}
+    mesmo_dia = OrderedDict()
+    for r in base.filter(data_treinamento__in=datas).order_by('data_treinamento', 'id'):
+        if r.id in ids_pend:
+            continue
+        rotulo = f'{r.procedimento.codigo} - {r.procedimento.nome}' if r.procedimento else (r.titulo_treinamento or '(sem título)')
+        e = mesmo_dia.setdefault((r.data_treinamento, rotulo), {'data': r.data_treinamento.strftime('%d/%m/%Y'), 'rotulo': rotulo,
+                                                              'valor': None, 'carga': None, 'qtd': 0})
+        e['qtd'] += 1
+        e['valor'] = e['valor'] or _valor_campo(r, campo)
+        e['carga'] = e['carga'] or r.carga_horaria
+    mesmo_dia = list(mesmo_dia.values())[:40]
+
+    historico = Counter(v for v in (_valor_campo(r, campo) for r in do_grupo) if v)
+    sug = OrderedDict()
+
+    def add(nome, origem, qtd):
+        if nome:
+            e = sug.setdefault(svc._norm(nome), {'valor': nome, 'origens': [], 'qtd': 0})
+            e['origens'].append(origem)
+            e['qtd'] += qtd
+    for v, q in historico.most_common(4):
+        add(v, 'já usado neste procedimento/reunião', q)
+    if campo == 'facilitador':
+        for v, q in Counter(e['valor'] for e in mesmo_dia if e['valor']).most_common(4):
+            add(v, 'ministrou outro treinamento no mesmo dia', q)
+        lideres = Counter(r.colaborador.lider.nome_completo for r in pendentes if r.colaborador and r.colaborador.lider)
+        for v, q in lideres.most_common(3):
+            add(v, 'líder dos participantes', q)
+    return JsonResponse({'registros': registros, 'total_pendentes': len(pendentes), 'mesmo_dia': mesmo_dia,
+                         'historico': [{'valor': v, 'qtd': q} for v, q in historico.most_common(6)],
+                         'sugestoes': sorted(sug.values(), key=lambda e: -len(e['origens']))[:8]})
