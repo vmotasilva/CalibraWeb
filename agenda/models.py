@@ -192,6 +192,14 @@ class Evento(models.Model):
         related_name="eventos",
         help_text="Checklist cujos itens aparecem no checklist diário em cada ocorrência deste evento.",
     )
+    planejamento = models.ForeignKey(
+        "procedures.PlanejamentoTreinamento",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="eventos_agenda",
+        help_text="Treinamento planejado que este evento conduz: os convidados presentes viram registros de treinamento.",
+    )
     lembrete_minutos = models.PositiveIntegerField(
         null=True, blank=True, help_text="Avisar este número de minutos antes do início (nas notificações)."
     )

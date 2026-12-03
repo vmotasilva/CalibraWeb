@@ -130,6 +130,7 @@ def calendario_view(request):
         "agenda/calendario.html",
         {
             "usuarios": _convidados_disponiveis(alvo),
+            "treinamentos": _treinamentos_abertos(),
             **_ctx_visao(request),
             "pode_criar_comum": user_has_nav_perm(request.user, PERM_CRIAR_COMUM),
             "checklists": [{"id": c.id, "titulo": c.titulo} for c in Checklist.objects.filter(criado_por=alvo)],
@@ -172,6 +173,11 @@ def api_evento_detalhe(request, evento_id):
                 "recorrencia_ate": ev.recorrencia_ate.isoformat() if ev.recorrencia_ate else "",
                 "checklist": ev.checklist,
                 "checklist_modelo": ev.checklist_modelo_id,
+                "planejamento": ev.planejamento_id,
+                "planejamento_url": (
+                    reverse("procedures:criar_registros_planejamento", args=[ev.planejamento_id]) + f"?evento={ev.id}"
+                    if ev.planejamento_id and ev.planejamento.status not in ("REALIZADO", "CANCELADO") else ""
+                ),
                 "lembrete_minutos": ev.lembrete_minutos,
                 "cor": ev.cor,
                 "criador": _nome(ev.criado_por),
@@ -193,6 +199,25 @@ def api_evento_detalhe(request, evento_id):
             },
         }
     )
+
+
+def _treinamentos_abertos():
+    """Planejamentos de treinamento ainda não realizados, para vincular a um evento da agenda."""
+    from procedures.models import PlanejamentoTreinamento
+
+    saida = []
+    qs = PlanejamentoTreinamento.objects.exclude(status__in=["REALIZADO", "CANCELADO"]).prefetch_related("colaboradores").order_by("data_prevista")
+    for p in qs:
+        ini = timezone.localtime(p.horario_previsto) if p.horario_previsto else None
+        saida.append({
+            "id": p.id,
+            "titulo": p.titulo,
+            "inicio": ini.strftime("%Y-%m-%dT%H:%M") if ini else f"{p.data_prevista.isoformat()}T09:00",
+            "minutos": p.carga_horaria or "",
+            "local": p.local or "",
+            "colaboradores": [f"c{c.id}" for c in p.colaboradores.all()],
+        })
+    return saida
 
 
 def _chave_convite(c):
@@ -275,6 +300,14 @@ def evento_salvar(request):
     lembrete = int(lembrete) if str(lembrete or "").isdigit() else None
     cor = d.get("cor") if isinstance(d.get("cor"), str) and len(d["cor"]) == 7 and d["cor"].startswith("#") else "#0d6efd"
 
+    planejamento = None
+    if d.get("planejamento"):
+        from procedures.models import PlanejamentoTreinamento
+
+        planejamento = PlanejamentoTreinamento.objects.filter(pk=d["planejamento"]).first()
+        if not planejamento:
+            return JsonResponse({"success": False, "error": "Treinamento planejado inválido."}, status=400)
+
     ev_id = d.get("id")
     if ev_id:
         ev = get_object_or_404(Evento, pk=ev_id)
@@ -300,6 +333,7 @@ def evento_salvar(request):
         ev.recorrencia, ev.recorrencia_ate = recorrencia, rec_ate if recorrencia != Evento.REC_NENHUMA else None
         ev.checklist, ev.lembrete_minutos, ev.cor = bool(d.get("checklist")), lembrete, cor
         ev.checklist_modelo = modelo
+        ev.planejamento = planejamento
         _ajuste(ev, request)
         ev.save()
 
