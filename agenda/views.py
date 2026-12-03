@@ -27,6 +27,7 @@ from agenda.models import (
     EventoConclusao,
     EventoParticipante,
     ItemConclusao,
+    ModeloChecklist,
     OcorrenciaChecklist,
     SolicitacaoVisao,
     VisaoCompartilhada,
@@ -568,7 +569,7 @@ def checklists_view(request):
     return render(
         request,
         "agenda/checklists.html",
-        {"checklists": qs, "recebidos": recebidos, "liderados": liderados, "periodicidades": Checklist.PERIODICIDADES, **_ctx_alvo(request, alvo)},
+        {"checklists": qs, "recebidos": recebidos, "modelos": ModeloChecklist.objects.filter(ativo=True).prefetch_related("itens"), "liderados": liderados, "periodicidades": Checklist.PERIODICIDADES, **_ctx_alvo(request, alvo)},
     )
 
 
@@ -795,6 +796,38 @@ def _checklist_do_usuario(request, checklist_id):
     if not c.pode_editar(request.user):
         raise Http404
     return c
+
+
+@login_required
+@require_GET
+def api_modelo_detalhe(request, modelo_id):
+    """Modelo pronto no formato do formulário de checklist: o usuário ajusta e salva como o seu próprio checklist."""
+    m = get_object_or_404(ModeloChecklist.objects.prefetch_related("itens"), pk=modelo_id, ativo=True)
+    return JsonResponse(
+        {
+            "success": True,
+            "checklist": {
+                "id": None,
+                "titulo": m.titulo,
+                "descricao": m.descricao,
+                "diario": True,
+                "dias_semana": [0, 1, 2, 3, 4],
+                "periodicidade": Checklist.PER_DIARIA,
+                "intervalo": 1,
+                "dia_mes": None,
+                "condicoes": {},
+                "desde": "",
+                "hora": "",
+                "na_agenda": False,
+                "cor": "#20c997",
+                "incluir_dono": True,
+                "compartilhar_com": [],
+                "ajustado_por": "",
+                "itens": [{"id": None, "texto": i.texto, "grupo": i.grupo} for i in m.itens.all()],
+                "eventos": [],
+            },
+        }
+    )
 
 
 @login_required
