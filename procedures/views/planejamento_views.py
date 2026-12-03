@@ -179,7 +179,7 @@ def selecionar_tipo_planejamento_view(request):
     return render(request, 'procedures/planejamento_tipo_seletor.html', context)
 
 
-def _buscar_planejamento_duplicado(titulo, data_prevista, procedimentos_ids, colaboradores_ids):
+def _buscar_planejamento_duplicado(titulo, data_prevista, procedimentos_ids, colaboradores_ids, excluir_id=None):
     """
     Retorna um planejamento não cancelado já existente com a mesma data, o mesmo
     conjunto de procedimentos e o mesmo conjunto de colaboradores (e, quando não há
@@ -194,6 +194,8 @@ def _buscar_planejamento_duplicado(titulo, data_prevista, procedimentos_ids, col
         .exclude(status='CANCELADO')
         .prefetch_related('procedimentos', 'colaboradores')
     )
+    if excluir_id:
+        candidatos = candidatos.exclude(id=excluir_id)
     if not proc_ids and titulo:
         candidatos = candidatos.filter(titulo__iexact=titulo.strip())
 
@@ -334,19 +336,39 @@ def editar_planejamento_view(request, planejamento_id):
                 form.add_error('colaboradores', mensagem)
                 messages.error(request, f'Erro ao atualizar planejamento: {mensagem}')
             else:
-                planejamento = form.save(commit=False)
-                planejamento.save()
-                
-                # Atualizar procedimentos
-                if procedimentos_posted and procedimentos_ids:
-                    planejamento.procedimentos.set(procedimentos_ids)
+                # Valores efetivos após a edição (M2M só muda quando enviado e não vazio)
+                proc_efetivos = procedimentos_ids if (procedimentos_posted and procedimentos_ids) \
+                    else list(planejamento.procedimentos.values_list('id', flat=True))
+                colab_efetivos = colaboradores_ids if (colaboradores_posted and colaboradores_ids) \
+                    else list(planejamento.colaboradores.values_list('id', flat=True))
+                duplicado = _buscar_planejamento_duplicado(
+                    form.cleaned_data.get('titulo'),
+                    form.cleaned_data.get('data_prevista'),
+                    proc_efetivos,
+                    colab_efetivos,
+                    excluir_id=planejamento.id,
+                )
+                if duplicado:
+                    messages.error(
+                        request,
+                        f'Já existe um planejamento idêntico (#{duplicado.id} - "{duplicado.titulo}", '
+                        f'{duplicado.data_prevista:%d/%m/%Y}, status {duplicado.get_status_display()}) '
+                        f'com os mesmos procedimentos, participantes e data.'
+                    )
+                else:
+                    planejamento = form.save(commit=False)
+                    planejamento.save()
 
-                # Atualizar colaboradores
-                if colaboradores_posted and colaboradores_ids:
-                    planejamento.colaboradores.set(colaboradores_ids)
+                    # Atualizar procedimentos
+                    if procedimentos_posted and procedimentos_ids:
+                        planejamento.procedimentos.set(procedimentos_ids)
 
-                messages.success(request, 'Planejamento atualizado com sucesso!')
-                return redirect('procedures:detalhe_planejamento', planejamento_id=planejamento.id)
+                    # Atualizar colaboradores
+                    if colaboradores_posted and colaboradores_ids:
+                        planejamento.colaboradores.set(colaboradores_ids)
+
+                    messages.success(request, 'Planejamento atualizado com sucesso!')
+                    return redirect('procedures:detalhe_planejamento', planejamento_id=planejamento.id)
     else:
         form = PlanejamentoTreinamentoForm(instance=planejamento)
     
@@ -1810,4 +1832,4 @@ def api_cadastrar_pergunta_rapida_view(request, planejamento_id):
             'procedimento_codigo': proc.codigo,
         }
     })
-
+
