@@ -406,7 +406,6 @@ class HierarquiaTests(TestCase):
     def setUp(self):
         from django.core.cache import cache
 
-        from rh.models import Colaborador
 
         cache.clear()
         self.cont = 0
@@ -453,7 +452,6 @@ class HierarquiaTests(TestCase):
 
     def test_colaborador_inativo_nao_entra_na_equipe(self):
         from agenda.hierarquia import equipe_de
-        from rh.models import Colaborador
 
         Colaborador.objects.filter(user_django=self.bia).update(is_active=False)
         self.assertEqual([m["usuario"].username for m in equipe_de(self.lider)], ["ana"])
@@ -577,7 +575,6 @@ class _Base(TestCase):
     def setUp(self):
         from django.core.cache import cache
 
-        from rh.models import Colaborador
 
         cache.clear()
         self.cont = 0
@@ -2129,3 +2126,17 @@ class TreinamentosNoCalendarioTests(TestCase):
         ocs = calendario_do_periodo(u, hoje, hoje)  # mistura eventos (time) e treinamentos: não pode dar TypeError
         treino = next(o for o in ocs if o["tipo"] == "treinamento")
         self.assertEqual(treino["hora_inicio"], time(16, 30))
+
+
+class TreinamentosSemDuplicidadeEEnvolvidoTests(TestCase):
+    def test_planejamento_que_virou_lista_aparece_uma_vez_e_marca_envolvidos(self):
+        from agenda.services import treinamentos_do_periodo
+        from procedures.models import ListaPresenca, PlanejamentoTreinamento
+
+        hoje = timezone.localdate()
+        PlanejamentoTreinamento.objects.create(titulo="Revisão do PSQ", data_prevista=hoje, status="REALIZADO")
+        PlanejamentoTreinamento.objects.create(titulo="Outro treino", data_prevista=hoje)
+        ListaPresenca.objects.create(titulo="  revisão do  psq ", data_sessao=hoje)
+        ocs = treinamentos_do_periodo(hoje, hoje)
+        self.assertEqual(sorted((o["titulo"].strip(), o["status"]) for o in ocs), [("Outro treino", "Planejado"), ("revisão do  psq", "Registrado")])
+        self.assertTrue(all(o["envolvido"] is False for o in ocs))  # sem colaborador, ninguém está envolvido

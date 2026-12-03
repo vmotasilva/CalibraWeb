@@ -100,6 +100,7 @@ def _serializa(o):
         "origem": o.get("origem", ""),
         "href": o.get("href") or (reverse("agenda:compartilhado_detalhe", args=[o["id"]]) if o["tipo"] == "checklist_grupo" else ""),
         "status": o.get("status", ""),
+        "envolvido": o.get("envolvido", False),
         "id": o["id"],
         "titulo": o["titulo"],
         "descricao": o["descricao"],

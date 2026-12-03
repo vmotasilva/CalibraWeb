@@ -58,6 +58,7 @@
             </div>
             <a class="btn btn-sm btn-outline-success" href="{% url 'agenda:checklist' %}{{ alvo_qs }}"><i class="bi bi-check2-square me-1"></i>Meu checklist</a>
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'agenda:checklists' %}{{ alvo_qs }}"><i class="bi bi-list-check me-1"></i>{% if gerindo %}Checklists dele(a){% else %}Meus checklists{% endif %}</a>
+            <button class="btn btn-sm btn-outline-warning d-none" id="agTreinoMeus" title="Mostrar só os treinamentos em que você é instrutor ou participante"><i class="bi bi-person-check me-1"></i>Só os meus treinamentos</button>
             {% if visoes_recebidas %}
             <div class="dropdown">
                 <button class="btn btn-sm btn-outline-dark dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-eye me-1"></i>Compartilhadas comigo</button>
@@ -170,7 +171,8 @@
 
     let view = localStorage.getItem("agView") || "mes", ref = new Date(), filtro = "todas", eventos = [];
     const CAMADAS = ["evento", "meu", "colega", "grupo", "treinamento"];
-    let camadas = new Set(CAMADAS);
+    let camadas = new Set(CAMADAS), soMeusTreino = false;
+    try { soMeusTreino = localStorage.getItem("agTreinoMeus") === "1"; } catch (e) {}
     try { const s = JSON.parse(localStorage.getItem("agCamadas2")); if (Array.isArray(s)) camadas = new Set(s.filter(c => CAMADAS.includes(c))); } catch (e) {}
     ref.setHours(0,0,0,0);
 
@@ -220,7 +222,7 @@
 
     function desenhar() {
         const [a, b] = intervalo(), hoje = iso(new Date());
-        const lista = unificar(eventos.filter(e => camadas.has(e.camada) && (e.camada !== "evento" || filtro === "todas" || e.escopo === filtro)));
+        const lista = unificar(eventos.filter(e => camadas.has(e.camada) && (e.camada !== "treinamento" || !soMeusTreino || e.envolvido) && (e.camada !== "evento" || filtro === "todas" || e.escopo === filtro)));
         const porDia = {};
         lista.forEach(e => (porDia[e.dia] = porDia[e.dia] || []).push(e));
         let html = "";
@@ -245,6 +247,8 @@
         $("agCalendario").innerHTML = html;
         document.querySelectorAll("#agViews button").forEach(x => x.classList.toggle("active", x.dataset.view === view));
         document.querySelectorAll("#agCamadas button").forEach(x => x.classList.toggle("active", camadas.has(x.dataset.c)));
+        $("agTreinoMeus").classList.toggle("d-none", !camadas.has("treinamento"));
+        $("agTreinoMeus").classList.toggle("active", soMeusTreino);
     }
 
     function mover(n) {
@@ -350,6 +354,11 @@
     if ($("agNovo")) $("agNovo").onclick = () => abrir(null);
 
     $("agViews").addEventListener("click", e => { if (e.target.dataset.view) { view = e.target.dataset.view; localStorage.setItem("agView", view); carregar(); } });
+    $("agTreinoMeus").addEventListener("click", () => {
+        soMeusTreino = !soMeusTreino;
+        try { localStorage.setItem("agTreinoMeus", soMeusTreino ? "1" : "0"); } catch (err) {}
+        desenhar();
+    });
     $("agCamadas").addEventListener("click", e => {
         const b = e.target.closest("button"); if (!b) return;
         camadas.has(b.dataset.c) ? camadas.delete(b.dataset.c) : camadas.add(b.dataset.c);
