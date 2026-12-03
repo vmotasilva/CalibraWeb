@@ -418,6 +418,27 @@ _CAMPOS_REGISTRO_MODELO = {'carga_horaria': 'carga_horaria', 'metodologia': 'met
 _COMPLEMENTOS_PERMITIDOS = ('genero', 'empresa', 'vinculo', 'matricula', 'cargo', 'centro_custo', 'status')
 
 
+def _opcoes_do_modelo(t, campo):
+    """Opções que o arquivo-modelo oferece para o campo (validação de dados / aba Listas)."""
+    pl = _planilha(t)
+    if not pl:
+        return []
+    mapa = _mapa(t, pl)
+    cfg, cols = svc._colunas_marcadas(mapa, svc.BLOCO_TREINAMENTO)
+    if campo not in cols or not cfg.get('aba') or not pl.aba(cfg['aba']):
+        return []
+    return svc._opcoes_do_campo(pl, cfg, cols, campo)
+
+
+def _aceitar_se_novo(t, mapa, campo, valor):
+    """Valor digitado fora da lista do modelo passa a ser aceito (e entra na aba Listas do arquivo gerado)."""
+    opcoes = _opcoes_do_modelo(t, campo)
+    if opcoes and svc._norm(valor) not in {svc._norm(o) for o in opcoes}:
+        lista = mapa['aceitos'].setdefault(campo, [])
+        if valor not in lista:
+            lista.append(valor)
+
+
 def _valor_registro(campo, valor):
     """Valida/normaliza o valor digitado para um campo de registro. Retorna (valor|None, erro|None)."""
     v = re.sub(r'\s+', ' ', str(valor or '')).strip()
@@ -481,10 +502,11 @@ def controle_resolver_view(request):
             qs = qs.filter(Q(procedimento__codigo=grupo) | Q(procedimento__isnull=True, titulo_treinamento=grupo))
         qs = qs.filter(Q(**{f'{modelo}__isnull': True}) | Q(**{modelo: ''}))   # só o que está em branco
         n = qs.update(**{modelo: valor})
+        if campo in ('area_conhecimento', 'metodologia'):
+            _aceitar_se_novo(t, mapa, campo, valor)       # preenchimento livre: o valor novo passa a ser aceito
+            salvar = True
         if c.get('lembrar') and grupo != '*':          # vale também para os próximos registros do mesmo procedimento
             mapa['padroes'].setdefault(grupo, {})[campo] = valor
-        elif c.get('lembrar'):
-            salvar = False
         resp = {'ok': True, 'atualizados': n}
 
     elif acao == 'cpf':
@@ -523,6 +545,7 @@ def controle_resolver_view(request):
         destino = str(c.get('destino') or '').strip()
         if destino:
             mapa['de_para'].setdefault(campo, {})[valor] = destino
+            _aceitar_se_novo(t, mapa, campo, destino)         # destino digitado livremente também é aceito
         elif c.get('aceitar'):
             lista = mapa['aceitos'].setdefault(campo, [])
             if valor not in lista:

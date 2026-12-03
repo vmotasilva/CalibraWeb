@@ -647,3 +647,35 @@ class ControleTreinamentoTests(TestCase):
         r = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
         ws = openpyxl.load_workbook(io.BytesIO(r.content))['Controle de Treinamento']
         self.assertEqual((ws['K4'].value, ws['M4'].value), ('BA - Bahia', 'Tradicional'))
+
+    def test_opcoes_vem_das_listas_do_modelo_incluindo_facilitadores(self):
+        self._enviar_template(self._template_com())
+        opc = self._previa()['pendencias']['opcoes_campos']
+        self.assertIn('Qualidade', opc['area_conhecimento'])               # aba Listas: Área de Conhecimento
+        self.assertEqual(opc['facilitador'], ['Nome A', 'Nome B', 'Nome C'])  # aba Listas: Nome do Facilitador ou Fornecedor
+        self.assertEqual(opc['metodologia'], ['Loft', 'Tradicional'])      # validação de dados da coluna
+
+    def test_preenchimento_livre_aceita_valor_novo_e_inclui_na_lista(self):
+        self._enviar_template(self._template_com())
+        r = self._resolver(acao='registros', campo='area_conhecimento', grupo='Alinhamento <A&B>', valor='Area Totalmente Nova',
+                           inicio='2026-06-01', fim='2026-06-30')
+        self.assertEqual(r.status_code, 200)
+        r = self._resolver(acao='registros', campo='metodologia', grupo='Alinhamento <A&B>', valor='tradicional',
+                           inicio='2026-06-01', fim='2026-06-30')           # já existe na lista (grafia diferente)
+        t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
+        self.assertEqual(t.mapeamento_campos['aceitos'], {'area_conhecimento': ['Area Totalmente Nova']})
+        self.assertNotIn('Area Totalmente Nova', [x['valor'] for x in self._previa()['pendencias']['listas']])
+        g = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
+        wb = openpyxl.load_workbook(io.BytesIO(g.content))
+        self.assertIn('Area Totalmente Nova', {wb['Controle de Treinamento'].cell(i, 15).value for i in range(4, 12)})
+        self.assertIn('Area Totalmente Nova', {wb['Listas'].cell(i, 3).value for i in range(1, 60)})
+
+    def test_destino_digitado_livremente_no_de_para_tambem_e_aceito(self):
+        RegistroTreinamento.objects.create(colaborador=self.colab, procedimento=self.proc, tipo='PROCEDIMENTO',
+                                           data_treinamento=date(2026, 6, 8), area_conhecimento='Producao')
+        self._enviar_template(self._template_com())
+        self.assertEqual(self._resolver(acao='lista', campo='area_conhecimento', valor='Producao', destino='Produção Industrial').status_code, 200)
+        t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
+        self.assertEqual(t.mapeamento_campos['de_para']['area_conhecimento'], {'Producao': 'Produção Industrial'})
+        self.assertIn('Produção Industrial', t.mapeamento_campos['aceitos']['area_conhecimento'])
+        self.assertEqual(self._previa()['pendencias']['listas'], [])

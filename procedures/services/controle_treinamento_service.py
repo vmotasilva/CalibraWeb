@@ -1180,7 +1180,8 @@ def _preparar_banco(pl, mapa, dados, opcoes, existentes_todos):
             'completados': completados, 'sugestoes': sugestoes}
 
 
-REFERENCIAS_LISTAS = {'estado_unidade': 'Estado do Laboratório', 'area_conhecimento': 'Área de Conhecimento'}
+REFERENCIAS_LISTAS = {'estado_unidade': 'Estado do Laboratório', 'area_conhecimento': 'Área de Conhecimento',
+                      'facilitador': 'Nome do Facilitador ou Fornecedor'}
 
 
 def _opcoes_do_campo(pl, cfg, cols, campo):
@@ -1278,7 +1279,7 @@ def _montar_pendencias(pl, mapa, dados, cfg, cols, banco, fora_lista):
         lista_fixos.append({'campo': 'metodologia', 'label': 'Metodologia padrão (para os registros sem metodologia)',
                             'exemplo': 'Tradicional', 'qtd': totais['metodologia'],
                             'opcoes': _opcoes_do_campo(pl, cfg, cols, 'metodologia')})
-    opcoes_campos = {c: _opcoes_do_campo(pl, cfg, cols, c) for c in ('metodologia', 'area_conhecimento') if c in cols}
+    opcoes_campos = {c: _opcoes_do_campo(pl, cfg, cols, c) for c in ('metodologia', 'area_conhecimento', 'facilitador') if c in cols}
     cpf = [{'colaborador_id': i['colaborador_id'], 'nome': i['nome'], 'matricula': i['matricula'], 'qtd': i['qtd']}
            for i in dados['sem_cpf'].values() if i.get('colaborador_id')]
     registros = sorted(grupos.values(), key=lambda g: -g['qtd'])[:400]
