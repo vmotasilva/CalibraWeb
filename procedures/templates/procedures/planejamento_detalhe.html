@@ -1,4 +1,5 @@
 {% extends "procedures/procedimento_base.html" %}
+{% load nav_access %}
 
 {% block title %}{{ planejamento.titulo }}{% endblock %}
 {% block header_title %}{{ planejamento.titulo }}{% endblock %}
@@ -99,6 +100,12 @@
                 <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalGerarListaPresenca" title="Configurar e Gerar Lista de Presença Oficial (FOR.033)">
                     <i class="bi bi-file-earmark-check"></i> Gerar Lista de Presença
                 </button>
+                {% can_nav_view request.user 'procedures:excluir_planejamentos_massa' 'procedures' as can_excluir_planejamento %}
+                {% if can_excluir_planejamento %}
+                <a href="{% url 'procedures:deletar_planejamento' planejamento.id %}" class="btn btn-danger btn-sm" title="Excluir este treinamento">
+                    <i class="bi bi-trash"></i> Excluir
+                </a>
+                {% endif %}
                 <a href="{% url 'procedures:planejamentos_list' %}" class="btn btn-secondary btn-sm">
                     <i class="bi bi-arrow-left"></i> Voltar
                 </a>
