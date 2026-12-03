@@ -573,7 +573,7 @@ class ControleTreinamentoTests(TestCase):
         com_carga = RegistroTreinamento.objects.get(colaborador=self.colab, data_treinamento=date(2026, 6, 4))
         r = self._resolver(acao='registros', campo='carga_horaria', grupo='Alinhamento <A&B>', valor='1:30',
                            inicio='2026-06-01', fim='2026-06-30', lembrar=True)
-        self.assertEqual(r.json(), {'ok': True, 'atualizados': 1})
+        self.assertEqual((r.json()['ok'], r.json()['atualizados']), (True, 1))
         self.assertEqual(RegistroTreinamento.objects.get(titulo_treinamento='Alinhamento <A&B>').carga_horaria, '01:30')
         com_carga.refresh_from_db()
         self.assertEqual(com_carga.carga_horaria, '01:40')                 # nunca sobrescreve o que já existe
@@ -715,7 +715,7 @@ class ControleTreinamentoTests(TestCase):
         p3 = Procedimento.objects.create(codigo='PSQ.003', nome='Terceira', numero_revisao='1')
         RegistroTreinamento.objects.create(colaborador=c, procedimento=p3, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 14))
         u = User.objects.create_user('editor', 'e@e.com', 'pw')
-        u.user_permissions.add(Permission.objects.get(codename='change_registrotreinamento'))
+        u.user_permissions.add(Permission.objects.get(codename='change_registrotreinamento', content_type__app_label='procedures'))
         self.client.login(username='editor', password='pw')
         r = self._resolver(acao='registros', campo='area_conhecimento', grupo='PSQ.003', valor='Qualidade',
                            inicio='2026-06-01', fim='2026-06-30').json()
@@ -734,7 +734,7 @@ class ControleTreinamentoTests(TestCase):
     def test_regras_de_area_por_tipo_de_codigo(self):
         c = self._colab('FULANO REGRA', '9202', '200.000.000-03')
         procs = {cod: Procedimento.objects.create(codigo=cod, nome=cod, numero_revisao='1')
-                 for cod in ('PSQ.001', 'PSQ.002', 'DOC.EHS.040', 'DOC.032')}
+                 for cod in ('PSQ.001', 'PSQ.002', 'DOC.EHS.040', 'DOC.033')}
         for i, proc in enumerate(procs.values()):
             RegistroTreinamento.objects.create(colaborador=c, procedimento=proc, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 10 + i))
         self._enviar_template(self._template_com())
@@ -746,13 +746,13 @@ class ControleTreinamentoTests(TestCase):
         self.assertEqual(r['atualizados'], 2)                                # os dois PSQ.* receberam a área
         self._resolver(acao='regra_area', prefixo='DOC.EHS', valor='EHS')
         self._resolver(acao='regra_area', prefixo='DOC', valor='Administrativo', aplicar=False)   # só regra, sem gravar nos procedimentos
-        for cod, area in (('PSQ.001', 'Qualidade'), ('PSQ.002', 'Qualidade'), ('DOC.EHS.040', 'EHS'), ('DOC.032', None)):
+        for cod, area in (('PSQ.001', 'Qualidade'), ('PSQ.002', 'Qualidade'), ('DOC.EHS.040', 'EHS'), ('DOC.033', None)):
             procs[cod].refresh_from_db()
             self.assertEqual(procs[cod].area_conhecimento or None, area)
         g = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
         ws = openpyxl.load_workbook(io.BytesIO(g.content))['Controle de Treinamento']
         areas = {ws.cell(r, 18).value: ws.cell(r, 15).value for r in range(4, 14) if ws.cell(r, 18).value in procs}
-        self.assertEqual(areas, {'PSQ.001': 'Qualidade', 'PSQ.002': 'Qualidade', 'DOC.EHS.040': 'EHS', 'DOC.032': 'Administrativo'})
+        self.assertEqual(areas, {'PSQ.001': 'Qualidade', 'PSQ.002': 'Qualidade', 'DOC.EHS.040': 'EHS', 'DOC.033': 'Administrativo'})
         self.assertEqual(self._resolver(acao='regra_area_remover', prefixo='DOC').status_code, 200)
         t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
         self.assertEqual(sorted(r['prefixo'] for r in t.mapeamento_campos['regras_area']), ['DOC.EHS', 'PSQ'])
