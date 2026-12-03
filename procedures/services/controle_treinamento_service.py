@@ -17,7 +17,7 @@ import io
 import re
 import unicodedata
 import zipfile
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from datetime import date, datetime
 from xml.sax.saxutils import escape as _esc, unescape as _unesc
 
@@ -151,7 +151,7 @@ def valores_tags(inicio, fim, dados, usuario=''):
 
 # cpf_formato: 'auto' (copia o formato do arquivo) | 'numero' (sem zeros à esquerda) | 'texto' (11 dígitos)
 # banco_modo: 'mesclar' (preserva o cadastro do arquivo, completa vazios e inclui novos) | 'substituir'
-OPCOES_PADRAO = {'cpf_formato': 'auto', 'banco_modo': 'mesclar'}
+OPCOES_PADRAO = {'cpf_formato': 'auto', 'banco_modo': 'mesclar', 'completar_lacunas': True}
 FIXOS = ('estado_unidade', 'empresa', 'vinculo', 'metodologia')
 
 
@@ -746,6 +746,12 @@ def _revisao(v):
     return int(v) if v.isdigit() else v
 
 
+def _norm_matricula(m):
+    """Matrícula comparável: sem zeros à esquerda quando numérica, maiúscula quando alfanumérica."""
+    t = re.sub(r'[^0-9A-Za-z]', '', str(m or ''))
+    return str(int(t)) if t.isdigit() else t.upper()
+
+
 def _centro_custo(col):
     """Centro de custo do colaborador no formato da planilha (descrição, senão setor, senão código)."""
     cc = col.centro_custo
@@ -769,6 +775,7 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
                           'colaborador__setor', 'participante_externo', 'procedimento',
                           'procedimento__instrutor_fixo', 'lista_presenca', 'lista_presenca__instrutor')
           .filter(data_treinamento__gte=inicio, data_treinamento__lte=fim)
+          .prefetch_related('colaborador__documentos', 'colaborador__mapeamentos_matricula')
           .order_by('data_treinamento', 'id'))
 
     def fmt_cpf(d):
@@ -779,9 +786,15 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
     linhas, pessoas, avisos, sem_cpf = [], OrderedDict(), [], OrderedDict()
     for r in qs:
         col, ext, proc = r.colaborador, r.participante_externo, r.procedimento
+        matriculas = set()
         if col:
             chave, cpf, nome = ('c', col.id), _digitos(col.cpf), col.nome_completo
+            if not cpf:  # módulo de Pessoas: documento pessoal do tipo CPF
+                cpf = next((d for d in (_digitos(x.numero_documento) for x in col.documentos.all()
+                                        if 'cpf' in (x.tipo_documento or '').lower()) if len(d) == 11), '')
             mat = col.matricula
+            matriculas = {_norm_matricula(m) for m in [col.matricula, col.matricula_global,
+                                                       *[x.matricula_planilha for x in col.mapeamentos_matricula.all()]] if m}
             pessoa = {
                 'cpf': fmt_cpf(cpf), 'nome': nome,
                 'empresa': fixos.get('empresa') or None,
@@ -802,9 +815,10 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
             pessoa = {'cpf': None, 'nome': nome or None, 'empresa': fixos.get('empresa') or None, 'matricula': None,
                       'vinculo': None, 'cargo': None, 'centro_custo': None, 'status': None}
             grupo = None
+        pessoa['chave'], pessoa['matriculas'] = chave, matriculas
         pessoas.setdefault(chave, pessoa)
         if not cpf:
-            sem_cpf[nome or '(sem nome)'] = sem_cpf.get(nome or '(sem nome)', 0) + 1
+            sem_cpf.setdefault(chave, {'nome': nome or '(sem nome)', 'qtd': 0})['qtd'] += 1
 
         revisao = r.revisao_treinada or (proc.numero_revisao if proc else None)
         titulo = r.titulo_treinamento
@@ -835,7 +849,7 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
             resultado = 'Atrasado' if (lim and hoje >= lim) else 'No prazo'
 
         linhas.append({
-            'cpf': fmt_cpf(cpf), 'estado_unidade': fixos.get('estado_unidade') or None,
+            '_chave': chave, 'cpf': fmt_cpf(cpf), 'estado_unidade': fixos.get('estado_unidade') or None,
             'categoria': categoria, 'metodologia': r.metodologia_treinamento or fixos.get('metodologia') or None,
             'tipo_colaborador': grupo or None,
             'area_conhecimento': r.area_conhecimento or (proc.area_conhecimento if proc else None) or None,
@@ -852,11 +866,8 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
             'resultado': resultado, 'resultado_definitivo': resultado in ('Eficaz', 'Ineficaz'),
             'observacao': r.observacoes or None,
         })
-    for nome, qtd in sem_cpf.items():
-        avisos.append(f'Sem CPF no cadastro: {nome} ({qtd} treinamento{"s" if qtd > 1 else ""}). '
-                      f'As linhas são gravadas, mas nome/cargo não serão buscados no Banco de Dados da planilha.')
     participantes = sorted(pessoas.values(), key=lambda p: (p['nome'] or '').lower())
-    return {'linhas': linhas, 'participantes': participantes, 'avisos': avisos}
+    return {'linhas': linhas, 'participantes': participantes, 'avisos': avisos, 'sem_cpf': sem_cpf}
 
 
 def cobertura(dados, mapa):
@@ -930,19 +941,103 @@ def _colunas_marcadas(mapa, bloco):
     return cfg, {k: v['ref'].upper() for k, v in cfg.get('colunas', {}).items() if k in marcados}
 
 
-def _preparar_banco(pl, mapa, dados, modo):
+# palavras que terminam em "a" mas são masculinas (e vice-versa): sugestão por regra só quando seguro
+_EXC_MASC_A = {'LUCA', 'JOSHUA', 'NIKITA', 'COSTA', 'SILVA', 'ELIA', 'JOSUA', 'ANDREA'}
+_FEM_SEM_A = {'BEATRIZ', 'RAQUEL', 'ISABEL', 'ELIZABETH', 'IRIS', 'ELIS', 'CARMEN', 'RUTH', 'ESTER', 'NAIR',
+              'LUZ', 'SOL', 'MARGARIDA', 'AGNES', 'INES', 'ALICE', 'JOICE', 'MARCELE', 'ANNE', 'JANETE', 'LUCIENE'}
+
+
+def _primeiro_nome(nome):
+    t = _norm(nome).split()
+    return t[0].upper() if t else ''
+
+
+def _regra_genero(nome):
+    n = _primeiro_nome(nome)
+    if not n:
+        return None
+    if n in _FEM_SEM_A or (n.endswith('A') and n not in _EXC_MASC_A) or n.endswith(('ANE', 'ELE')):
+        return 'Feminino'
+    if n.endswith(('O', 'S', 'OR', 'RO', 'UR', 'EL', 'ER', 'SON', 'TON')) and n not in _EXC_MASC_A and n not in _FEM_SEM_A:
+        return 'Masculino'
+    return None
+
+
+def _aprender_generos(existentes, cols):
+    """Primeiro nome -> gênero, aprendido do próprio Banco de Dados do arquivo (só quando não há conflito)."""
+    cg, cn = cols.get('genero'), cols.get('nome')
+    vistos = {}
+    if not cg or not cn:
+        return {}
+    for row in existentes.values():
+        g, n = row.get(cg), _primeiro_nome(row.get(cn))
+        if g and n:
+            vistos.setdefault(n, set()).add(str(g))
+    return {n: next(iter(g)) for n, g in vistos.items() if len(g) == 1}
+
+
+def _valor_dominante(existentes, col, minimo=5, share=0.8):
+    vals = [v for r in existentes.values() for v in [r.get(col)] if v not in (None, '')]
+    if len(vals) < minimo:
+        return None
+    v, q = Counter(vals).most_common(1)[0]
+    return v if q / len(vals) >= share else None
+
+
+def _completar_cpf(dados, existentes, cols, formato):
+    """CPF ausente no Calibra: tenta pelo cadastro do arquivo (matrícula, depois nome) só se o candidato for único."""
+    if 'cpf' not in cols:
+        return []
+    cc, cm, cn = cols['cpf'], cols.get('matricula'), cols.get('nome')
+    por_mat, por_nome = {}, {}
+    for row in existentes.values():
+        k = _chave_cpf(row.get(cc))
+        if not k:
+            continue
+        if cm and row.get(cm) not in (None, ''):
+            por_mat.setdefault(_norm_matricula(row[cm]), set()).add(k)
+        if cn and row.get(cn):
+            por_nome.setdefault(_norm(row[cn]), set()).add(k)
+    feitos = []
+    for p in dados['participantes']:
+        if p.get('cpf') or not p.get('chave'):
+            continue
+        achado, origem = None, None
+        for m in p.get('matriculas') or ():
+            if len(por_mat.get(m, ())) == 1:
+                achado, origem = next(iter(por_mat[m])), 'matrícula'
+                break
+        if achado is None and len(por_nome.get(_norm(p.get('nome')), ())) == 1:
+            achado, origem = next(iter(por_nome[_norm(p['nome'])])), 'nome'
+        if achado is None:
+            continue
+        novo = str(achado).zfill(11) if formato == 'texto' else int(achado)
+        p['cpf'] = novo
+        for l in dados['linhas']:
+            if l.get('_chave') == p['chave']:
+                l['cpf'] = novo
+        dados['sem_cpf'].pop(p['chave'], None)
+        feitos.append({'campo': 'CPF', 'nome': p['nome'], 'origem': f'cadastro do arquivo (por {origem})'})
+    return feitos
+
+
+def _preparar_banco(pl, mapa, dados, opcoes, existentes_todos):
     """
     Banco de Dados do arquivo = cadastro mestre. No modo 'mesclar' nada que já existe é apagado:
     quem já está no arquivo (por CPF) só tem os campos VAZIOS completados com dados do Calibra;
-    quem não está é acrescentado ao final. O que o Calibra não tem (ex.: gênero) é preservado.
+    quem não está é acrescentado ao final. O que o Calibra não tem (gênero, empresa, vínculo) é
+    completado por inferência rastreável (se habilitado) ou apenas sugerido.
     """
+    modo, completar = opcoes['banco_modo'], opcoes.get('completar_lacunas', True)
     cfg, cols = _colunas_marcadas(mapa, BLOCO_COLABORADOR)
     if not cols or 'cpf' not in cols:
         return None
     aba, ini = cfg['aba'], int(cfg.get('linha_inicial') or 2)
     fcat = {c['key']: c for c in CATALOGO[BLOCO_COLABORADOR]['campos']}
     gravaveis = {k: c for k, c in cols.items() if not fcat[k].get('somente_arquivo')}
-    existentes = pl.ler_bloco(aba, ini, list(cols.values())) if modo == 'mesclar' else {}
+    existentes = existentes_todos if modo == 'mesclar' else {}
+    generos = _aprender_generos(existentes_todos, cols) if completar else {}
+    dominantes = {f: _valor_dominante(existentes_todos, cols[f]) for f in ('empresa', 'vinculo') if f in cols} if completar else {}
     indice = {}
     for n, vals in sorted(existentes.items()):
         k = _chave_cpf(vals.get(cols['cpf']))
@@ -951,39 +1046,61 @@ def _preparar_banco(pl, mapa, dados, modo):
     ja_existiam = len(indice)
     proxima = (max(existentes) if existentes else ini - 1) + 1
     valores, finais, atualizados, novos, centro = {}, {}, 0, 0, {}
+    completados, sugestoes = [], []
+    cg, cn = cols.get('genero'), cols.get('nome')
     for p in dados['participantes']:
         k = _chave_cpf(p.get('cpf'))
         if k is None:
             continue  # sem CPF não há chave de busca: o aviso de "sem CPF" já cobre
+        pv = dict(p)
+        for f, dom in dominantes.items():           # padrão do arquivo quando nada foi informado
+            if pv.get(f) in (None, '') and dom:
+                pv[f] = dom
+                completados.append({'campo': fcat[f]['label'], 'nome': p['nome'], 'origem': 'padrão predominante do arquivo'})
         if k in indice:
             n = indice[k]
             atual = existentes.get(n, {})
-            vals = {col: p[f] for f, col in gravaveis.items()
-                    if p.get(f) not in (None, '') and atual.get(col) in (None, '')}
-            if vals:
-                valores[n] = vals
-                atualizados += 1
-            finais[n] = {**atual, **vals}
+            vals = {col: pv[f] for f, col in gravaveis.items()
+                    if pv.get(f) not in (None, '') and atual.get(col) in (None, '')}
+            novo_linha = False
         else:
             n = proxima
             proxima += 1
-            vals = {col: p[f] for f, col in gravaveis.items() if p.get(f) not in (None, '')}
+            atual = {}
+            vals = {col: pv[f] for f, col in gravaveis.items() if pv.get(f) not in (None, '')}
+            novo_linha = True
+        if cg and atual.get(cg) in (None, ''):       # gênero: aprendido do arquivo (aplica) ou regra (só sugere)
+            g = generos.get(_primeiro_nome(p['nome']))
+            if g and completar:
+                vals[cg] = g
+                completados.append({'campo': fcat['genero']['label'], 'nome': p['nome'],
+                                    'origem': 'mesmo primeiro nome no cadastro do arquivo'})
+            else:
+                r = _regra_genero(p['nome'])
+                if r:
+                    sugestoes.append({'campo': fcat['genero']['label'], 'nome': p['nome'], 'valor': r,
+                                      'motivo': 'pelo primeiro nome; confirme e preencha no arquivo'})
+        if novo_linha:
             valores[n] = vals
-            finais[n] = dict(vals)
-            indice[k] = n
             novos += 1
+            indice[k] = n
+        elif vals:
+            valores[n] = vals
+            atualizados += 1
+        finais[n] = {**atual, **vals}
         if 'centro_custo' in cols:
             centro[k] = finais[n].get(cols['centro_custo'])
     pendencias = []
     for f, col in cols.items():
-        sem = [(r.get(cols.get('nome')) or '(sem nome)') for r in finais.values() if r.get(col) in (None, '')]
+        sem = [(r.get(cn) or '(sem nome)') for r in finais.values() if r.get(col) in (None, '')]
         if sem:
             pendencias.append({'campo': f, 'label': fcat[f]['label'], 'vazios': len(sem), 'total': len(finais),
                                'nomes': sorted(str(x) for x in sem)[:12]})
     return {'aba': aba, 'ini': ini, 'cols': cols, 'modo': modo, 'valores': valores,
             'limpar': set(cols.values()) if modo == 'substituir' else set(),
             'ultima': max(list(valores) + [ini]), 'ja_existiam': ja_existiam, 'atualizados': atualizados,
-            'novos': novos, 'pendencias': pendencias, 'centro_por_cpf': centro}
+            'novos': novos, 'pendencias': pendencias, 'centro_por_cpf': centro,
+            'completados': completados, 'sugestoes': sugestoes}
 
 
 def _alinhar_com_listas(pl, cfg, cols, linhas, fixos):
@@ -1019,6 +1136,17 @@ def _alinhar_com_listas(pl, cfg, cols, linhas, fixos):
     return avisos
 
 
+def _agrupar(itens, chaves=('campo', 'origem')):
+    """[{'campo','origem','nome'}] -> [{'campo','origem','qtd','nomes'}]"""
+    g = OrderedDict()
+    for i in itens:
+        e = g.setdefault(tuple(i[c] for c in chaves), {**{c: i[c] for c in chaves}, 'qtd': 0, 'nomes': []})
+        e['qtd'] += 1
+        if len(e['nomes']) < 8:
+            e['nomes'].append(i['nome'])
+    return list(g.values())
+
+
 def preparar(pl, mapa, inicio, fim):
     """Coleta os dados do Calibra e os concilia com o arquivo, sem gravar nada (usado na prévia e na geração)."""
     fixos = mapa.get('fixos') or {}
@@ -1027,7 +1155,17 @@ def preparar(pl, mapa, inicio, fim):
         opcoes['cpf_formato'] = detectar_formato_cpf(pl, mapa)
     dados = coletar_dados(inicio, fim, fixos, opcoes)
     avisos = list(dados['avisos'])
-    banco = _preparar_banco(pl, mapa, dados, opcoes['banco_modo'])
+    cfgB, colsB = _colunas_marcadas(mapa, BLOCO_COLABORADOR)
+    existentes = pl.ler_bloco(cfgB['aba'], int(cfgB.get('linha_inicial') or 2), list(colsB.values())) \
+        if colsB.get('cpf') and cfgB.get('aba') and pl.aba(cfgB['aba']) else {}
+    completados = _completar_cpf(dados, existentes, colsB, opcoes['cpf_formato']) if opcoes['completar_lacunas'] else []
+    for info in dados['sem_cpf'].values():
+        avisos.append(f'Sem CPF no cadastro: {info["nome"]} ({info["qtd"]} treinamento{"s" if info["qtd"] > 1 else ""}). '
+                      f'Nem o módulo de Pessoas nem o Banco de Dados do arquivo têm o CPF; as linhas são gravadas, '
+                      f'mas nome/cargo não serão buscados.')
+    banco = _preparar_banco(pl, mapa, dados, opcoes, existentes)
+    if banco:
+        completados += banco['completados']
     cfg, cols = _colunas_marcadas(mapa, BLOCO_TREINAMENTO)
     if cols and cfg.get('aba') and pl.aba(cfg['aba']):
         if banco:  # a coluna "Tipo (colaborador)" segue o centro de custo do cadastro do arquivo
@@ -1036,7 +1174,8 @@ def preparar(pl, mapa, inicio, fim):
                 if cc:
                     l['tipo_colaborador'] = cc
         avisos += _alinhar_com_listas(pl, cfg, cols, dados['linhas'], fixos)
-    return {'dados': dados, 'opcoes': opcoes, 'avisos': avisos, 'banco': banco}
+    return {'dados': dados, 'opcoes': opcoes, 'avisos': avisos, 'banco': banco,
+            'completados': _agrupar(completados), 'sugestoes': banco['sugestoes'] if banco else []}
 
 
 def resumo_previa(pl, mapa, inicio, fim):
@@ -1044,6 +1183,7 @@ def resumo_previa(pl, mapa, inicio, fim):
     d, b = prep['dados'], prep['banco']
     return {'registros': len(d['linhas']), 'participantes': len(d['participantes']),
             'avisos': prep['avisos'], 'cobertura': cobertura(d, mapa),
+            'completados': prep['completados'], 'sugestoes': prep['sugestoes'][:40],
             'banco': ({'modo': b['modo'], 'ja_existiam': b['ja_existiam'], 'atualizados': b['atualizados'],
                        'novos': b['novos'], 'pendencias': b['pendencias']} if b else None)}
 
@@ -1060,6 +1200,7 @@ def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date, usuar
     dados, banco = prep['dados'], prep['banco']
     resumo = {'registros': len(dados['linhas']), 'participantes': len(dados['participantes']),
               'avisos': list(prep['avisos']), 'ignoradas': [], 'cobertura': cobertura(dados, mapa),
+              'completados': prep['completados'], 'sugestoes': prep['sugestoes'],
               'banco': ({k: banco[k] for k in ('modo', 'ja_existiam', 'atualizados', 'novos', 'pendencias')}
                         if banco else None)}
 

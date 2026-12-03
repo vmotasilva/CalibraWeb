@@ -94,6 +94,11 @@
                 </select></div>
             <div class="col-md-3"><button class="btn btn-sm btn-primary w-100">Salvar</button></div>
         </div>
+        <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" name="completar_lacunas" id="ctCompletar" {% if mapa.opcoes.completar_lacunas %}checked{% endif %}>
+            <label class="form-check-label small" for="ctCompletar"><strong>Completar lacunas automaticamente</strong> — CPF ausente pelo módulo de Pessoas e pelo cadastro do arquivo (matrícula/nome),
+                gênero pelo mesmo primeiro nome já cadastrado no arquivo e empresa/vínculo pelo padrão predominante. Tudo é listado na prévia; sugestões incertas não são gravadas.</label>
+        </div>
     </form>
 
     <!-- AVANÇADO -->
@@ -261,6 +266,19 @@
                     h += '<div class="alert alert-warning py-2 mt-2 mb-0"><strong>' + d.total_avisos + ' aviso(s):</strong><ul class="mb-0">' +
                         d.avisos.slice(0, 8).map(function (a) { return '<li>' + a.replace(/</g, '&lt;') + '</li>'; }).join('') +
                         (d.total_avisos > 8 ? '<li>…</li>' : '') + '</ul></div>';
+                }
+                if (d.completados && d.completados.length) {
+                    h += '<div class="alert alert-info py-2 mt-2 mb-0"><strong>Completado automaticamente</strong> (confira):<ul class="mb-0">' +
+                        d.completados.map(function (c) {
+                            return '<li><strong>' + c.campo.replace(/</g, '&lt;') + '</strong> — ' + c.qtd + ' pessoa(s) por ' + c.origem.replace(/</g, '&lt;') + ': ' +
+                                c.nomes.slice(0, 5).map(function (n) { return n.replace(/</g, '&lt;'); }).join(', ') + (c.qtd > 5 ? ' …' : '') + '</li>';
+                        }).join('') + '</ul></div>';
+                }
+                if (d.sugestoes && d.sugestoes.length) {
+                    h += '<div class="alert alert-secondary py-2 mt-2 mb-0"><strong>Sugestões (não gravadas)</strong> — preencha no arquivo se concordar:<ul class="mb-0">' +
+                        d.sugestoes.slice(0, 12).map(function (g) {
+                            return '<li>' + g.nome.replace(/</g, '&lt;') + ': <strong>' + g.valor + '</strong> <span class="text-muted">(' + g.campo.replace(/</g, '&lt;') + ', ' + g.motivo + ')</span></li>';
+                        }).join('') + (d.sugestoes.length > 12 ? '<li>…</li>' : '') + '</ul></div>';
                 }
                 if (d.banco) {
                     var b = d.banco;
