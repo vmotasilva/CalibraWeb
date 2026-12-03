@@ -234,6 +234,26 @@
 {% block extra_js %}
 <script>
 (function () {
+    // Sem preenchimento automático do navegador/gerenciadores de senha (Chrome, Bitwarden, 1Password, LastPass, Proton):
+    // mesmo padrão da Estrutura de Equipes (atributos de ignorar, nome neutro e readonly removido no foco).
+    var ANTI_AUTOFILL = { autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'data-lpignore': 'true', 'data-1p-ignore': 'true',
+        'data-bwignore': 'true', 'data-form-type': 'other', 'data-protonpass-ignore': 'true' };
+    var ctSeq = 0;
+    function blindar(raiz) {
+        (raiz || document).querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=file]):not([type=date]):not([data-ct-blindado])').forEach(function (el) {
+            Object.keys(ANTI_AUTOFILL).forEach(function (k) { el.setAttribute(k, ANTI_AUTOFILL[k]); });
+            if (!el.getAttribute('name') || /user|login|senha|pass|mail/i.test(el.getAttribute('name'))) el.setAttribute('name', 'ct-campo-' + (++ctSeq));
+            if (!el.hasAttribute('readonly')) {
+                el.setAttribute('readonly', 'readonly');
+                var libera = function () { el.removeAttribute('readonly'); el.removeEventListener('focus', libera); el.removeEventListener('pointerdown', libera); };
+                el.addEventListener('focus', libera); el.addEventListener('pointerdown', libera);
+            }
+            el.setAttribute('data-ct-blindado', '1');
+        });
+    }
+
+    blindar(document.querySelector('.container-fluid'));
+
     // Recarrega as opções de coluna quando muda aba/linha do cabeçalho
     document.querySelectorAll('[data-bloco]').forEach(function (box) {
         var aba = box.querySelector('.js-aba'), linha = box.querySelector('.js-linha');
@@ -425,6 +445,7 @@
                     btn.disabled = false;
                     if (c.erro) { erro(linha, c.erro); return; }
                     linha.insertAdjacentHTML('afterend', '<tr class="js-ctx-row"><td colspan="5" class="bg-light">' + contextoHtml(c, linha.dataset.campo) + '</td></tr>');
+                    blindar(linha.nextElementSibling);
                     linha.nextElementSibling.querySelectorAll('.js-chip').forEach(function (chip) {
                         chip.addEventListener('click', function () { var i = linha.querySelector('.js-valor'); if (i) { i.value = chip.dataset.v; i.focus(); } });
                     });
@@ -491,6 +512,7 @@
                         '<div class="text-muted">Campos incompletos refletem cadastros sem esse dado no Calibra; complete-os lá para a planilha sair 100%.</div></div>';
                 }
                 out.innerHTML = h;
+                blindar(out);
                 bindPendencias(out, d);
                 var btn = document.getElementById('ctGravaCpf');
                 if (btn) btn.addEventListener('click', function () {

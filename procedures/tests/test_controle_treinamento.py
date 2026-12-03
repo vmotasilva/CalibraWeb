@@ -808,3 +808,12 @@ class ControleTreinamentoTests(TestCase):
                             {'campo': 'carga_horaria', 'grupo': 'DOC.710', 'inicio': '2026-06-01', 'fim': '2026-06-30'}).json()
         self.assertEqual(r['total_pendentes'], 0)
         self.assertEqual(r['historico'], [{'valor': '01:00', 'qtd': 1}])
+
+    def test_tela_protege_os_campos_contra_autofill_do_navegador(self):
+        self.client.login(username='adm', password='pw')
+        self.assertContains(self.client.get(reverse('procedures:controle_treinamento_config')), 'data-lpignore')   # sem arquivo
+        self._enviar_template(self._template_com())
+        html = self.client.get(reverse('procedures:controle_treinamento_config')).content.decode()
+        for marca in ("'data-lpignore': 'true'", "'data-1p-ignore': 'true'", "'data-bwignore': 'true'", "autocomplete: 'off'",
+                      'blindar(out)', 'blindar(linha.nextElementSibling)', "removeAttribute('readonly')"):
+            self.assertIn(marca, html)
