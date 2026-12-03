@@ -343,6 +343,37 @@ def _pode_gravar_cpf(user):
     return bool(user.is_authenticated and user.has_perm('rh.change_colaborador') and can_user_see_cpf(user))
 
 
+def _gravar_cpf_colaborador(user, cid, digitos, origem, em_uso):
+    """Preenche o CPF (vazio) de um colaborador do cadastro de Pessoas. Retorna (ok, motivo, nome)."""
+    from rh.models import Colaborador, HistoricoColaborador
+    d = svc._digitos(digitos).zfill(11)
+    if not svc.cpf_valido(d):
+        return False, 'CPF inválido (dígitos verificadores)', None
+    dono = em_uso.get(d)
+    if dono and dono != cid:
+        return False, 'esse CPF já pertence a outro colaborador', None
+    with transaction.atomic():
+        colab = Colaborador.objects.select_for_update().get(pk=cid)
+        if (colab.cpf or '').strip():
+            return False, 'já possui CPF no cadastro (não é sobrescrito)', colab.nome_completo
+        colab.cpf = svc.cpf_formatado(d)
+        colab.save(update_fields=['cpf'])
+        HistoricoColaborador.objects.create(
+            colaborador=colab, tipo_mudanca='OUTRO', registrado_por=user, data_efetiva=date.today(),
+            descricao=f'CPF preenchido a partir do Controle de Treinamento ({origem}).',
+            dados_anteriores={'cpf': None}, dados_novos={'cpf_preenchido': True, 'origem': origem})
+    em_uso[d] = cid
+    return True, '', colab.nome_completo
+
+
+def _cpfs_em_uso():
+    from rh.models import Colaborador
+    em_uso = {}
+    for cid, cpf in Colaborador.objects.exclude(cpf__isnull=True).exclude(cpf='').values_list('id', 'cpf'):
+        em_uso.setdefault(svc._digitos(cpf), cid)
+    return em_uso
+
+
 @login_required
 @require_POST
 def controle_gravar_cpfs_view(request):
@@ -351,7 +382,6 @@ def controle_gravar_cpfs_view(request):
     Regras: só preenche CPF VAZIO (nunca sobrescreve), valida os dígitos, recusa CPF que já pertence a outro
     colaborador, recalcula a proposta no servidor (não confia no navegador) e registra no histórico.
     """
-    from rh.models import Colaborador, HistoricoColaborador
     if not _pode_gravar_cpf(request.user):
         return JsonResponse({'erro': 'Você não tem permissão para alterar o CPF de colaboradores.'}, status=403)
     try:
@@ -366,34 +396,144 @@ def controle_gravar_cpfs_view(request):
         return JsonResponse({'erro': 'Selecione as pessoas e um período válido.'}, status=400)
     prep = svc.preparar(pl, _mapa(t, pl), ini, fim)
     propostas = {p['colaborador_id']: p for p in prep['propostas_cpf']}
-    em_uso = {}
-    for cid, cpf in Colaborador.objects.exclude(cpf__isnull=True).exclude(cpf='').values_list('id', 'cpf'):
-        em_uso.setdefault(svc._digitos(cpf), cid)
-
+    em_uso = _cpfs_em_uso()
     gravados, ignorados = 0, []
     for cid in sorted(ids):
         prop = propostas.get(cid)
         if not prop:
             ignorados.append({'nome': f'#{cid}', 'motivo': 'sem proposta de CPF (já possui CPF no cadastro ou não há CPF novo neste período)'})
             continue
-        if not prop['valido']:
-            ignorados.append({'nome': prop['nome'], 'motivo': 'CPF inválido (dígitos verificadores)'})
-            continue
-        dono = em_uso.get(prop['cpf'])
-        if dono and dono != cid:
-            ignorados.append({'nome': prop['nome'], 'motivo': 'esse CPF já pertence a outro colaborador'})
-            continue
-        with transaction.atomic():
-            colab = Colaborador.objects.select_for_update().get(pk=cid)
-            if (colab.cpf or '').strip():
-                ignorados.append({'nome': prop['nome'], 'motivo': 'já possui CPF (não é sobrescrito)'})
-                continue
-            colab.cpf = prop['cpf_formatado']
-            colab.save(update_fields=['cpf'])
-            HistoricoColaborador.objects.create(
-                colaborador=colab, tipo_mudanca='OUTRO', registrado_por=request.user, data_efetiva=date.today(),
-                descricao=f'CPF preenchido a partir da extração do Controle de Treinamento ({prop["origem"]}).',
-                dados_anteriores={'cpf': None}, dados_novos={'cpf_preenchido': True, 'origem': prop['origem']})
-        em_uso[prop['cpf']] = cid
-        gravados += 1
+        ok, motivo, _ = _gravar_cpf_colaborador(request.user, cid, prop['cpf'], prop['origem'], em_uso)
+        if ok:
+            gravados += 1
+        else:
+            ignorados.append({'nome': prop['nome'], 'motivo': motivo})
     return JsonResponse({'gravados': gravados, 'ignorados': ignorados})
+
+
+# ------------------------------------------------------------------ resolver pendências (correção definitiva)
+
+_CAMPOS_REGISTRO_MODELO = {'carga_horaria': 'carga_horaria', 'metodologia': 'metodologia_treinamento',
+                           'area_conhecimento': 'area_conhecimento', 'facilitador': 'facilitador_fornecedor'}
+_COMPLEMENTOS_PERMITIDOS = ('genero', 'empresa', 'vinculo', 'matricula', 'cargo', 'centro_custo', 'status')
+
+
+def _valor_registro(campo, valor):
+    """Valida/normaliza o valor digitado para um campo de registro. Retorna (valor|None, erro|None)."""
+    v = re.sub(r'\s+', ' ', str(valor or '')).strip()
+    if not v:
+        return None, 'Informe um valor.'
+    if campo == 'carga_horaria':
+        m = re.match(r'^(\d{1,2}):?(\d{2})$', v) or re.match(r'^(\d{1,2})$', v)
+        if not m:
+            return None, 'Use o formato hh:mm (ex.: 01:30).'
+        h, mi = int(m.group(1)), int(m.group(2)) if m.lastindex == 2 else 0
+        if mi > 59 or h > 99:
+            return None, 'Carga horária inválida.'
+        return f'{h:02d}:{mi:02d}', None
+    return v[:200], None
+
+
+@login_required
+@require_POST
+def controle_resolver_view(request):
+    """
+    Corrige pendências da extração DE FORMA DEFINITIVA, na origem:
+      fixos        -> valores fixos/padrão do template (UF, metodologia padrão...)
+      registros    -> campos em branco dos registros de treinamento do Calibra (por procedimento/reunião)
+      cpf          -> CPF no cadastro de Pessoas (com validação, permissão e histórico)
+      complemento  -> dados do Banco de Dados que o Calibra não tem (gênero etc.), por colaborador
+      lista        -> grafia fora da lista: de-para ou "aceitar" (passa a constar na aba Listas)
+    """
+    try:
+        c = json.loads(request.body or '{}')
+    except ValueError:
+        return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+    acao = c.get('acao')
+    t = _template_atual()
+    if not t:
+        return JsonResponse({'erro': 'Configure o template primeiro.'}, status=400)
+    mapa = _mapa(t)
+    salvar = True
+
+    if acao == 'fixos':
+        for k, v in (c.get('valores') or {}).items():
+            if k in svc.FIXOS and str(v).strip():
+                mapa['fixos'][k] = str(v).strip()[:100]
+        resp = {'ok': True}
+
+    elif acao == 'registros':
+        if not request.user.has_perm('procedures.change_registrotreinamento'):
+            return JsonResponse({'erro': 'Você não tem permissão para alterar registros de treinamento.'}, status=403)
+        campo = c.get('campo')
+        ini, fim = _data(c.get('inicio')), _data(c.get('fim'))
+        if campo not in _CAMPOS_REGISTRO_MODELO or not ini or not fim or fim < ini:
+            return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+        valor, erro = _valor_registro(campo, c.get('valor'))
+        if erro:
+            return JsonResponse({'erro': erro}, status=400)
+        from django.db.models import Q
+        from procedures.models import RegistroTreinamento
+        modelo = _CAMPOS_REGISTRO_MODELO[campo]
+        grupo = c.get('grupo')
+        qs = RegistroTreinamento.objects.filter(data_treinamento__gte=ini, data_treinamento__lte=fim)
+        if grupo != '*':
+            qs = qs.filter(Q(procedimento__codigo=grupo) | Q(procedimento__isnull=True, titulo_treinamento=grupo))
+        qs = qs.filter(Q(**{f'{modelo}__isnull': True}) | Q(**{modelo: ''}))   # só o que está em branco
+        n = qs.update(**{modelo: valor})
+        if c.get('lembrar') and grupo != '*':          # vale também para os próximos registros do mesmo procedimento
+            mapa['padroes'].setdefault(grupo, {})[campo] = valor
+        elif c.get('lembrar'):
+            salvar = False
+        resp = {'ok': True, 'atualizados': n}
+
+    elif acao == 'cpf':
+        if not _pode_gravar_cpf(request.user):
+            return JsonResponse({'erro': 'Você não tem permissão para alterar o CPF de colaboradores.'}, status=403)
+        try:
+            cid = int(c.get('colaborador_id'))
+        except (TypeError, ValueError):
+            return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+        ok, motivo, _nome = _gravar_cpf_colaborador(request.user, cid, c.get('cpf'), 'informado manualmente na extração', _cpfs_em_uso())
+        if not ok:
+            return JsonResponse({'erro': motivo.capitalize()}, status=400)
+        salvar, resp = False, {'ok': True}
+
+    elif acao == 'complemento':
+        chave = str(c.get('chave') or '')
+        if not re.match(r'^[ce]:\d+$', chave):
+            return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+        limpos = {}
+        for campo, v in (c.get('campos') or {}).items():
+            v = re.sub(r'\s+', ' ', str(v or '')).strip()
+            if campo not in _COMPLEMENTOS_PERMITIDOS or not v:
+                continue
+            if campo == 'genero' and v not in ('Masculino', 'Feminino'):
+                return JsonResponse({'erro': 'Gênero deve ser Masculino ou Feminino.'}, status=400)
+            limpos[campo] = int(v) if campo == 'matricula' and v.isdigit() else v[:100]
+        if not limpos:
+            return JsonResponse({'erro': 'Informe ao menos um valor.'}, status=400)
+        mapa['complementos'].setdefault(chave, {}).update(limpos)
+        resp = {'ok': True}
+
+    elif acao == 'lista':
+        campo, valor = c.get('campo'), str(c.get('valor') or '').strip()
+        if campo not in ('categoria', 'metodologia', 'area_conhecimento', 'estado_unidade', 'necessita_eficacia') or not valor:
+            return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+        destino = str(c.get('destino') or '').strip()
+        if destino:
+            mapa['de_para'].setdefault(campo, {})[valor] = destino
+        elif c.get('aceitar'):
+            lista = mapa['aceitos'].setdefault(campo, [])
+            if valor not in lista:
+                lista.append(valor)
+        else:
+            return JsonResponse({'erro': 'Escolha um valor da lista ou aceite o valor atual.'}, status=400)
+        resp = {'ok': True}
+    else:
+        return JsonResponse({'erro': 'Ação desconhecida.'}, status=400)
+
+    if salvar:
+        t.mapeamento_campos = mapa
+        t.save(update_fields=['mapeamento_campos', 'atualizado_em'])
+    return JsonResponse(resp)

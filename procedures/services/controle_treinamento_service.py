@@ -173,6 +173,10 @@ def mapeamento_vazio():
         'personalizado': False,  # enquanto ninguém salvar a marcação, vale "todos os campos"
         'blocos': {},
         'fixos': {},
+        'padroes': {},        # padrão por procedimento/reunião: {grupo: {carga_horaria, metodologia, area_conhecimento, facilitador}}
+        'complementos': {},   # dados do Banco de Dados que o Calibra não tem: {'c:ID': {genero, empresa, ...}}
+        'de_para': {},        # grafia: {campo: {valor_do_calibra: valor_da_lista}}
+        'aceitos': {},        # valores fora da lista aceitos como válidos: {campo: [valores]}
         'opcoes': dict(OPCOES_PADRAO),
     }
 
@@ -486,6 +490,17 @@ class Planilha:
         vals = self.ler_bloco(aba, r1, [col])
         return [str(v[col]) for n, v in sorted(vals.items()) if n <= r2 and col in v]
 
+    def coluna_por_cabecalho(self, nome_aba, cabecalho, linha_cab=1):
+        """(coluna, linha_do_cabecalho, última_linha_preenchida) da coluna cujo cabeçalho tem o texto dado."""
+        if not self.aba(nome_aba):
+            return None
+        for ln in range(linha_cab, linha_cab + 3):
+            for col, txt in self.linha(nome_aba, ln).items():
+                if _norm(txt) == _norm(cabecalho):
+                    vals = self.ler_bloco(nome_aba, ln + 1, [col])
+                    return col, ln, max(list(vals) + [ln])
+        return None
+
     def valores_coluna_por_cabecalho(self, nome_aba, cabecalho, linha_cab=1):
         """Valores de uma coluna (identificada pelo texto do cabeçalho) - ex.: as 'Listas' de referência."""
         if not self.aba(nome_aba):
@@ -761,13 +776,13 @@ def _centro_custo(col):
     return nome or (col.setor.nome if col.setor_id else None)
 
 
-def coletar_dados(inicio, fim, fixos=None, opcoes=None):
+def coletar_dados(inicio, fim, fixos=None, opcoes=None, padroes=None):
     """
     Lê TODOS os registros de treinamento do Calibra cuja data do treinamento está
     no período [inicio, fim] e devolve linhas prontas + participantes + avisos.
     """
     from procedures.models import RegistroTreinamento
-    fixos, opcoes = fixos or {}, {**OPCOES_PADRAO, **(opcoes or {})}
+    fixos, opcoes, padroes = fixos or {}, {**OPCOES_PADRAO, **(opcoes or {})}, padroes or {}
     hoje = date.today()
 
     qs = (RegistroTreinamento.objects
@@ -821,21 +836,27 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
         pessoa['cpf_origem'] = cpf_origem
         pessoas.setdefault(chave, pessoa)
         if not cpf:
-            sem_cpf.setdefault(chave, {'nome': nome or '(sem nome)', 'qtd': 0})['qtd'] += 1
+            sem_cpf.setdefault(chave, {'nome': nome or '(sem nome)', 'qtd': 0, 'colaborador_id': col.id if col else None,
+                                       'matricula': col.matricula if col else None})['qtd'] += 1
 
         revisao = r.revisao_treinada or (proc.numero_revisao if proc else None)
         titulo = r.titulo_treinamento
         if not titulo and proc:
             rv = str(revisao or '').strip()
             titulo = f'{proc.codigo} - {proc.nome}' + (f' - REV{int(rv):02d}' if rv.isdigit() else '')
+        grupo_chave = (proc.codigo if proc else (r.titulo_treinamento or '')) or ''
+        pd = padroes.get(grupo_chave, {})
         lp = r.lista_presenca
         facilitador = (r.facilitador_fornecedor
                        or (lp.instrutor_nome if lp else None)
                        or (lp.instrutor.nome_completo if lp and lp.instrutor else None)
-                       or (proc.instrutor_fixo.nome_completo if proc and proc.instrutor_fixo else None))
+                       or (proc.instrutor_fixo.nome_completo if proc and proc.instrutor_fixo else None)
+                       or pd.get('facilitador'))
         carga = _hhmm_para_fracao(r.carga_horaria)
         if carga is None and lp and lp.carga_horaria:
             carga = float(lp.carga_horaria) / 24.0
+        if carga is None and pd.get('carga_horaria'):
+            carga = _hhmm_para_fracao(pd['carga_horaria'])
         categoria = r.categoria_comunicacao or {
             'REUNIAO': 'Reunião', 'ALINHAMENTO': 'Reunião'}.get(r.tipo, 'Treinamento')
 
@@ -853,9 +874,10 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
 
         linhas.append({
             '_chave': chave, 'cpf': fmt_cpf(cpf), 'estado_unidade': fixos.get('estado_unidade') or None,
-            'categoria': categoria, 'metodologia': r.metodologia_treinamento or fixos.get('metodologia') or None,
+            'categoria': categoria, 'metodologia': r.metodologia_treinamento or pd.get('metodologia') or fixos.get('metodologia') or None,
             'tipo_colaborador': grupo or None,
-            'area_conhecimento': r.area_conhecimento or (proc.area_conhecimento if proc else None) or None,
+            'area_conhecimento': r.area_conhecimento or (proc.area_conhecimento if proc else None) or pd.get('area_conhecimento') or None,
+            '_grupo': grupo_chave, '_rotulo': (f'{proc.codigo} - {proc.nome}' if proc else (r.titulo_treinamento or '(sem título)')),
             'titulo': titulo or None,
             'procedimento_nome': (proc.nome if proc else None) or titulo or '-',  # reunião: repete o título
             'codigo_documento': (proc.codigo if proc else None) or '-',
@@ -1079,13 +1101,19 @@ def _preparar_banco(pl, mapa, dados, opcoes, existentes_todos):
     ja_existiam = len(indice)
     proxima = (max(existentes) if existentes else ini - 1) + 1
     valores, finais, atualizados, novos, centro = {}, {}, 0, 0, {}
-    completados, sugestoes = [], []
+    completados, sugestoes, por_linha = [], [], {}
+    compl = mapa.get('complementos') or {}
     cg, cn = cols.get('genero'), cols.get('nome')
     for p in dados['participantes']:
         k = _chave_cpf(p.get('cpf'))
         if k is None:
             continue  # sem CPF não há chave de busca: o aviso de "sem CPF" já cobre
         pv = dict(p)
+        ck = f'{p["chave"][0]}:{p["chave"][1]}' if p.get('chave') and p['chave'][0] in ('c', 'e') else None
+        pc = compl.get(ck, {}) if ck else {}
+        for f in gravaveis:                          # informado pelo usuário (definitivo) completa o que o Calibra não tem
+            if pv.get(f) in (None, '') and pc.get(f):
+                pv[f] = pc[f]
         for f, dom in dominantes.items():           # padrão do arquivo quando nada foi informado
             if pv.get(f) in (None, '') and dom:
                 pv[f] = dom
@@ -1102,7 +1130,9 @@ def _preparar_banco(pl, mapa, dados, opcoes, existentes_todos):
             atual = {}
             vals = {col: pv[f] for f, col in gravaveis.items() if pv.get(f) not in (None, '')}
             novo_linha = True
-        if cg and atual.get(cg) in (None, ''):       # gênero: aprendido do arquivo (aplica) ou regra (só sugere)
+        if cg and atual.get(cg) in (None, '') and pc.get('genero'):   # gênero informado pelo usuário
+            vals[cg] = pc['genero']
+        elif cg and atual.get(cg) in (None, ''):     # gênero: aprendido do arquivo (aplica) ou regra (só sugere)
             g = generos.get(_primeiro_nome(p['nome']))
             if g and completar:
                 vals[cg] = g
@@ -1121,6 +1151,7 @@ def _preparar_banco(pl, mapa, dados, opcoes, existentes_todos):
             valores[n] = vals
             atualizados += 1
         finais[n] = {**atual, **vals}
+        por_linha[n] = (p, ck)
         if 'centro_custo' in cols:
             centro[k] = finais[n].get(cols['centro_custo'])
     pendencias = []
@@ -1129,44 +1160,84 @@ def _preparar_banco(pl, mapa, dados, opcoes, existentes_todos):
         if sem:
             pendencias.append({'campo': f, 'label': fcat[f]['label'], 'vazios': len(sem), 'total': len(finais),
                                'nomes': sorted(str(x) for x in sem)[:12]})
-    return {'aba': aba, 'ini': ini, 'cols': cols, 'modo': modo, 'valores': valores,
+    pendentes = []                                   # pessoas com campos em branco no cadastro do arquivo (corrigíveis na tela)
+    for n, (p, ck) in por_linha.items():
+        if not ck:
+            continue
+        exigidos = {'cpf', 'nome', 'empresa', 'genero'} if p.get('status') == 'EXTERNO' else set(cols)
+        falta = [f for f in cols if f in exigidos and finais[n].get(cols[f]) in (None, '')]
+        if falta:
+            sug = {}
+            if 'genero' in falta and _regra_genero(p['nome']):
+                sug['genero'] = _regra_genero(p['nome'])
+            pendentes.append({'chave': ck, 'nome': p['nome'], 'externo': p.get('status') == 'EXTERNO',
+                              'faltando': [{'campo': f, 'label': fcat[f]['label']} for f in falta], 'sugestoes': sug})
+    pendentes.sort(key=lambda x: x['nome'].lower())
+    return {'aba': aba, 'ini': ini, 'cols': cols, 'modo': modo, 'valores': valores, 'pendentes': pendentes,
             'limpar': set(cols.values()) if modo == 'substituir' else set(),
             'ultima': max(list(valores) + [ini]), 'ja_existiam': ja_existiam, 'atualizados': atualizados,
             'novos': novos, 'pendencias': pendencias, 'centro_por_cpf': centro,
             'completados': completados, 'sugestoes': sugestoes}
 
 
-def _alinhar_com_listas(pl, cfg, cols, linhas, fixos):
-    """Ajusta a grafia ao que o arquivo aceita (validações de dados e aba Listas) e avisa o que destoa."""
-    avisos = []
+REFERENCIAS_LISTAS = {'estado_unidade': 'Estado do Laboratório', 'area_conhecimento': 'Área de Conhecimento'}
+
+
+def _opcoes_do_campo(pl, cfg, cols, campo):
     aba, ini = cfg['aba'], int(cfg.get('linha_inicial') or 4)
-    referencias = {'estado_unidade': 'Estado do Laboratório', 'area_conhecimento': 'Área de Conhecimento'}
+    opcoes = pl.opcoes_lista(aba, cols[campo], ini) if campo in cols else []
+    if not opcoes and campo in REFERENCIAS_LISTAS:
+        opcoes = pl.valores_coluna_por_cabecalho('Listas', REFERENCIAS_LISTAS[campo])
+    return opcoes
+
+
+def _alinhar_com_listas(pl, cfg, cols, linhas, mapa):
+    """
+    Ajusta a grafia ao que o arquivo aceita (validações de dados e aba Listas): aplica o "de-para" e os valores
+    aceitos pelo usuário e devolve o que ainda destoa, para o usuário resolver na tela.
+    """
+    fora_lista = []
+    de_para, aceitos = mapa.get('de_para') or {}, mapa.get('aceitos') or {}
     for campo in ('categoria', 'metodologia', 'area_conhecimento', 'estado_unidade', 'necessita_eficacia'):
         if campo not in cols:
             continue
-        opcoes = pl.opcoes_lista(aba, cols[campo], ini)
-        if not opcoes and campo in referencias:
-            opcoes = pl.valores_coluna_por_cabecalho('Listas', referencias[campo])
+        opcoes = _opcoes_do_campo(pl, cfg, cols, campo)
         if not opcoes:
             continue
         canon = {_norm(o): o for o in opcoes}
+        mapeados = {_norm(k): v for k, v in (de_para.get(campo) or {}).items()}
+        ok = {_norm(v) for v in (aceitos.get(campo) or [])}
         fora = OrderedDict()
         for l in linhas:
             v = l.get(campo)
             if v in (None, ''):
                 continue
             n = _norm(v)
+            if n in mapeados:                      # de-para definido pelo usuário
+                v, n = mapeados[n], _norm(mapeados[n])
+                l[campo] = v
             if n in canon:
                 l[campo] = canon[n]
-            else:
+            elif n not in ok:
                 fora[v] = fora.get(v, 0) + 1
-        if fora:
-            label = campo_catalogo(BLOCO_TREINAMENTO, campo)['label']
-            total = sum(fora.values())
-            nomes = ', '.join(f'"{v}"' for v in list(fora)[:6]) + (' …' if len(fora) > 6 else '')
-            avisos.append(f'{label}: {len(fora)} valor(es) fora da lista do arquivo ({total} linha{"s" if total > 1 else ""}): '
-                          f'{nomes}. Mantidos como estão; inclua na aba Listas se forem válidos.')
-    return avisos
+        for v, q in fora.items():
+            fora_lista.append({'campo': campo, 'label': campo_catalogo(BLOCO_TREINAMENTO, campo)['label'], 'valor': v,
+                               'qtd': q, 'opcoes': opcoes[:300], 'pode_adicionar': campo in REFERENCIAS_LISTAS})
+    return fora_lista
+
+
+def _acrescentar_em_listas(pl, mapa):
+    """Valores aceitos pelo usuário entram na aba Listas do arquivo gerado (quando a lista vem de lá)."""
+    for campo, cabecalho in REFERENCIAS_LISTAS.items():
+        novos = [v for v in (mapa.get('aceitos') or {}).get(campo, []) if v]
+        achado = pl.coluna_por_cabecalho('Listas', cabecalho) if novos else None
+        if not achado:
+            continue
+        col, ln, ultima = achado
+        existentes = {_norm(v) for v in pl.valores_coluna_por_cabecalho('Listas', cabecalho)}
+        faltam = [v for v in OrderedDict.fromkeys(novos) if _norm(v) not in existentes]
+        if faltam:
+            pl.escrever_aba('Listas', ultima + 1, [], {ultima + 1 + i: {col: v} for i, v in enumerate(faltam)}, {})
 
 
 def _agrupar(itens, chaves=('campo', 'origem')):
@@ -1180,34 +1251,73 @@ def _agrupar(itens, chaves=('campo', 'origem')):
     return list(g.values())
 
 
+CAMPOS_REGISTRO = {'carga_horaria': 'Carga horária (hh:mm)', 'metodologia': 'Metodologia',
+                   'area_conhecimento': 'Área de conhecimento', 'facilitador': 'Facilitador / fornecedor'}
+
+
+def _montar_pendencias(pl, mapa, dados, cfg, cols, banco, fora_lista):
+    """Tudo que ainda ficaria em branco/fora do padrão, agrupado para o usuário resolver na tela."""
+    fixos = mapa.get('fixos') or {}
+    lista_fixos = []
+    if 'estado_unidade' in cols and not fixos.get('estado_unidade'):
+        lista_fixos.append({'campo': 'estado_unidade', 'label': 'Estado da unidade', 'exemplo': 'BA - Bahia',
+                            'qtd': len(dados['linhas']),
+                            'opcoes': _opcoes_do_campo(pl, cfg, cols, 'estado_unidade') if cols else []})
+    grupos, totais = OrderedDict(), {c: 0 for c in CAMPOS_REGISTRO}
+    for l in dados['linhas']:
+        faltou = False
+        for campo in CAMPOS_REGISTRO:
+            if campo in cols and l.get(campo) in (None, ''):
+                g = grupos.setdefault(l['_grupo'], {'grupo': l['_grupo'], 'rotulo': l['_rotulo'], 'qtd': 0, 'faltando': {}})
+                g['faltando'][campo] = g['faltando'].get(campo, 0) + 1
+                totais[campo] += 1
+                faltou = True
+        if faltou:
+            grupos[l['_grupo']]['qtd'] += 1
+    if totais['metodologia'] and 'metodologia' in cols and not fixos.get('metodologia'):
+        lista_fixos.append({'campo': 'metodologia', 'label': 'Metodologia padrão (para os registros sem metodologia)',
+                            'exemplo': 'Tradicional', 'qtd': totais['metodologia'],
+                            'opcoes': _opcoes_do_campo(pl, cfg, cols, 'metodologia')})
+    opcoes_campos = {c: _opcoes_do_campo(pl, cfg, cols, c) for c in ('metodologia', 'area_conhecimento') if c in cols}
+    cpf = [{'colaborador_id': i['colaborador_id'], 'nome': i['nome'], 'matricula': i['matricula'], 'qtd': i['qtd']}
+           for i in dados['sem_cpf'].values() if i.get('colaborador_id')]
+    registros = sorted(grupos.values(), key=lambda g: -g['qtd'])[:400]
+    pb = banco['pendentes'] if banco else []
+    return {'fixos': lista_fixos, 'registros': registros, 'totais_registros': totais, 'opcoes_campos': opcoes_campos,
+            'cpf': cpf, 'banco': pb[:400], 'listas': fora_lista,
+            'total': len(lista_fixos) + len(registros) + len(cpf) + len(pb) + len(fora_lista)}
+
+
 def preparar(pl, mapa, inicio, fim):
     """Coleta os dados do Calibra e os concilia com o arquivo, sem gravar nada (usado na prévia e na geração)."""
     fixos = mapa.get('fixos') or {}
     opcoes = {**OPCOES_PADRAO, **(mapa.get('opcoes') or {})}
     if opcoes['cpf_formato'] == 'auto':
         opcoes['cpf_formato'] = detectar_formato_cpf(pl, mapa)
-    dados = coletar_dados(inicio, fim, fixos, opcoes)
+    dados = coletar_dados(inicio, fim, fixos, opcoes, mapa.get('padroes'))
     avisos = list(dados['avisos'])
     cfgB, colsB = _colunas_marcadas(mapa, BLOCO_COLABORADOR)
     existentes = pl.ler_bloco(cfgB['aba'], int(cfgB.get('linha_inicial') or 2), list(colsB.values())) \
         if colsB.get('cpf') and cfgB.get('aba') and pl.aba(cfgB['aba']) else {}
     completados = _completar_cpf(dados, existentes, colsB, opcoes['cpf_formato']) if opcoes['completar_lacunas'] else []
     for info in dados['sem_cpf'].values():
-        avisos.append(f'Sem CPF no cadastro: {info["nome"]} ({info["qtd"]} treinamento{"s" if info["qtd"] > 1 else ""}). '
-                      f'Nem o módulo de Pessoas nem o Banco de Dados do arquivo têm o CPF; as linhas são gravadas, '
-                      f'mas nome/cargo não serão buscados.')
+        if not info.get('colaborador_id'):         # os demais são resolvidos na tela (Pendências)
+            avisos.append(f'Sem CPF: {info["nome"]} ({info["qtd"]} treinamento{"s" if info["qtd"] > 1 else ""}) não está no '
+                          f'cadastro de colaboradores; as linhas são gravadas, mas nome/cargo não serão buscados.')
     banco = _preparar_banco(pl, mapa, dados, opcoes, existentes)
     if banco:
         completados += banco['completados']
     cfg, cols = _colunas_marcadas(mapa, BLOCO_TREINAMENTO)
+    fora_lista = []
     if cols and cfg.get('aba') and pl.aba(cfg['aba']):
         if banco:  # a coluna "Tipo (colaborador)" segue o centro de custo do cadastro do arquivo
             for l in dados['linhas']:
                 cc = banco['centro_por_cpf'].get(_chave_cpf(l.get('cpf')))
                 if cc:
                     l['tipo_colaborador'] = cc
-        avisos += _alinhar_com_listas(pl, cfg, cols, dados['linhas'], fixos)
-    return {'dados': dados, 'opcoes': opcoes, 'avisos': avisos, 'banco': banco,
+        fora_lista = _alinhar_com_listas(pl, cfg, cols, dados['linhas'], mapa)
+    pendencias = _montar_pendencias(pl, mapa, dados, cfg, cols if cfg.get('aba') else {}, banco, fora_lista)
+    return {'dados': dados, 'opcoes': opcoes, 'avisos': avisos, 'banco': banco, 'pendencias': pendencias,
             'completados': _agrupar(completados), 'sugestoes': banco['sugestoes'] if banco else [],
             'propostas_cpf': propostas_cpf(dados['participantes'])}
 
@@ -1218,7 +1328,7 @@ def resumo_previa(pl, mapa, inicio, fim):
     return {'registros': len(d['linhas']), 'participantes': len(d['participantes']),
             'avisos': prep['avisos'], 'cobertura': cobertura(d, mapa),
             'completados': prep['completados'], 'sugestoes': prep['sugestoes'][:40],
-            'propostas_cpf': prep['propostas_cpf'],
+            'propostas_cpf': prep['propostas_cpf'], 'pendencias': prep['pendencias'],
             'banco': ({'modo': b['modo'], 'ja_existiam': b['ja_existiam'], 'atualizados': b['atualizados'],
                        'novos': b['novos'], 'pendencias': b['pendencias']} if b else None)}
 
@@ -1235,7 +1345,7 @@ def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date, usuar
     dados, banco = prep['dados'], prep['banco']
     resumo = {'registros': len(dados['linhas']), 'participantes': len(dados['participantes']),
               'avisos': list(prep['avisos']), 'ignoradas': [], 'cobertura': cobertura(dados, mapa),
-              'completados': prep['completados'], 'sugestoes': prep['sugestoes'],
+              'completados': prep['completados'], 'sugestoes': prep['sugestoes'], 'pendencias': prep['pendencias'],
               'banco': ({k: banco[k] for k in ('modo', 'ja_existiam', 'atualizados', 'novos', 'pendencias')}
                         if banco else None)}
 
@@ -1255,6 +1365,8 @@ def gerar_controle(dados_xlsx: bytes, mapa: dict, inicio: date, fim: date, usuar
         estilos = {c: pl.celula_info(banco['aba'], banco['ini'], c)[0] for c in banco['cols'].values()}
         pl.escrever_aba(banco['aba'], banco['ini'], banco['limpar'], banco['valores'], estilos)
         pl.ajustar_tabela(banco['aba'], banco['ultima'])
+
+    _acrescentar_em_listas(pl, mapa)   # valores aceitos pelo usuário passam a constar na aba Listas
 
     # 3) Treinamentos
     cfg, cols = _colunas_marcadas(mapa, BLOCO_TREINAMENTO)
