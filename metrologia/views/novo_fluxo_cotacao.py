@@ -252,6 +252,9 @@ def acompanhamento_instrumentos():
             'codigo': 'AGUARDANDO_CERTIFICADO',
             'label': 'Calibrado: aguardando certificado',
             'url': reverse('editar_historico_calibracao', args=[h.id]),
+            'historico_id': h.id,
+            'data_calibracao': h.data_calibracao,
+            'fornecedor': h.fornecedor or '',
         }
     return resultado
 
@@ -1749,6 +1752,69 @@ def atendimento_associar_certificado(request, pk):
     atendimento.save(update_fields=['status', 'atualizado_em'])
     atendimento.solicitacao.atualizar_status_automatico()
     messages.success(request, f"{tag}: certificado {numero} associado; calibração concluída.")
+    return voltar
+
+
+@login_required
+@require_POST
+def certificados_receber_massa(request):
+    """Recebimento de certificados em massa (dashboard).
+
+    Para cada histórico aguardando certificado, o formulário envia ``numero_<id>`` e
+    ``resultado_<id>``. Só os que tiverem N° informado são concluídos; os demais seguem pendentes.
+    """
+    from metrologia.models import HistoricoCalibracao
+
+    voltar = redirect(request.POST.get('next') or 'dashboard')
+    ids = [int(i) for i in (request.POST.get('historicos_ids') or '').split(',') if i.strip().isdigit()]
+    if not ids:
+        messages.error(request, "Nenhum certificado pendente informado.")
+        return voltar
+
+    resultados_validos = dict(HistoricoCalibracao.RESULTADO_CHOICES)
+    hoje = timezone.localdate()
+    autor = request.user.get_full_name() or request.user.username
+    historicos = (HistoricoCalibracao.objects
+                  .filter(pk__in=ids, aguardando_certificado=True)
+                  .select_related('instrumento', 'atendimento__solicitacao'))
+    recebidos = 0
+    com_erro = False
+    for historico in historicos:
+        numero = (request.POST.get(f'numero_{historico.pk}') or '').strip()
+        if not numero:
+            continue
+        tag = historico.instrumento.tag if historico.instrumento_id else f'#{historico.pk}'
+        if numero.upper() == 'S/N':
+            messages.error(request, f"{tag}: informe o N° real do certificado.")
+            com_erro = True
+            continue
+        resultado = request.POST.get(f'resultado_{historico.pk}') or 'APROVADO_SEM_CORRECAO'
+        if resultado not in resultados_validos:
+            messages.error(request, f"{tag}: resultado inválido.")
+            com_erro = True
+            continue
+
+        with transaction.atomic():
+            historico.numero_certificado = numero
+            historico.resultado = resultado
+            historico.aguardando_certificado = False
+            historico.data_aprovacao = hoje
+            base = (historico.observacoes or '').split(' PENDENTE:')[0].strip()
+            historico.observacoes = (
+                f"{base} Certificado {numero} associado por {autor} em {hoje:%d/%m/%Y}.").strip()
+            historico.save()
+
+            atendimento = historico.atendimento
+            if atendimento and atendimento.status != 'CONCLUIDA':
+                atendimento.status = 'CONCLUIDA'
+                atendimento.save(update_fields=['status', 'atualizado_em'])
+                atendimento.solicitacao.atualizar_status_automatico()
+        recebidos += 1
+
+    if recebidos:
+        messages.success(request, f"{recebidos} certificado(s) recebido(s) e calibração(ões) concluída(s).")
+    elif not com_erro:
+        messages.warning(request, "Nenhum N° de certificado foi preenchido.")
     return voltar
 
 

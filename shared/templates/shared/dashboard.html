@@ -420,6 +420,11 @@
                 <i class="bi bi-cash-coin"></i> <span class="d-none d-sm-inline">Cotar</span> <span class="cotar-count"></span>
             </button>
 
+            <!-- Botão Receber Certificados em Massa -->
+            <button type="button" id="btn-certificados-massa" class="btn btn-outline-danger btn-sm shadow-sm d-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#modalCertificadosMassa" title="Informar o N° dos certificados recebidos (instrumentos calibrados aguardando certificado)">
+                <i class="bi bi-file-earmark-medical"></i> <span class="d-none d-sm-inline">Receber Certificados</span> <span class="badge text-bg-danger" id="certificados-pendentes-count">0</span>
+            </button>
+
             <!-- Botão Registrar Histórico em Massa -->
             <button type="button" id="btn-historico-massa" class="btn btn-success btn-sm shadow-sm d-inline-flex align-items-center gap-1 btn-historico-massa-trigger" disabled data-bs-toggle="modal" data-bs-target="#modalNovoHistoricoMassa" title="Registrar Histórico">
                 <i class="bi bi-calendar-plus"></i> <span class="d-none d-sm-inline">Registrar Histórico</span>
@@ -1456,6 +1461,113 @@ document.addEventListener('DOMContentLoaded', function () {
 })();
 </script>
 
+
+<!-- MODAL RECEBER CERTIFICADOS EM MASSA -->
+<div class="modal fade" id="modalCertificadosMassa" tabindex="-1" aria-labelledby="modalCertificadosMassaLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content shadow-lg" style="border-radius: 14px;">
+            <form method="post" action="{% url 'metrologia:certificados_receber_massa' %}" id="form-certificados-massa">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="hidden" name="historicos_ids" id="certificados_historicos_ids" value="">
+                <div class="modal-header bg-danger text-white" style="border-top-left-radius: 12px; border-top-right-radius: 12px;">
+                    <h5 class="modal-title fw-bold" id="modalCertificadosMassaLabel">
+                        <i class="bi bi-file-earmark-medical me-2"></i> Receber Certificados em Massa
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <p class="small text-muted mb-2">
+                        Digite o N° do certificado de cada instrumento. Linhas em branco continuam aguardando certificado.
+                    </p>
+                    <input type="text" id="certificados-busca" class="form-control form-control-sm mb-2" placeholder="Filtrar por TAG, descrição ou fornecedor...">
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0" id="tabela-certificados-massa">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>TAG</th>
+                                    <th>Descrição</th>
+                                    <th>Fornecedor</th>
+                                    <th>Calibrado em</th>
+                                    <th style="min-width: 220px;">N° do certificado</th>
+                                    <th style="min-width: 190px;">Resultado</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in instrumentos %}{% if item.acompanhamento.codigo == 'AGUARDANDO_CERTIFICADO' %}
+                                <tr class="cert-massa-row" data-historico-id="{{ item.acompanhamento.historico_id }}"
+                                    data-busca="{{ item.tag|lower }} {{ item.descricao|lower }} {{ item.acompanhamento.fornecedor|lower }}">
+                                    <td class="font-monospace fw-bold text-primary">{{ item.tag }}</td>
+                                    <td class="small">{{ item.descricao }}</td>
+                                    <td class="small">{{ item.acompanhamento.fornecedor|default:"—" }}</td>
+                                    <td class="small">{{ item.acompanhamento.data_calibracao|date:"d/m/Y" }}</td>
+                                    <td><input type="text" name="numero_{{ item.acompanhamento.historico_id }}" class="form-control form-control-sm cert-massa-numero" maxlength="100" autocomplete="off" placeholder="Ex.: 12345/2026"></td>
+                                    <td>
+                                        <select name="resultado_{{ item.acompanhamento.historico_id }}" class="form-select form-select-sm">
+                                            <option value="APROVADO_SEM_CORRECAO" selected>Aprovado sem correção</option>
+                                            <option value="APROVADO_COM_CORRECAO">Aprovado com correção</option>
+                                            <option value="REPROVADO">Reprovado</option>
+                                        </select>
+                                    </td>
+                                </tr>
+                                {% endif %}{% endfor %}
+                                <tr id="certificados-vazio" style="display:none;"><td colspan="6" class="text-center text-muted py-4">Nenhum instrumento aguardando certificado.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer d-flex justify-content-between">
+                    <span class="small text-muted"><strong id="certificados-preenchidos">0</strong> certificado(s) preenchido(s)</span>
+                    <div>
+                        <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" class="btn btn-danger btn-sm fw-bold" id="btn-salvar-certificados" disabled>
+                            <i class="bi bi-check2-circle me-1"></i> Salvar certificados
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    const rows = Array.from(document.querySelectorAll('#tabela-certificados-massa .cert-massa-row'));
+    const badge = document.getElementById('certificados-pendentes-count');
+    const btnAbrir = document.getElementById('btn-certificados-massa');
+    const vazio = document.getElementById('certificados-vazio');
+    const contador = document.getElementById('certificados-preenchidos');
+    const btnSalvar = document.getElementById('btn-salvar-certificados');
+    const idsInput = document.getElementById('certificados_historicos_ids');
+    const busca = document.getElementById('certificados-busca');
+    if (!badge || !btnAbrir) return;
+
+    badge.textContent = rows.length;
+    if (!rows.length) { btnAbrir.classList.add('disabled'); btnAbrir.setAttribute('disabled', 'disabled'); }
+    if (vazio) vazio.style.display = rows.length ? 'none' : '';
+    if (idsInput) idsInput.value = rows.map(r => r.dataset.historicoId).join(',');
+
+    function atualizar() {
+        const n = rows.filter(r => r.querySelector('.cert-massa-numero').value.trim() !== '').length;
+        contador.textContent = n;
+        btnSalvar.disabled = (n === 0);
+    }
+    rows.forEach(r => r.querySelector('.cert-massa-numero').addEventListener('input', atualizar));
+    if (busca) busca.addEventListener('input', function () {
+        const q = busca.value.trim().toLowerCase();
+        rows.forEach(r => { r.style.display = (!q || r.dataset.busca.includes(q)) ? '' : 'none'; });
+    });
+    // Enter dentro de um campo vai para o próximo, em vez de enviar o formulário
+    rows.forEach((r, i) => r.querySelector('.cert-massa-numero').addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        for (let j = i + 1; j < rows.length; j++) {
+            if (rows[j].style.display !== 'none') { rows[j].querySelector('.cert-massa-numero').focus(); break; }
+        }
+    }));
+    atualizar();
+})();
+</script>
 
 <!-- 2. MODAL NOVO HISTÓRICO EM MASSA -->
 <div class="modal fade" id="modalNovoHistoricoMassa" tabindex="-1" aria-labelledby="modalNovoHistoricoMassaLabel" aria-hidden="true">

@@ -162,6 +162,32 @@ class HistoricoEAcompanhamentoTests(BaseCotacaoServico):
         self.cot.refresh_from_db()
         self.assertEqual(self.cot.etapa_servico, "CONCLUIDO")
 
+    def test_receber_certificados_em_massa(self):
+        from metrologia.models import HistoricoCalibracao
+        from metrologia.views.novo_fluxo_cotacao import acompanhamento_instrumentos
+        self._executar_e_concluir(atendido_b=True)
+        ha = HistoricoCalibracao.objects.get(instrumento=self.a)
+        hb = HistoricoCalibracao.objects.get(instrumento=self.b)
+        info = acompanhamento_instrumentos()[self.a.id]
+        self.assertEqual(info["historico_id"], ha.id)
+
+        r = self.client.get(reverse("dashboard"))
+        self.assertContains(r, "modalCertificadosMassa")
+        self.assertContains(r, f'name="numero_{ha.id}"')
+
+        r = self.client.post(reverse("metrologia:certificados_receber_massa"), {
+            "historicos_ids": f"{ha.id},{hb.id}",
+            f"numero_{ha.id}": "CERT-77", f"resultado_{ha.id}": "APROVADO_COM_CORRECAO",
+            f"numero_{hb.id}": "",  # em branco: segue aguardando
+        })
+        self.assertEqual(r.status_code, 302)
+        ha.refresh_from_db(); hb.refresh_from_db()
+        self.assertFalse(ha.aguardando_certificado)
+        self.assertEqual((ha.numero_certificado, ha.resultado), ("CERT-77", "APROVADO_COM_CORRECAO"))
+        self.assertTrue(hb.aguardando_certificado)
+        self.assertNotIn(self.a.id, {i for i, v in acompanhamento_instrumentos().items()
+                                     if v["codigo"] == "AGUARDANDO_CERTIFICADO"})
+
     def test_flag_limpa_ao_preencher_certificado(self):
         from metrologia.models import HistoricoCalibracao
         self._executar_e_concluir()
