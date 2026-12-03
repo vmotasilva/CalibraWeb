@@ -711,7 +711,7 @@ NAV_STRUCTURE = [
                 "nome": "Modelos de Etiquetas",
                 "perm": "core.nav_metrologia_etiquetas_bloco",
                 "funcoes": [
-                    {"nome": "Modelos de Etiquetas", "view_name": ["metrologia:templates_etiquetas_list", "metrologia:template_etiqueta_download", "metrologia:templates_planilha_list", "metrologia:template_planilha_upload", "metrologia:template_planilha_mapeamento", "metrologia:template_planilha_download", "metrologia:template_planilha_toggle", "metrologia:template_planilha_delete", "metrologia:extrair_planilha_controle"], "perm": "core.nav_metrologia_templates_etiquetas"},
+                    {"nome": "Modelos de Etiquetas", "view_name": ["metrologia:templates_etiquetas_list", "metrologia:template_etiqueta_download", "metrologia:templates_planilha_list", "metrologia:template_planilha_upload", "metrologia:template_planilha_mapeamento", "metrologia:template_planilha_download", "metrologia:template_planilha_toggle", "metrologia:template_planilha_delete", "metrologia:extrair_planilha_controle", "metrologia:importar_aplicacao_documento"], "perm": "core.nav_metrologia_templates_etiquetas"},
                     {"nome": "Enviar Modelo", "view_name": "metrologia:template_etiqueta_upload", "perm": "core.nav_metrologia_template_etiqueta_upload"},
                     {"nome": "Ativar/Desativar Modelo", "view_name": "metrologia:template_etiqueta_toggle", "perm": "core.nav_metrologia_template_etiqueta_toggle"},
                     {"nome": "Excluir Modelo", "view_name": "metrologia:template_etiqueta_delete", "perm": "core.nav_metrologia_template_etiqueta_delete"},

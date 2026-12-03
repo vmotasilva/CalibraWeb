@@ -334,3 +334,73 @@ class ViewsPlanilhaTests(_Base):
         r = self.client.get(reverse('metrologia:templates_planilha_list'))
         self.assertEqual(r.status_code, 302)
         self.assertIn('login', r['Location'])
+
+
+class ImportacaoAplicacaoDocumentoTests(_Base):
+    def _planilha(self, linhas):
+        """Planilha FOR.139 com (codigo, aplicacao, documento) por linha, em uma aba."""
+        wb = openpyxl.load_workbook(io.BytesIO(svc.conteudo_do_template(self.template)))
+        ws = wb.active
+        for i, (cod, apl, doc) in enumerate(linhas):
+            ws[f'B{6 + i}'], ws[f'L{6 + i}'], ws[f'W{6 + i}'] = cod, apl, doc
+        wb.create_sheet('Resumo')['A1'] = 'nada a ver'
+        saida = io.BytesIO()
+        wb.save(saida)
+        return saida.getvalue()
+
+    def setUp(self):
+        super().setUp()
+        from metrologia.services import importacao_planilha_service as imp
+        self.imp = imp
+        self.a = Instrumento.objects.create(tag='BA-01', descricao='Balança')
+        self.b = Instrumento.objects.create(tag='BA-02', descricao='Balança', aplicacao='Já tinha')
+
+    def test_simulacao_nao_grava(self):
+        rel = self.imp.importar(self._planilha([('BA-01', 'Pesar', 'POP.1')]))
+        self.assertEqual(len(rel['atualizados']), 1)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.aplicacao, '')
+        self.assertEqual(rel['abas_ignoradas'], ['Resumo'])
+
+    def test_grava_so_campos_vazios_e_reporta_conflito(self):
+        rel = self.imp.importar(self._planilha([
+            ('ba-01 ', 'Pesar', 'POP.1'), ('BA-02', 'Outra', 'POP.2'), ('XX-99', 'a', 'b')]), aplicar=True)
+        self.a.refresh_from_db(); self.b.refresh_from_db()
+        self.assertEqual((self.a.aplicacao, self.a.documento_referencia), ('Pesar', 'POP.1'))
+        self.assertEqual((self.b.aplicacao, self.b.documento_referencia), ('Já tinha', 'POP.2'))
+        self.assertEqual(rel['nao_encontrados'], ['XX-99'])
+        self.assertEqual([c['tag'] for c in rel['conflitos']], ['BA-02'])
+
+    def test_sobrescrever_troca_o_existente(self):
+        self.imp.importar(self._planilha([('BA-02', 'Outra', '')]), aplicar=True, sobrescrever=True)
+        self.b.refresh_from_db()
+        self.assertEqual(self.b.aplicacao, 'Outra')
+
+    def test_ultimo_valor_vence_e_sinaliza_variacao_vazios_ignorados(self):
+        rel = self.imp.importar(self._planilha([
+            ('BA-01', 'Antigo', 'N/A'), ('BA-01', 'Recente', '-'), ('BA-01', '', None)]), aplicar=True)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.aplicacao, 'Recente')
+        self.assertEqual(self.a.documento_referencia, '')
+        self.assertEqual(rel['com_variacoes'], [{'tag': 'BA-01', 'campos': ['aplicacao']}])
+
+    def test_documento_longo_nao_e_importado(self):
+        rel = self.imp.importar(self._planilha([('BA-01', 'x', 'D' * 300)]), aplicar=True)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.documento_referencia, '')
+        self.assertEqual(rel['valores_longos'][0]['tamanho'], 300)
+
+    def test_view_simula_e_aplica(self):
+        url = reverse('metrologia:importar_aplicacao_documento')
+        dados = self._planilha([('BA-01', 'Pesar', 'POP.1')])
+        self.client.post(url, {'arquivo': SimpleUploadedFile('p.xlsx', dados)})
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.aplicacao, '')
+        self.client.post(url, {'arquivo': SimpleUploadedFile('p.xlsx', dados), 'aplicar': 'on'})
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.aplicacao, 'Pesar')
+
+    def test_arquivo_invalido(self):
+        r = self.client.post(reverse('metrologia:importar_aplicacao_documento'),
+                             {'arquivo': SimpleUploadedFile('p.xlsx', b'lixo')}, follow=True)
+        self.assertContains(r, 'Não foi possível abrir')

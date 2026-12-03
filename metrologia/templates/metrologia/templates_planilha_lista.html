@@ -65,6 +65,25 @@
     </div>
     {% endif %}
 
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold"><i class="bi bi-upload me-2"></i>Importar Aplicação e Documento de referência de uma planilha preenchida</div>
+        <div class="card-body">
+            <form method="post" enctype="multipart/form-data" action="{% url 'metrologia:importar_aplicacao_documento' %}" class="row g-3 align-items-end">
+                {% csrf_token %}
+                <div class="col-md-5">
+                    <label class="form-label small fw-semibold">Planilha FOR.139 preenchida (.xlsx, todas as abas)</label>
+                    <input type="file" name="arquivo" accept=".xlsx" class="form-control" required>
+                </div>
+                <div class="col-md-5">
+                    <div class="form-check"><input class="form-check-input" type="checkbox" name="aplicar" id="chkAplicar"><label class="form-check-label" for="chkAplicar">Gravar de verdade <span class="text-muted">(desmarcado = só simula)</span></label></div>
+                    <div class="form-check"><input class="form-check-input" type="checkbox" name="sobrescrever" id="chkSobrescrever"><label class="form-check-label" for="chkSobrescrever">Sobrescrever campos já preenchidos</label></div>
+                </div>
+                <div class="col-md-2"><button class="btn btn-outline-primary w-100">Importar</button></div>
+            </form>
+            <div class="form-text mt-2">O instrumento é localizado pelo <strong>Código</strong> (= TAG). Havendo textos diferentes entre as linhas de um mesmo código, vale o mais recente.</div>
+        </div>
+    </div>
+
     {% for t in templates %}
     <div class="card shadow-sm mb-3 {% if not t.ativo %}opacity-75{% endif %}">
         <div class="card-body">

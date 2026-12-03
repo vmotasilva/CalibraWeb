@@ -169,6 +169,7 @@ __all__ = [
     'template_planilha_toggle_view',
     'template_planilha_delete_view',
     'extrair_planilha_controle_view',
+    'importar_aplicacao_documento_view',
 ]
 
 from .templates_etiquetas_views import (
@@ -188,4 +189,5 @@ from .templates_planilha_views import (
     template_planilha_toggle_view,
     template_planilha_delete_view,
     extrair_planilha_controle_view,
+    importar_aplicacao_documento_view,
 )

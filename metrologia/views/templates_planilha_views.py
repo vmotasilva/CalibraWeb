@@ -207,3 +207,31 @@ def extrair_planilha_controle_view(request):
     resp['Content-Disposition'] = f'attachment; filename="{base}_Controle_Calibracao_{sufixo}.xlsx"'
     resp['Access-Control-Expose-Headers'] = 'Content-Disposition'
     return resp
+
+
+@login_required
+@require_POST
+def importar_aplicacao_documento_view(request):
+    """
+    Importa Aplicação e Documento de referência da planilha FOR.139 já preenchida.
+    Sem ``aplicar`` apenas simula (mostra o que seria gravado).
+    """
+    from metrologia.services import importacao_planilha_service as imp
+
+    arquivo = request.FILES.get('arquivo')
+    if not arquivo or not arquivo.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Envie a planilha preenchida em formato Excel (.xlsx).')
+        return redirect(LISTA)
+    aplicar = request.POST.get('aplicar') in ('on', 'true')
+    try:
+        rel = imp.importar(arquivo.read(), aplicar=aplicar,
+                           sobrescrever=request.POST.get('sobrescrever') in ('on', 'true'))
+    except svc.ErroPlanilhaMetrologia as exc:
+        messages.error(request, str(exc))
+        return redirect(LISTA)
+    texto = imp.resumo_texto(rel)
+    if aplicar:
+        messages.success(request, texto)
+    else:
+        messages.info(request, 'SIMULAÇÃO (nada foi gravado). ' + texto)
+    return redirect(LISTA)
