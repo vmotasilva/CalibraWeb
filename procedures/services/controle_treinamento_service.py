@@ -786,12 +786,13 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
     linhas, pessoas, avisos, sem_cpf = [], OrderedDict(), [], OrderedDict()
     for r in qs:
         col, ext, proc = r.colaborador, r.participante_externo, r.procedimento
-        matriculas = set()
+        matriculas, cpf_origem = set(), None
         if col:
             chave, cpf, nome = ('c', col.id), _digitos(col.cpf), col.nome_completo
             if not cpf:  # módulo de Pessoas: documento pessoal do tipo CPF
                 cpf = next((d for d in (_digitos(x.numero_documento) for x in col.documentos.all()
                                         if 'cpf' in (x.tipo_documento or '').lower()) if len(d) == 11), '')
+                cpf_origem = 'documento pessoal (módulo de Pessoas)' if cpf else None
             mat = col.matricula
             matriculas = {_norm_matricula(m) for m in [col.matricula, col.matricula_global,
                                                        *[x.matricula_planilha for x in col.mapeamentos_matricula.all()]] if m}
@@ -816,6 +817,8 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None):
                       'vinculo': None, 'cargo': None, 'centro_custo': None, 'status': None}
             grupo = None
         pessoa['chave'], pessoa['matriculas'] = chave, matriculas
+        pessoa['colaborador_id'] = col.id if col else None
+        pessoa['cpf_origem'] = cpf_origem
         pessoas.setdefault(chave, pessoa)
         if not cpf:
             sem_cpf.setdefault(chave, {'nome': nome or '(sem nome)', 'qtd': 0})['qtd'] += 1
@@ -913,6 +916,35 @@ def verificar_pacote(original: bytes, saida: bytes):
 # ==============================================================================
 # CONCILIAÇÃO COM O ARQUIVO + GERAÇÃO
 # ==============================================================================
+
+def cpf_valido(digitos):
+    """CPF com 11 dígitos, dígitos verificadores corretos e não repetidos."""
+    d = _digitos(digitos)
+    if len(d) != 11 or len(set(d)) == 1:
+        return False
+    for n in (9, 10):
+        soma = sum(int(d[i]) * (n + 1 - i) for i in range(n))
+        if int(d[n]) != (soma * 10 % 11) % 10:
+            return False
+    return True
+
+
+def cpf_formatado(digitos):
+    d = _digitos(digitos).zfill(11)
+    return f'{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}'
+
+
+def propostas_cpf(participantes):
+    """CPFs que o Calibra (cadastro de Pessoas) não tinha e que foram completados nesta extração."""
+    out = []
+    for p in participantes:
+        if p.get('colaborador_id') and p.get('cpf') and p.get('cpf_origem'):
+            d = _digitos(p['cpf']).zfill(11)
+            out.append({'colaborador_id': p['colaborador_id'], 'nome': p['nome'], 'cpf': d, 'cpf_formatado': cpf_formatado(d),
+                        'origem': p['cpf_origem'], 'valido': cpf_valido(d),
+                        'matricula': next(iter(p.get('matriculas') or ()), '')})
+    return out
+
 
 def _chave_cpf(v):
     d = _digitos(v)
@@ -1013,6 +1045,7 @@ def _completar_cpf(dados, existentes, cols, formato):
             continue
         novo = str(achado).zfill(11) if formato == 'texto' else int(achado)
         p['cpf'] = novo
+        p['cpf_origem'] = f'cadastro do arquivo (por {origem})'
         for l in dados['linhas']:
             if l.get('_chave') == p['chave']:
                 l['cpf'] = novo
@@ -1175,7 +1208,8 @@ def preparar(pl, mapa, inicio, fim):
                     l['tipo_colaborador'] = cc
         avisos += _alinhar_com_listas(pl, cfg, cols, dados['linhas'], fixos)
     return {'dados': dados, 'opcoes': opcoes, 'avisos': avisos, 'banco': banco,
-            'completados': _agrupar(completados), 'sugestoes': banco['sugestoes'] if banco else []}
+            'completados': _agrupar(completados), 'sugestoes': banco['sugestoes'] if banco else [],
+            'propostas_cpf': propostas_cpf(dados['participantes'])}
 
 
 def resumo_previa(pl, mapa, inicio, fim):
@@ -1184,6 +1218,7 @@ def resumo_previa(pl, mapa, inicio, fim):
     return {'registros': len(d['linhas']), 'participantes': len(d['participantes']),
             'avisos': prep['avisos'], 'cobertura': cobertura(d, mapa),
             'completados': prep['completados'], 'sugestoes': prep['sugestoes'][:40],
+            'propostas_cpf': prep['propostas_cpf'],
             'banco': ({'modo': b['modo'], 'ja_existiam': b['ja_existiam'], 'atualizados': b['atualizados'],
                        'novos': b['novos'], 'pendencias': b['pendencias']} if b else None)}
 

@@ -474,3 +474,78 @@ class ControleTreinamentoTests(TestCase):
         linha = next(r for r in range(2, 20) if bd.cell(r, 2).value == 'NOVO NO ARQUIVO')
         self.assertEqual((bd.cell(linha, 3).value, bd.cell(linha, 6).value), ('ACME LTDA', 'CLT'))
         self.assertTrue(any(c['origem'] == 'padrão predominante do arquivo' for c in res['completados']))
+
+    # ------------------------------------------------------------------ gravar CPFs no cadastro de Pessoas
+    @staticmethod
+    def _cpf_valido_de(base9):
+        d = [int(c) for c in base9]
+        for n in (9, 10):
+            d.append((sum(d[i] * (n + 1 - i) for i in range(n)) * 10 % 11) % 10)
+        return ''.join(map(str, d))
+
+    def _enviar_template(self, tpl):
+        self.client.login(username='adm', password='pw')
+        self.client.post(reverse('procedures:controle_treinamento_upload'),
+                         {'arquivo': SimpleUploadedFile('FOR.092.R2.xlsx', tpl)})
+
+    def _gravar(self, ids, ini='2026-06-01', fim='2026-06-30'):
+        import json
+        return self.client.post(reverse('procedures:controle_treinamento_gravar_cpfs'),
+                                data=json.dumps({'ids': ids, 'inicio': ini, 'fim': fim}), content_type='application/json')
+
+    def _previa(self):
+        return self.client.get(reverse('procedures:controle_treinamento_previa'),
+                               {'inicio': '2026-06-01', 'fim': '2026-06-30'}).json()
+
+    def test_grava_cpf_completado_no_cadastro_de_pessoas(self):
+        from rh.models import HistoricoColaborador
+        cpf = self._cpf_valido_de('123456789')
+        c = self._colab('GRAVAR POR MATRICULA', '9101'); self._treinou(c, 23)
+        self._enviar_template(self._template_com(banco={2: {'A': int(cpf), 'B': 'OUTRO NOME NO ARQUIVO', 'E': 9101}}))
+        prop = [p for p in self._previa()['propostas_cpf'] if p['colaborador_id'] == c.id]
+        self.assertEqual(len(prop), 1)
+        self.assertEqual((prop[0]['cpf'], prop[0]['valido']), (cpf, True))
+        r = self._gravar([c.id]).json()
+        self.assertEqual((r['gravados'], r['ignorados']), (1, []))
+        c.refresh_from_db()
+        self.assertEqual(c.cpf, f'{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}')       # formato do cadastro de Pessoas
+        h = HistoricoColaborador.objects.get(colaborador=c)
+        self.assertEqual((h.tipo_mudanca, h.registrado_por.username), ('OUTRO', 'adm'))
+        self.assertNotIn(cpf, str(h.dados_novos))                                    # o log não replica o CPF
+        r2 = self._gravar([c.id]).json()                                              # já preenchido: não sobrescreve
+        self.assertEqual(r2['gravados'], 0)
+        self.assertIn('já possui CPF', r2['ignorados'][0]['motivo'])
+
+    def test_nao_grava_cpf_invalido_nem_de_outro_colaborador(self):
+        invalido, repetido = self._colab('CPF INVALIDO', '9102'), self._colab('CPF REPETIDO', '9103')
+        self._treinou(invalido, 23); self._treinou(repetido, 24)
+        self._enviar_template(self._template_com(banco={
+            2: {'A': 12345678900, 'B': 'X', 'E': 9102},                    # dígitos verificadores errados
+            3: {'A': 32998869831, 'B': 'Y', 'E': 9103}}))                  # já é da Maria (self.colab)
+        r = self._gravar([invalido.id, repetido.id]).json()
+        motivos = {i['nome']: i['motivo'] for i in r['ignorados']}
+        self.assertEqual(r['gravados'], 0)
+        self.assertIn('inválido', motivos['CPF INVALIDO'])
+        self.assertIn('outro colaborador', motivos['CPF REPETIDO'])
+        invalido.refresh_from_db(); repetido.refresh_from_db()
+        self.assertFalse(invalido.cpf or repetido.cpf)
+
+    def test_cpf_do_documento_pessoal_tambem_vira_proposta(self):
+        from rh.models import DocumentoPessoal
+        cpf = self._cpf_valido_de('987654321')
+        c = self._colab('PESSOA COM DOC', '9104'); self._treinou(c, 25)
+        DocumentoPessoal.objects.create(colaborador=c, tipo_documento='CPF', numero_documento=cpf)
+        self._enviar_template(self._template_com())
+        prop = {p['colaborador_id']: p for p in self._previa()['propostas_cpf']}
+        self.assertIn('documento pessoal', prop[c.id]['origem'])
+        self.assertEqual(self._gravar([c.id]).json()['gravados'], 1)
+
+    def test_gravar_cpf_exige_permissao(self):
+        c = self._colab('SEM PERMISSAO', '9105'); self._treinou(c, 26)
+        self._enviar_template(self._template_com(banco={2: {'A': int(self._cpf_valido_de('111222333')), 'B': 'Z', 'E': 9105}}))
+        User.objects.create_user('comum', 'c@c.com', 'pw')
+        self.client.login(username='comum', password='pw')
+        self.assertEqual(self._previa()['propostas_cpf'], [])                       # nem enxerga as propostas
+        self.assertEqual(self._gravar([c.id]).status_code, 403)
+        c.refresh_from_db()
+        self.assertFalse(c.cpf)
