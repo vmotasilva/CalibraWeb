@@ -327,10 +327,16 @@ _TREINO_STATUS = {
 }
 
 
-def treinamentos_do_periodo(de: date, ate: date):
+def _chave_treino(titulo, dia):
+    return (" ".join((titulo or "").split()).casefold(), dia)
+
+
+def treinamentos_do_periodo(de: date, ate: date, colaborador=None):
     """Treinamentos do módulo de Procedimentos no intervalo: planejados (data prevista) e registrados (listas de presença).
 
-    Mesmos dados do calendário de treinamentos, no formato das ocorrências da agenda.
+    Mesmos dados do calendário de treinamentos, no formato das ocorrências da agenda, com duas diferenças:
+    o planejamento que já virou lista de presença (mesmo título e dia) não aparece duas vezes, e cada item
+    traz `envolvido`: se o `colaborador` é instrutor ou participante.
     """
     from django.urls import reverse
 
@@ -344,30 +350,54 @@ def treinamentos_do_periodo(de: date, ate: date):
             return (timezone.localtime(valor) if timezone.is_aware(valor) else valor).time()
         return valor
 
-    def ocorrencia(titulo, dia, hora, status, cor, url, id_):
+    def ocorrencia(titulo, dia, hora, status, cor, url, id_, envolvido):
         hora = so_hora(hora)
         return {
             "tipo": "treinamento", "origem": "", "checklist_id": None, "id": id_, "titulo": titulo, "descricao": "", "local": "",
             "escopo": Evento.ESCOPO_COMUM, "cor": cor, "dia": dia, "hora_inicio": hora, "hora_fim": None, "dia_inteiro": hora is None,
             "checklist": False, "checklist_titulo": "", "itens": [], "grupos": [], "feito": False, "recorrente": False,
-            "editavel": False, "href": url, "status": status,
+            "editavel": False, "href": url, "status": status, "envolvido": envolvido,
         }
 
-    saida = []
-    for p in PlanejamentoTreinamento.objects.filter(data_prevista__range=(de, ate)):
+    planejamentos = list(PlanejamentoTreinamento.objects.filter(data_prevista__range=(de, ate)))
+    listas = list(ListaPresenca.objects.filter(data_sessao__range=(de, ate)))
+    meus_planejamentos, minhas_listas = set(), set()
+    if colaborador is not None:
+        meus_planejamentos = set(
+            PlanejamentoTreinamento.objects.filter(data_prevista__range=(de, ate))
+            .filter(Q(instrutor=colaborador) | Q(colaboradores=colaborador))
+            .values_list("pk", flat=True)
+        )
+        filtro = Q(instrutor=colaborador) | Q(registros__colaborador=colaborador)
+        if (colaborador.nome_completo or "").strip():
+            filtro |= Q(instrutor_nome__iexact=colaborador.nome_completo.strip())  # instrutor digitado como texto livre
+        minhas_listas = set(
+            ListaPresenca.objects.filter(data_sessao__range=(de, ate)).filter(filtro).values_list("pk", flat=True)
+        )
+    saida, vistos = [], set()
+    for l in listas:
+        chave = (_chave_treino(l.titulo, l.data_sessao), l.hora_inicio)
+        if chave in vistos:
+            continue  # a mesma sessão cadastrada duas vezes
+        vistos.add(chave)
+        saida.append(ocorrencia(l.titulo, l.data_sessao, l.hora_inicio, "Registrado", "#0aa2c0",
+                                reverse("procedures:lista_presenca_detail", kwargs={"pk": l.pk}), l.pk, l.pk in minhas_listas))
+    registrados = {_chave_treino(l.titulo, l.data_sessao) for l in listas}
+    for p in planejamentos:
+        if p.status != "CANCELADO" and _chave_treino(p.titulo, p.data_prevista) in registrados:
+            continue  # o planejamento já virou lista de presença: o registro é o que vale
         rotulo, cor = _TREINO_STATUS.get(p.status, (p.status, "#6c757d"))
         saida.append(ocorrencia(p.titulo, p.data_prevista, p.horario_previsto, rotulo, cor,
-                                reverse("procedures:detalhe_planejamento", kwargs={"planejamento_id": p.id}), p.id))
-    for l in ListaPresenca.objects.filter(data_sessao__range=(de, ate)):
-        saida.append(ocorrencia(l.titulo, l.data_sessao, l.hora_inicio, "Registrado", "#0aa2c0",
-                                reverse("procedures:lista_presenca_detail", kwargs={"pk": l.pk}), l.pk))
+                                reverse("procedures:detalhe_planejamento", kwargs={"planejamento_id": p.id}), p.id, p.pk in meus_planejamentos))
     return saida
 
 
-def _treinamentos_seguro(de: date, ate: date):
+def _treinamentos_seguro(user, de: date, ate: date):
     """Os treinamentos são um extra: qualquer falha deles não pode derrubar o calendário da agenda."""
     try:
-        return treinamentos_do_periodo(de, ate)
+        from agenda.hierarquia import colaborador_do_usuario
+
+        return treinamentos_do_periodo(de, ate, colaborador=colaborador_do_usuario(user))
     except Exception:
         import logging
 
@@ -381,7 +411,7 @@ def calendario_do_periodo(user, de: date, ate: date, editor=None):
         ocorrencias(user, de, ate, editor=editor)
         + checklists_diarios(user, de, ate)
         + compartilhados_do_periodo(user, de, ate)
-        + _treinamentos_seguro(de, ate)
+        + _treinamentos_seguro(user, de, ate)
     )
     todos.sort(key=lambda o: (o["dia"], o["hora_inicio"] or datetime.min.time(), o["titulo"]))
     return todos
