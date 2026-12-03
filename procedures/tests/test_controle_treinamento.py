@@ -72,7 +72,7 @@ class ControleTreinamentoTests(TestCase):
         saida, resumo = svc.gerar_controle(open(BASE, 'rb').read(), m, date(2026, 6, 1), date(2026, 6, 30))
         self.assertEqual(resumo['registros'], 3)
         self.assertEqual(resumo['participantes'], 3)
-        self.assertEqual(len(resumo['avisos']), 1)  # registro sem CPF
+        self.assertEqual(len(resumo['pendencias']['cpf']), 1)  # colaborador sem CPF: resolvido na tela
         self.assertIsNone(zipfile.ZipFile(io.BytesIO(saida)).testzip())
 
         wb = openpyxl.load_workbook(io.BytesIO(saida))
@@ -265,9 +265,9 @@ class ControleTreinamentoTests(TestCase):
             RegistroTreinamento.objects.create(colaborador=sem_cpf, procedimento=self.proc, tipo='PROCEDIMENTO',
                                                data_treinamento=date(2026, 6, d))
         pl, m = self._mapa_base()
-        avisos = svc.preparar(pl, m, date(2026, 6, 1), date(2026, 6, 30))['avisos']
-        self.assertEqual(len(avisos), 1)
-        self.assertIn('4 treinamentos', avisos[0])
+        cpf = svc.preparar(pl, m, date(2026, 6, 1), date(2026, 6, 30))['pendencias']['cpf']
+        self.assertEqual(len(cpf), 1)
+        self.assertEqual((cpf[0]['nome'], cpf[0]['qtd']), ('SEM CPF', 4))
 
     # ------------------------------------------------------------------ cadastro mestre / referências do arquivo
     def _template_com(self, banco=None, ajusta_controle=None):
@@ -331,7 +331,7 @@ class ControleTreinamentoTests(TestCase):
         self.assertEqual((ws.cell(linha, 15).value, ws.cell(linha, 12).value, ws.cell(linha, 13).value),
                          ('Qualidade', 'Reunião', 'Loft'))            # grafia oficial (Listas / validações)
         self.assertEqual(ws['K4'].value, 'BA - Bahia')                # "ba - bahia" ajustado à aba Listas
-        self.assertTrue(any('Area Que Nao Existe' in a for a in res['avisos']))  # destoa: avisado, não perdido
+        self.assertIn('Area Que Nao Existe', [x['valor'] for x in res['pendencias']['listas']])  # destoa: vira pendência a resolver
 
     def test_facilitador_e_carga_horaria_usam_fontes_alternativas(self):
         from procedures.models import ListaPresenca
@@ -428,7 +428,7 @@ class ControleTreinamentoTests(TestCase):
         c = self._colab('HOMONIMO DA SILVA', '9003'); self._treinou(c, 25)
         tpl = self._template_com(banco={2: {'A': 11111111112, 'B': 'HOMONIMO DA SILVA'}, 3: {'A': 11111111113, 'B': 'HOMONIMO DA SILVA'}})
         prep = self._prep(tpl)
-        self.assertTrue(any('HOMONIMO' in a for a in prep['avisos']))
+        self.assertIn('HOMONIMO DA SILVA', [x['nome'] for x in prep['pendencias']['cpf']])
         self.assertFalse([x for x in prep['completados'] if x['campo'] == 'CPF'])
 
     def test_cpf_vem_do_documento_pessoal_do_modulo_de_pessoas(self):
@@ -461,7 +461,7 @@ class ControleTreinamentoTests(TestCase):
                                         3: {'A': 33333333333, 'B': 'SEM CPF ARQ'}})
         prep = self._prep(tpl, completar_lacunas=False)
         self.assertEqual(prep['completados'], [])
-        self.assertTrue(any('SEM CPF ARQ' in a for a in prep['avisos']))
+        self.assertIn('SEM CPF ARQ', [x['nome'] for x in prep['pendencias']['cpf']])
 
     def test_empresa_e_vinculo_seguem_o_padrao_predominante_do_arquivo(self):
         banco = {r: {'A': 70000000000 + r, 'B': f'PESSOA {r}', 'C': 'ACME LTDA', 'F': 'CLT'} for r in range(2, 9)}
@@ -551,3 +551,99 @@ class ControleTreinamentoTests(TestCase):
         self.assertEqual(self._gravar([c.id]).status_code, 403)
         c.refresh_from_db()
         self.assertFalse(c.cpf)
+
+
+    # ------------------------------------------------------------------ central de pendências (correção definitiva)
+    def _resolver(self, **corpo):
+        import json
+        return self.client.post(reverse('procedures:controle_treinamento_resolver'), data=json.dumps(corpo),
+                                content_type='application/json')
+
+    def test_pendencias_sao_agrupadas_para_resolver(self):
+        pl, m = self._mapa_base()
+        m['fixos'] = {}
+        pend = svc.preparar(pl, m, date(2026, 6, 1), date(2026, 6, 30))['pendencias']
+        self.assertIn('estado_unidade', [f['campo'] for f in pend['fixos']])
+        grupos = {g['grupo']: g for g in pend['registros']}
+        self.assertIn('carga_horaria', grupos['Alinhamento <A&B>']['faltando'])   # reunião sem carga horária no Calibra
+        self.assertEqual(pend['total'], len(pend['fixos']) + len(pend['registros']) + len(pend['cpf']) + len(pend['banco']) + len(pend['listas']))
+
+    def test_resolver_registros_grava_no_calibra_e_lembra_o_padrao(self):
+        self._enviar_template(self._template_com())
+        com_carga = RegistroTreinamento.objects.get(colaborador=self.colab, data_treinamento=date(2026, 6, 4))
+        r = self._resolver(acao='registros', campo='carga_horaria', grupo='Alinhamento <A&B>', valor='1:30',
+                           inicio='2026-06-01', fim='2026-06-30', lembrar=True)
+        self.assertEqual(r.json(), {'ok': True, 'atualizados': 1})
+        self.assertEqual(RegistroTreinamento.objects.get(titulo_treinamento='Alinhamento <A&B>').carga_horaria, '01:30')
+        com_carga.refresh_from_db()
+        self.assertEqual(com_carga.carga_horaria, '01:40')                 # nunca sobrescreve o que já existe
+        t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
+        self.assertEqual(t.mapeamento_campos['padroes']['Alinhamento <A&B>']['carga_horaria'], '01:30')
+        grupos = {g['grupo']: g for g in self._previa()['pendencias']['registros']}
+        self.assertNotIn('carga_horaria', grupos.get('Alinhamento <A&B>', {}).get('faltando', {}))   # pendência sumiu
+        self.assertEqual(self._resolver(acao='registros', campo='carga_horaria', grupo='*', valor='99:99',
+                                        inicio='2026-06-01', fim='2026-06-30').status_code, 400)
+
+    def test_resolver_registros_exige_permissao(self):
+        self._enviar_template(self._template_com())
+        User.objects.create_user('comum', 'c@c.com', 'pw')
+        self.client.login(username='comum', password='pw')
+        r = self._resolver(acao='registros', campo='facilitador', grupo='*', valor='X', inicio='2026-06-01', fim='2026-06-30')
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(RegistroTreinamento.objects.filter(facilitador_fornecedor='X').exists())
+
+    def test_resolver_cpf_manual_valida_e_grava_no_cadastro(self):
+        self._enviar_template(self._template_com())
+        sem_cpf = Colaborador.objects.get(matricula='900')
+        self.assertEqual(self._resolver(acao='cpf', colaborador_id=sem_cpf.id, cpf='123.456.789-00').status_code, 400)   # dígitos errados
+        self.assertEqual(self._resolver(acao='cpf', colaborador_id=sem_cpf.id, cpf='329.988.698-31').status_code, 400)   # é da Maria
+        cpf = self._cpf_valido_de('246813579')
+        r = self._resolver(acao='cpf', colaborador_id=sem_cpf.id, cpf=cpf)
+        self.assertEqual(r.status_code, 200)
+        sem_cpf.refresh_from_db()
+        self.assertEqual(sem_cpf.cpf, f'{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}')
+        self.assertEqual(self._previa()['pendencias']['cpf'], [])
+
+    def test_resolver_complemento_vale_em_toda_extracao(self):
+        self._enviar_template(self._template_com())
+        ext = ParticipanteExterno.objects.get(nome_completo='JOAO EXTERNO')
+        self.assertEqual(self._resolver(acao='complemento', chave=f'e:{ext.id}', campos={'genero': 'Outro'}).status_code, 400)
+        self.assertEqual(self._resolver(acao='complemento', chave='x:1', campos={'genero': 'Masculino'}).status_code, 400)
+        self.assertEqual(self._resolver(acao='complemento', chave=f'e:{ext.id}', campos={'genero': 'Masculino'}).status_code, 200)
+        pend = self._previa()['pendencias']['banco']
+        self.assertNotIn('JOAO EXTERNO', [p['nome'] for p in pend if any(f['campo'] == 'genero' for f in p['faltando'])])
+        r = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
+        bd = openpyxl.load_workbook(io.BytesIO(r.content))['Banco de Dados']
+        gen = {bd.cell(i, 2).value: bd.cell(i, 4).value for i in range(2, 12) if bd.cell(i, 1).value}
+        self.assertEqual(gen['JOAO EXTERNO'], 'Masculino')
+
+    def test_resolver_lista_de_para_e_aceitar(self):
+        RegistroTreinamento.objects.create(colaborador=self.colab, procedimento=self.proc, tipo='PROCEDIMENTO',
+                                           data_treinamento=date(2026, 6, 8), area_conhecimento='Producao Industrial')
+        RegistroTreinamento.objects.create(colaborador=self.colab, procedimento=self.proc, tipo='PROCEDIMENTO',
+                                           data_treinamento=date(2026, 6, 9), area_conhecimento='Spin')
+        self._enviar_template(self._template_com())
+        fora = {x['valor']: x for x in self._previa()['pendencias']['listas']}
+        self.assertEqual(set(fora), {'Producao Industrial', 'Spin'})
+        self.assertTrue(fora['Spin']['pode_adicionar'])
+        self.assertEqual(self._resolver(acao='lista', campo='area_conhecimento', valor='Producao Industrial', destino='Qualidade').status_code, 200)
+        self.assertEqual(self._resolver(acao='lista', campo='area_conhecimento', valor='Spin', aceitar=True).status_code, 200)
+        self.assertEqual(self._resolver(acao='lista', campo='area_conhecimento', valor='Spin').status_code, 400)   # sem escolha
+        self.assertEqual(self._previa()['pendencias']['listas'], [])
+        r = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
+        wb = openpyxl.load_workbook(io.BytesIO(r.content))
+        areas = {wb['Controle de Treinamento'].cell(i, 15).value for i in range(4, 12)}
+        self.assertTrue({'Qualidade', 'Spin'} <= areas)                    # de-para aplicado; aceito mantido
+        listas = {wb['Listas'].cell(i, 3).value for i in range(1, 60)}
+        self.assertIn('Spin', listas)                                      # aceito passa a constar na aba Listas
+
+    def test_resolver_fixos_preenche_a_coluna(self):
+        self._enviar_template(self._template_com())
+        self.assertEqual(self._resolver(acao='fixos', valores={'estado_unidade': 'BA - Bahia', 'metodologia': 'Tradicional', 'xpto': 'z'}).status_code, 200)
+        t = TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO')
+        self.assertEqual(t.mapeamento_campos['fixos'], {'estado_unidade': 'BA - Bahia', 'metodologia': 'Tradicional'})
+        pend = self._previa()['pendencias']
+        self.assertEqual([f['campo'] for f in pend['fixos']], [])
+        r = self.client.get(reverse('procedures:controle_treinamento_gerar'), {'inicio': '2026-06-01', 'fim': '2026-06-30'})
+        ws = openpyxl.load_workbook(io.BytesIO(r.content))['Controle de Treinamento']
+        self.assertEqual((ws['K4'].value, ws['M4'].value), ('BA - Bahia', 'Tradicional'))

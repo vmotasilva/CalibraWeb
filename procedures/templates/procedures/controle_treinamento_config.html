@@ -256,12 +256,130 @@
     // Prévia do período
     var ini = document.getElementById('ctIni'), fim = document.getElementById('ctFim'), out = document.getElementById('ctPrevia');
     if (!ini) return;
+
+    // ---------------------------------------------------------------- Central de pendências (correção definitiva)
+    function esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+    var ROTULOS = { carga_horaria: 'Carga horária', metodologia: 'Metodologia', area_conhecimento: 'Área de conhecimento', facilitador: 'Facilitador' };
+    function opcoesHtml(lista, vazio) { return '<option value="">' + (vazio || 'escolha…') + '</option>' + (lista || []).map(function (o) { return '<option>' + esc(o) + '</option>'; }).join(''); }
+
+    function renderPendencias(d) {
+        var p = d.pendencias; if (!p || !p.total) return '<div class="alert alert-success py-2 mt-2 mb-0"><i class="bi bi-check-circle-fill me-1"></i> Nenhuma pendência: a planilha sairá completa.</div>';
+        var h = '<div class="border border-warning border-2 rounded p-3 mt-3" id="ctPend"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">' +
+            '<strong><i class="bi bi-tools me-1"></i>Resolver antes de gerar</strong><span><span class="badge bg-warning text-dark" id="ctPendBadge">' + p.total + ' pendência(s)</span> ' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" id="ctReavaliar"><i class="bi bi-arrow-repeat"></i> Reavaliar</button></span></div>' +
+            '<div class="text-muted small mb-2">Cada correção é <strong>definitiva</strong>: grava na origem (registros do Calibra, cadastro de Pessoas ou configuração do template) e vale para as próximas extrações.</div>';
+        if (p.fixos.length) {
+            h += '<h6 class="mt-3">Valores fixos</h6>' + p.fixos.map(function (f) {
+                return '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="fixos" data-campo="' + f.campo + '"><span class="small" style="min-width:300px">' + esc(f.label) + ' <span class="text-muted">(' + f.qtd + ' linha(s))</span></span>' +
+                    (f.opcoes && f.opcoes.length ? '<select class="form-select form-select-sm js-valor" style="max-width:260px">' + opcoesHtml(f.opcoes) + '</select>' :
+                        '<input class="form-control form-control-sm js-valor" style="max-width:260px" placeholder="' + esc(f.exemplo) + '">') +
+                    '<button type="button" class="btn btn-sm btn-primary js-salvar">Salvar</button><span class="js-msg small"></span></div>';
+            }).join('');
+        }
+        if (p.registros.length) {
+            var tot = p.totais_registros, bulk = Object.keys(tot).filter(function (c) { return tot[c] > 0; });
+            h += '<h6 class="mt-3">Dados ausentes nos registros de treinamento <span class="text-muted small">(grava nos registros do Calibra)</span></h6>';
+            h += bulk.map(function (c) {
+                return '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="registros" data-campo="' + c + '" data-grupo="*"><span class="small" style="min-width:300px"><strong>Todos</strong> sem ' + ROTULOS[c].toLowerCase() + ' <span class="text-muted">(' + tot[c] + ')</span></span>' +
+                    campoRegistro(c, p.opcoes_campos) + '<button type="button" class="btn btn-sm btn-outline-primary js-salvar">Aplicar a todos</button><span class="js-msg small"></span></div>';
+            }).join('');
+            h += '<div class="small text-muted mt-2 mb-1">Ou por procedimento / reunião:</div><div class="table-responsive" style="max-height:340px;overflow:auto"><table class="table table-sm align-middle mb-0"><tbody>';
+            p.registros.forEach(function (g) {
+                Object.keys(g.faltando).forEach(function (c) {
+                    h += '<tr class="js-pend" data-acao="registros" data-campo="' + c + '" data-grupo="' + esc(g.grupo) + '"><td class="small">' + esc(g.rotulo) + '</td><td class="small text-muted">' + ROTULOS[c] + ' · ' + g.faltando[c] + ' reg.</td><td>' +
+                        campoRegistro(c, p.opcoes_campos) + '</td><td class="small"><label class="mb-0"><input type="checkbox" class="form-check-input js-lembrar" checked> lembrar</label></td>' +
+                        '<td><button type="button" class="btn btn-sm btn-primary js-salvar">Aplicar</button> <span class="js-msg small"></span></td></tr>';
+                });
+            });
+            h += '</tbody></table></div>';
+        }
+        if (p.cpf.length) {
+            h += '<h6 class="mt-3">Colaboradores sem CPF <span class="text-muted small">(grava no cadastro de Pessoas)</span></h6>' + p.cpf.map(function (c) {
+                return '<div class="d-flex gap-2 align-items-center mb-1 js-pend" data-acao="cpf" data-id="' + c.colaborador_id + '"><span class="small" style="min-width:300px">' + esc(c.nome) + ' <span class="text-muted">mat. ' + esc(c.matricula) + ' · ' + c.qtd + ' treinamento(s)</span></span>' +
+                    '<input class="form-control form-control-sm js-valor" style="max-width:190px" placeholder="000.000.000-00" maxlength="14"><button type="button" class="btn btn-sm btn-primary js-salvar">Gravar no cadastro</button><span class="js-msg small"></span></div>';
+            }).join('');
+        }
+        if (p.banco.length) {
+            var comSug = p.banco.filter(function (x) { return x.sugestoes && x.sugestoes.genero; }).length;
+            h += '<h6 class="mt-3">Cadastro do arquivo em branco <span class="text-muted small">(dados que o Calibra não tem; vale em toda extração)</span></h6>' +
+                (comSug ? '<button type="button" class="btn btn-sm btn-outline-success mb-2" id="ctAceitaSug"><i class="bi bi-magic"></i> Aceitar as ' + comSug + ' sugestões de gênero</button>' : '') +
+                '<div style="max-height:340px;overflow:auto">' + p.banco.map(function (b) {
+                    return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-acao="complemento" data-chave="' + b.chave + '"><span class="small" style="min-width:300px">' + esc(b.nome) + '</span>' +
+                        b.faltando.map(function (f) {
+                            if (f.campo === 'genero') return '<select class="form-select form-select-sm js-campo" data-campo="genero" style="max-width:170px"><option value="">Gênero…</option><option' + (b.sugestoes.genero === 'Masculino' ? ' selected' : '') + '>Masculino</option><option' + (b.sugestoes.genero === 'Feminino' ? ' selected' : '') + '>Feminino</option></select>' + (b.sugestoes.genero ? '<span class="small text-muted">sugestão</span>' : '');
+                            return '<input class="form-control form-control-sm js-campo" data-campo="' + f.campo + '" style="max-width:170px" placeholder="' + esc(f.label) + '">';
+                        }).join('') + '<button type="button" class="btn btn-sm btn-primary js-salvar">Salvar</button><span class="js-msg small"></span></div>';
+                }).join('') + '</div>';
+        }
+        if (p.listas.length) {
+            h += '<h6 class="mt-3">Valores fora da lista do arquivo <span class="text-muted small">(escolha o valor da lista ou aceite)</span></h6>' + p.listas.map(function (l) {
+                return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-acao="lista" data-campo="' + l.campo + '" data-valor="' + esc(l.valor) + '"><span class="small" style="min-width:300px">' + esc(l.label) + ': <strong>' + esc(l.valor) + '</strong> <span class="text-muted">(' + l.qtd + ' linha(s))</span></span>' +
+                    '<select class="form-select form-select-sm js-valor" style="max-width:230px">' + opcoesHtml(l.opcoes, 'trocar por…') + '</select>' +
+                    '<button type="button" class="btn btn-sm btn-primary js-salvar">Usar o da lista</button>' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary js-aceitar" title="' + (l.pode_adicionar ? 'Passa a ser válido e é incluído na aba Listas do arquivo gerado' : 'Passa a ser válido nesta configuração') + '">Aceitar como válido</button><span class="js-msg small"></span></div>';
+            }).join('');
+        }
+        return h + '</div>';
+    }
+
+    function campoRegistro(c, opc) {
+        if (c === 'carga_horaria') return '<input class="form-control form-control-sm js-valor" style="max-width:120px" placeholder="hh:mm">';
+        if (opc && opc[c] && opc[c].length) return '<select class="form-select form-select-sm js-valor" style="max-width:240px">' + opcoesHtml(opc[c]) + '</select>';
+        return '<input class="form-control form-control-sm js-valor" style="max-width:240px" placeholder="' + (ROTULOS[c] || '') + '">';
+    }
+
+    function csrf() { return document.querySelector('[name=csrfmiddlewaretoken]').value; }
+    function enviar(corpo) {
+        return fetch("{% url 'procedures:controle_treinamento_resolver' %}", { method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() }, body: JSON.stringify(corpo) }).then(function (r) { return r.json().then(function (j) { j._status = r.status; return j; }); });
+    }
+    function concluir(linha, texto) {
+        linha.classList.add('opacity-50'); linha.querySelectorAll('input,select,button').forEach(function (e) { e.disabled = true; });
+        var m = linha.querySelector('.js-msg'); if (m) { m.className = 'js-msg small text-success ms-1'; m.textContent = '✓ ' + (texto || 'resolvido'); }
+        var b = document.getElementById('ctPendBadge'); if (b) { b.className = 'badge bg-info text-dark'; b.textContent = 'clique em Reavaliar para atualizar'; }
+        if (linha.dataset.grupo === '*') setTimeout(previa, 1200);   // aplicação em massa muda várias linhas de uma vez
+    }
+    function erro(linha, msg) { var m = linha.querySelector('.js-msg'); if (m) { m.className = 'js-msg small text-danger ms-1'; m.textContent = msg; } }
+
+    function bindPendencias(root, d) {
+        var rv = document.getElementById('ctReavaliar'); if (rv) rv.addEventListener('click', function () { previa(); });
+        root.querySelectorAll('.js-pend').forEach(function (linha) {
+            var acao = linha.dataset.acao, salvar = linha.querySelector('.js-salvar'), aceitar = linha.querySelector('.js-aceitar');
+            function corpoBase() { return { inicio: ini.value, fim: fim.value }; }
+            if (salvar) salvar.addEventListener('click', function () {
+                var corpo = corpoBase(), v = (linha.querySelector('.js-valor') || {}).value, ok;
+                if (acao === 'fixos') { corpo.acao = 'fixos'; corpo.valores = {}; corpo.valores[linha.dataset.campo] = v; ok = !!v; }
+                else if (acao === 'registros') { corpo.acao = 'registros'; corpo.campo = linha.dataset.campo; corpo.grupo = linha.dataset.grupo; corpo.valor = v; var lb = linha.querySelector('.js-lembrar'); corpo.lembrar = lb ? lb.checked : false; ok = !!v;
+                    if (ok && linha.dataset.grupo === '*' && !confirm('Aplicar "' + v + '" a TODOS os registros do período sem ' + ROTULOS[corpo.campo].toLowerCase() + '? Isso altera os registros no Calibra.')) return; }
+                else if (acao === 'cpf') { corpo.acao = 'cpf'; corpo.colaborador_id = linha.dataset.id; corpo.cpf = v; ok = !!v; }
+                else if (acao === 'complemento') { corpo.acao = 'complemento'; corpo.chave = linha.dataset.chave; corpo.campos = {}; linha.querySelectorAll('.js-campo').forEach(function (c) { if (c.value) corpo.campos[c.dataset.campo] = c.value; }); ok = Object.keys(corpo.campos).length > 0; }
+                else if (acao === 'lista') { corpo.acao = 'lista'; corpo.campo = linha.dataset.campo; corpo.valor = linha.dataset.valor; corpo.destino = v; ok = !!v; }
+                if (!ok) { erro(linha, 'Preencha o valor.'); return; }
+                salvar.disabled = true;
+                enviar(corpo).then(function (r) { if (r.erro) { erro(linha, r.erro); salvar.disabled = false; } else { concluir(linha, r.atualizados != null ? r.atualizados + ' registro(s)' : null); } })
+                    .catch(function () { erro(linha, 'Erro de rede.'); salvar.disabled = false; });
+            });
+            if (aceitar) aceitar.addEventListener('click', function () {
+                enviar({ acao: 'lista', campo: linha.dataset.campo, valor: linha.dataset.valor, aceitar: true }).then(function (r) { if (r.erro) erro(linha, r.erro); else concluir(linha, 'aceito'); });
+            });
+        });
+        var ac = document.getElementById('ctAceitaSug');
+        if (ac) ac.addEventListener('click', function () {
+            var linhas = Array.prototype.filter.call(root.querySelectorAll('.js-pend[data-acao=complemento]'), function (l) { var s = l.querySelector('select.js-campo'); return s && s.value && !l.classList.contains('opacity-50'); });
+            if (!confirm('Gravar a sugestão de gênero para ' + linhas.length + ' pessoa(s)? Confira os nomes antes; você pode ajustar depois pelo mesmo painel.')) return;
+            ac.disabled = true;
+            Promise.all(linhas.map(function (l) { return enviar({ acao: 'complemento', chave: l.dataset.chave, campos: { genero: l.querySelector('select.js-campo').value } }).then(function (r) { if (!r.erro) concluir(l, 'gravado'); }); })).then(function () { previa(); });
+        });
+    }
+
     function previa() {
         if (!ini.value || !fim.value) return;
         fetch("{% url 'procedures:controle_treinamento_previa' %}?inicio=" + ini.value + "&fim=" + fim.value)
             .then(function (r) { return r.json(); }).then(function (d) {
                 if (d.erro) { out.innerHTML = '<span class="text-danger">' + d.erro + '</span>'; return; }
                 var h = '<strong>' + d.registros + '</strong> treinamento(s) e <strong>' + d.participantes + '</strong> participante(s) no período.';
+                window.ctPendTotal = d.pendencias ? d.pendencias.total : 0;
+                h += renderPendencias(d);
                 if (d.total_avisos) {
                     h += '<div class="alert alert-warning py-2 mt-2 mb-0"><strong>' + d.total_avisos + ' aviso(s):</strong><ul class="mb-0">' +
                         d.avisos.slice(0, 8).map(function (a) { return '<li>' + a.replace(/</g, '&lt;') + '</li>'; }).join('') +
@@ -285,26 +403,11 @@
                         }).join('') + '</tbody></table>' +
                         '<button type="button" class="btn btn-sm btn-primary" id="ctGravaCpf"><i class="bi bi-save me-1"></i>Gravar selecionados no cadastro</button> <span id="ctGravaMsg" class="small ms-2"></span></div>';
                 }
-                if (d.sugestoes && d.sugestoes.length) {
-                    h += '<div class="alert alert-secondary py-2 mt-2 mb-0"><strong>Sugestões (não gravadas)</strong> — preencha no arquivo se concordar:<ul class="mb-0">' +
-                        d.sugestoes.slice(0, 12).map(function (g) {
-                            return '<li>' + g.nome.replace(/</g, '&lt;') + ': <strong>' + g.valor + '</strong> <span class="text-muted">(' + g.campo.replace(/</g, '&lt;') + ', ' + g.motivo + ')</span></li>';
-                        }).join('') + (d.sugestoes.length > 12 ? '<li>…</li>' : '') + '</ul></div>';
-                }
                 if (d.banco) {
                     var b = d.banco;
                     h += '<div class="mt-2"><strong>Banco de Dados:</strong> ' + (b.modo === 'mesclar'
                         ? b.ja_existiam + ' cadastro(s) preservado(s), ' + b.atualizados + ' completado(s) com dados do Calibra e ' + b.novos + ' novo(s).'
                         : b.novos + ' participante(s) gravado(s) (cadastro anterior substituído).') + '</div>';
-                    if (b.pendencias && b.pendencias.length) {
-                        h += '<div class="alert alert-warning py-2 mt-2 mb-0"><strong>Ainda em branco no Banco de Dados do arquivo</strong> (o Calibra não tem esses dados; complete no arquivo):<ul class="mb-0">' +
-                            b.pendencias.map(function (p) {
-                                return '<li><strong>' + p.label.replace(/</g, '&lt;') + '</strong>: ' + p.vazios + ' de ' + p.total + ' — ' +
-                                    p.nomes.slice(0, 6).map(function (n) { return n.replace(/</g, '&lt;'); }).join(', ') + (p.vazios > 6 ? ' …' : '') + '</li>';
-                            }).join('') + '</ul></div>';
-                    } else {
-                        h += '<div class="text-success small">Todos os participantes estão completos no Banco de Dados.</div>';
-                    }
                 }
                 if (d.cobertura && d.cobertura.length) {
                     var lin = d.cobertura.filter(function (c) { return c.total > 0; }).map(function (c) {
@@ -317,6 +420,7 @@
                         '<div class="text-muted">Campos incompletos refletem cadastros sem esse dado no Calibra; complete-os lá para a planilha sair 100%.</div></div>';
                 }
                 out.innerHTML = h;
+                bindPendencias(out, d);
                 var btn = document.getElementById('ctGravaCpf');
                 if (btn) btn.addEventListener('click', function () {
                     var ids = Array.prototype.map.call(document.querySelectorAll('.js-cpf-grava:checked'), function (c) { return parseInt(c.value, 10); });
@@ -348,6 +452,10 @@
             var z = p === 'mes' ? h : p === 'mesant' ? new Date(y, m, 0) : h;
             ini.value = iso(a); fim.value = iso(z); previa();
         });
+    });
+    var formGerar = document.querySelector('form[action*="gerar"]');
+    if (formGerar) formGerar.addEventListener('submit', function (e) {
+        if ((window.ctPendTotal || 0) > 0 && !confirm('Ainda há ' + window.ctPendTotal + ' pendência(s) sem resolver: esses campos sairão em branco ou fora do padrão na planilha. Gerar mesmo assim?')) e.preventDefault();
     });
     ini.addEventListener('change', previa); fim.addEventListener('change', previa); previa();
 })();
