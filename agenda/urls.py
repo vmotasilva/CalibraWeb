@@ -30,6 +30,7 @@ urlpatterns = [
     path("api/notas/ocorrencia/", views.ocorrencia_criar, name="ocorrencia_criar"),
     path("api/itens-avulsos/criar/", views.item_avulso_criar, name="item_avulso_criar"),
     path("api/itens-avulsos/<int:item_id>/excluir/", views.item_avulso_excluir, name="item_avulso_excluir"),
+    path("api/modelos/<int:modelo_id>/", views.api_modelo_detalhe, name="api_modelo_detalhe"),
     path("api/checklists/salvar/", views.checklist_salvar, name="checklist_salvar"),
     path("api/checklists/<int:checklist_id>/", views.api_checklist_detalhe, name="api_checklist_detalhe"),
     path("api/checklists/<int:checklist_id>/excluir/", views.checklist_excluir, name="checklist_excluir"),

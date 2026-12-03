@@ -490,3 +490,33 @@ class SolicitacaoVisao(models.Model):
 
     def __str__(self):
         return f"{self.solicitante} → {self.dono} ({self.status})"
+
+
+class ModeloChecklist(models.Model):
+    """Modelo pronto de checklist, mantido pelo administrador: cada usuário copia para si e ajusta a sua cópia."""
+
+    titulo = models.CharField(max_length=200)
+    descricao = models.TextField(blank=True)
+    ativo = models.BooleanField(default=True)
+    ordem = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["ordem", "titulo"]
+        verbose_name = "modelo de checklist"
+        verbose_name_plural = "modelos de checklist"
+
+    def __str__(self):
+        return self.titulo
+
+
+class ModeloChecklistItem(models.Model):
+    modelo = models.ForeignKey(ModeloChecklist, on_delete=models.CASCADE, related_name="itens")
+    grupo = models.CharField(max_length=120, blank=True, default="", help_text="Agrupamento do item (vazio = sem agrupamento).")
+    texto = models.CharField(max_length=300)
+    ordem = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["ordem", "id"]
+
+    def __str__(self):
+        return self.texto

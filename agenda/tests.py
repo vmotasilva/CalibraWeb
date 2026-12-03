@@ -2066,3 +2066,37 @@ class PedidoDeVisaoTests(TestCase):
         self.client.force_login(self.pede)
         self.assertEqual(self.client.get(reverse("agenda:api_eventos"), {"usuario": self.dono.pk}).status_code, 403)
         self.assertTrue(self._post(self.pede, "agenda:api_visao_solicitar", {"dono": self.dono.pk}).json()["success"])
+
+
+class ModeloChecklistTests(TestCase):
+    def setUp(self):
+        self.u = User.objects.create_user("colab", password="x")
+        self.client.force_login(self.u)
+
+    def test_modelo_do_lider_de_setor_vem_carregado(self):
+        from agenda.models import ModeloChecklist
+
+        m = ModeloChecklist.objects.get(titulo="Rotina diária do líder de setor")
+        self.assertEqual(m.itens.count(), 25)
+        self.assertEqual(m.itens.first().grupo, "Agenda do setor")
+
+    def test_copiar_modelo_cria_checklist_proprio_editavel(self):
+        from agenda.models import Checklist, ModeloChecklist
+
+        m = ModeloChecklist.objects.get(titulo="Rotina diária do líder de setor")
+        dados = self.client.get(reverse("agenda:api_modelo_detalhe", args=[m.pk])).json()["checklist"]
+        self.assertIsNone(dados["id"])
+        dados["itens"] = dados["itens"][:3]  # o usuário altera a sua cópia
+        dados["titulo"] = "Minha rotina"
+        r = self.client.post(reverse("agenda:checklist_salvar"), json.dumps(dados), content_type="application/json")
+        self.assertTrue(r.json()["success"], r.json())
+        c = Checklist.objects.get(titulo="Minha rotina")
+        self.assertEqual((c.criado_por, c.itens.count()), (self.u, 3))
+        self.assertEqual(m.itens.count(), 25)  # o modelo original não muda
+
+    def test_modelo_inativo_nao_e_oferecido(self):
+        from agenda.models import ModeloChecklist
+
+        m = ModeloChecklist.objects.get(titulo="Rotina diária do líder de setor")
+        ModeloChecklist.objects.filter(pk=m.pk).update(ativo=False)
+        self.assertEqual(self.client.get(reverse("agenda:api_modelo_detalhe", args=[m.pk])).status_code, 404)

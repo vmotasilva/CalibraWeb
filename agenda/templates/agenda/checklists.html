@@ -45,6 +45,21 @@
     {% endfor %}
     </div>
 
+    {% if modelos and not so_visao %}
+    <h6 class="mt-4 mb-1"><i class="bi bi-collection me-1"></i>Modelos prontos</h6>
+    <p class="small text-muted mb-2">Use um modelo para criar o seu próprio checklist. A cópia é sua: você pode alterar itens, agrupamentos e periodicidade antes de salvar.</p>
+    <div class="row g-3">
+    {% for m in modelos %}
+        <div class="col-md-6"><div class="card border-primary-subtle shadow-sm h-100"><div class="card-body">
+            <div class="d-flex justify-content-between align-items-start"><h6 class="card-title mb-1">{{ m.titulo }}</h6><span class="badge text-bg-primary-subtle text-primary-emphasis border">Modelo</span></div>
+            {% if m.descricao %}<p class="small text-muted mb-2">{{ m.descricao|truncatechars:140 }}</p>{% endif %}
+            <div class="small text-muted mb-2">{{ m.itens.all|length }} {{ m.itens.all|length|pluralize:"item,itens" }}</div>
+            <button class="btn btn-sm btn-primary ck-modelo" data-id="{{ m.id }}"><i class="bi bi-box-arrow-in-down me-1"></i>Usar este modelo</button>
+        </div></div></div>
+    {% endfor %}
+    </div>
+    {% endif %}
+
     {% if recebidos %}
     <h6 class="mt-4 mb-2"><i class="bi bi-inbox me-1"></i>Recebidos de chefias</h6>
     <div class="row g-3">
@@ -232,7 +247,7 @@
 
     function abrir(c) {
         $("ckErro").classList.add("d-none");
-        $("ckModalTitulo").textContent = c ? "Editar checklist" : "Novo checklist";
+        $("ckModalTitulo").textContent = c && c.id ? "Editar checklist" : "Novo checklist";
         $("ckId").value = c ? c.id : "";
         $("ckTitulo").value = c ? c.titulo : "";
         $("ckDescricao").value = c ? c.descricao : "";
@@ -252,7 +267,7 @@
         if ($("ckBuscaLid")) $("ckBuscaLid").value = "";
         desenharLiderados();
         atualizarDiario();
-        $("ckExcluir").classList.toggle("d-none", !c);
+        $("ckExcluir").classList.toggle("d-none", !(c && c.id));  // cópia/modelo ainda não existe: sem excluir
         $("ckEventos").textContent = c && c.eventos.length ? "Usado em: " + c.eventos.map(e => e.titulo).join(", ") : "";
         desenhar(); modal.show();
     }
@@ -319,6 +334,13 @@
         });
         abrir(c);
         $("ckModalTitulo").textContent = "Duplicar checklist";
+    }));
+    const URL_MODELO = id => "{% url 'agenda:api_modelo_detalhe' 0 %}".replace(/0\/$/, id + "/");
+    document.querySelectorAll(".ck-modelo").forEach(b => b.addEventListener("click", async () => {
+        const j = await (await fetch(URL_MODELO(b.dataset.id), {credentials: "same-origin"})).json();
+        if (!j.success) return;
+        abrir(j.checklist);  // id vazio: salvar cria o checklist do usuário (a cópia), já editável
+        $("ckModalTitulo").textContent = "Novo checklist a partir do modelo";
     }));
     $("ckSalvar").onclick = async () => {
         sincronizar(); absorverNovos();
