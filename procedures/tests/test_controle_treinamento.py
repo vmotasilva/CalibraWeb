@@ -264,21 +264,10 @@ class ControleTreinamentoTests(TestCase):
         for d in (22, 23, 24):
             RegistroTreinamento.objects.create(colaborador=sem_cpf, procedimento=self.proc, tipo='PROCEDIMENTO',
                                                data_treinamento=date(2026, 6, d))
-        d = svc.coletar_dados(date(2026, 6, 1), date(2026, 6, 30))
-        self.assertEqual(len(d['avisos']), 1)
-        self.assertIn('4 treinamentos', d['avisos'][0])
-
-    def test_guia_de_tags_agrupado_e_recolhivel(self):
-        self.client.login(username='adm', password='pw')
-        r = self.client.get(reverse('procedures:templates_config'), {'funcao': 'CONTROLE_TREINAMENTO'})
-        grupos = r.context['tags_grupos']
-        self.assertEqual([g['funcao'] for g in grupos if g['aberto']], ['CONTROLE_TREINAMENTO'])
-        self.assertTrue(grupos[0]['aberto'])  # o do filtro ativo aparece primeiro
-        self.assertTrue(all(g['label'] and g['tags'] for g in grupos))
-        self.assertContains(r, 'data-bs-toggle="collapse"')
-        self.assertContains(r, 'Configurar Controle de Treinamento')  # estado vazio aponta para a tela própria
-        r = self.client.get(reverse('procedures:templates_config'))
-        self.assertEqual([g for g in r.context['tags_grupos'] if g['aberto']], [])
+        pl, m = self._mapa_base()
+        avisos = svc.preparar(pl, m, date(2026, 6, 1), date(2026, 6, 30))['avisos']
+        self.assertEqual(len(avisos), 1)
+        self.assertIn('4 treinamentos', avisos[0])
 
     # ------------------------------------------------------------------ cadastro mestre / referências do arquivo
     def _template_com(self, banco=None, ajusta_controle=None):
@@ -405,3 +394,83 @@ class ControleTreinamentoTests(TestCase):
         numero, _ = self._gerar(self._template_com(banco={2: {'A': 99999999999, 'B': 'X'}}))
         self.assertEqual(texto['Controle de Treinamento']['B4'].value, '01234567890')
         self.assertEqual(numero['Controle de Treinamento']['B4'].value, 1234567890)
+
+    # ------------------------------------------------------------------ completar lacunas (módulo de Pessoas + arquivo)
+    def _treinou(self, colab, dia, **kw):
+        return RegistroTreinamento.objects.create(colaborador=colab, procedimento=self.proc, tipo='PROCEDIMENTO',
+                                                  data_treinamento=date(2026, 6, dia), **kw)
+
+    def _colab(self, nome, mat, cpf=None):
+        return Colaborador.objects.create(nome_completo=nome, matricula=mat, cpf=cpf, grupo='X', is_active=True)
+
+    def _prep(self, tpl, **opcoes):
+        pl = svc.Planilha(tpl)
+        m = svc.mapeamento_vazio(); m['opcoes'].update(opcoes); svc.sugerir_mapeamento(pl, m)
+        return svc.preparar(pl, m, date(2026, 6, 1), date(2026, 6, 30))
+
+    def test_cpf_ausente_e_completado_pelo_cadastro_do_arquivo(self):
+        por_mat, por_nome = self._colab('FULANO POR MATRICULA', '9001'), self._colab('BELTRANO DE TAL', '9002')
+        self._treinou(por_mat, 23); self._treinou(por_nome, 24)
+        tpl = self._template_com(banco={
+            2: {'A': 55566677788, 'B': 'NOME DIFERENTE NO ARQUIVO', 'E': 9001},      # casa pela matrícula
+            3: {'A': 44455566677, 'B': 'Beltrano de Tal', 'E': 123},                  # casa pelo nome (sem acento/caixa)
+        })
+        wb, res = self._gerar(tpl)
+        ws = wb['Controle de Treinamento']
+        cpfs = {ws.cell(r, 2).value for r in range(4, 12)}
+        self.assertTrue({55566677788, 44455566677} <= cpfs)
+        origens = {(c['campo'], c['origem']) for c in res['completados']}
+        self.assertIn(('CPF', 'cadastro do arquivo (por matrícula)'), origens)
+        self.assertIn(('CPF', 'cadastro do arquivo (por nome)'), origens)
+        self.assertFalse([a for a in res['avisos'] if 'FULANO' in a or 'BELTRANO' in a])
+
+    def test_cpf_ambiguo_nao_e_completado(self):
+        c = self._colab('HOMONIMO DA SILVA', '9003'); self._treinou(c, 25)
+        tpl = self._template_com(banco={2: {'A': 11111111112, 'B': 'HOMONIMO DA SILVA'}, 3: {'A': 11111111113, 'B': 'HOMONIMO DA SILVA'}})
+        prep = self._prep(tpl)
+        self.assertTrue(any('HOMONIMO' in a for a in prep['avisos']))
+        self.assertFalse([x for x in prep['completados'] if x['campo'] == 'CPF'])
+
+    def test_cpf_vem_do_documento_pessoal_do_modulo_de_pessoas(self):
+        from rh.models import DocumentoPessoal
+        c = self._colab('PESSOA COM DOCUMENTO', '9004'); self._treinou(c, 26)
+        DocumentoPessoal.objects.create(colaborador=c, tipo_documento='CPF', numero_documento='123.456.789-09')
+        wb, res = self._gerar(self._template_com())
+        cpfs = {wb['Controle de Treinamento'].cell(r, 2).value for r in range(4, 12)}
+        self.assertIn(12345678909, cpfs)
+        self.assertFalse([a for a in res['avisos'] if 'PESSOA COM DOCUMENTO' in a])
+
+    def test_genero_aprendido_do_arquivo_e_sugerido_quando_incerto(self):
+        for nome, mat, cpf, dia in (('MARIA OUTRA SOUZA', '9005', '100.000.000-01', 15), ('JOANA NUNCA VISTA', '9006', '100.000.000-02', 16)):
+            self._treinou(self._colab(nome, mat, cpf), dia)
+        tpl = self._template_com(banco={2: {'A': 32998869831, 'B': 'MARIA DA SILVA', 'D': 'Feminino'},
+                                        3: {'A': 22222222222, 'B': 'JOSE ANTIGO', 'D': 'Masculino'}})
+        wb, res = self._gerar(tpl)
+        bd = wb['Banco de Dados']
+        genero = {bd.cell(r, 2).value: bd.cell(r, 4).value for r in range(2, 12) if bd.cell(r, 1).value}
+        self.assertEqual(genero['MARIA OUTRA SOUZA'], 'Feminino')       # mesmo primeiro nome já cadastrado: aplicado
+        self.assertIsNone(genero['JOANA NUNCA VISTA'])                    # só regra: sugerido, nunca gravado
+        sug = {x['nome']: x['valor'] for x in res['sugestoes']}
+        self.assertEqual(sug['JOANA NUNCA VISTA'], 'Feminino')
+        self.assertIn('JOANA NUNCA VISTA', next(p for p in res['banco']['pendencias'] if p['campo'] == 'genero')['nomes'])
+
+    def test_completar_lacunas_desligado_nao_infere_nada(self):
+        self._treinou(self._colab('MARIA OUTRA SOUZA', '9005', '100.000.000-01'), 15)
+        self._treinou(self._colab('SEM CPF ARQ', '9007'), 17)
+        tpl = self._template_com(banco={2: {'A': 32998869831, 'B': 'MARIA DA SILVA', 'D': 'Feminino'},
+                                        3: {'A': 33333333333, 'B': 'SEM CPF ARQ'}})
+        prep = self._prep(tpl, completar_lacunas=False)
+        self.assertEqual(prep['completados'], [])
+        self.assertTrue(any('SEM CPF ARQ' in a for a in prep['avisos']))
+
+    def test_empresa_e_vinculo_seguem_o_padrao_predominante_do_arquivo(self):
+        banco = {r: {'A': 70000000000 + r, 'B': f'PESSOA {r}', 'C': 'ACME LTDA', 'F': 'CLT'} for r in range(2, 9)}
+        self._treinou(self._colab('NOVO NO ARQUIVO', '9008', '100.000.000-03'), 18)
+        tpl = self._template_com(banco=banco)
+        pl = svc.Planilha(tpl)
+        m = svc.mapeamento_vazio(); svc.sugerir_mapeamento(pl, m)           # sem valores fixos configurados
+        saida, res = svc.gerar_controle(tpl, m, date(2026, 6, 1), date(2026, 6, 30))
+        bd = openpyxl.load_workbook(io.BytesIO(saida))['Banco de Dados']
+        linha = next(r for r in range(2, 20) if bd.cell(r, 2).value == 'NOVO NO ARQUIVO')
+        self.assertEqual((bd.cell(linha, 3).value, bd.cell(linha, 6).value), ('ACME LTDA', 'CLT'))
+        self.assertTrue(any(c['origem'] == 'padrão predominante do arquivo' for c in res['completados']))

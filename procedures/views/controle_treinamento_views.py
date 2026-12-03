@@ -137,6 +137,7 @@ def controle_config_view(request):
         elif acao == 'salvar_fixos':
             for k in svc.FIXOS:
                 mapa['fixos'][k] = request.POST.get(f'fixo__{k}', '').strip()
+            mapa['opcoes']['completar_lacunas'] = request.POST.get('completar_lacunas') == 'on'
             modo = request.POST.get('banco_modo', 'mesclar')
             mapa['opcoes']['banco_modo'] = modo if modo in ('mesclar', 'substituir') else 'mesclar'
             t.mapeamento_campos = mapa
