@@ -183,8 +183,11 @@
 
     async function carregar() {
         const [a, b] = intervalo();
-        const r = await fetch(URLS.eventos + "?inicio=" + iso(a) + "&fim=" + iso(b) + (ALVO ? "&usuario=" + ALVO : ""), {credentials: "same-origin"});
-        const j = await r.json();
+        let j = {success: false};
+        try {
+            const r = await fetch(URLS.eventos + "?inicio=" + iso(a) + "&fim=" + iso(b) + (ALVO ? "&usuario=" + ALVO : ""), {credentials: "same-origin"});
+            j = await r.json();
+        } catch (e) { /* falha de rede ou resposta inválida: o calendário ainda é desenhado, vazio */ }
         eventos = j.success ? j.eventos : [];
         desenhar();
     }

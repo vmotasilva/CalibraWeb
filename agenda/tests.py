@@ -2113,3 +2113,19 @@ class TreinamentosNoCalendarioTests(TestCase):
         ocs = treinamentos_do_periodo(hoje, hoje + timedelta(days=7))
         self.assertEqual([(o["titulo"], o["status"], o["tipo"]) for o in ocs], [("Treino X", "Confirmado", "treinamento")])
         self.assertIn("planejamentos", ocs[0]["href"])
+
+    def test_horario_datetime_do_planejamento_nao_quebra_a_ordenacao_do_calendario(self):
+        from datetime import time
+
+        from agenda.services import calendario_do_periodo
+        from procedures.models import PlanejamentoTreinamento
+
+        u = User.objects.create_user("cal", password="x")
+        hoje = timezone.localdate()
+        PlanejamentoTreinamento.objects.create(
+            titulo="Com hora", data_prevista=hoje, horario_previsto=timezone.make_aware(datetime.combine(hoje, time(16, 30)))
+        )
+        Evento.objects.create(titulo="Evento", criado_por=u, inicio=timezone.now())
+        ocs = calendario_do_periodo(u, hoje, hoje)  # mistura eventos (time) e treinamentos: não pode dar TypeError
+        treino = next(o for o in ocs if o["tipo"] == "treinamento")
+        self.assertEqual(treino["hora_inicio"], time(16, 30))

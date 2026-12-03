@@ -336,7 +336,16 @@ def treinamentos_do_periodo(de: date, ate: date):
 
     from procedures.models import ListaPresenca, PlanejamentoTreinamento
 
+    def so_hora(valor):
+        """Hora do dia (time) de um time ou datetime; vazio se não houver."""
+        if not valor:
+            return None
+        if isinstance(valor, datetime):
+            return (timezone.localtime(valor) if timezone.is_aware(valor) else valor).time()
+        return valor
+
     def ocorrencia(titulo, dia, hora, status, cor, url, id_):
+        hora = so_hora(hora)
         return {
             "tipo": "treinamento", "origem": "", "checklist_id": None, "id": id_, "titulo": titulo, "descricao": "", "local": "",
             "escopo": Evento.ESCOPO_COMUM, "cor": cor, "dia": dia, "hora_inicio": hora, "hora_fim": None, "dia_inteiro": hora is None,
@@ -355,13 +364,24 @@ def treinamentos_do_periodo(de: date, ate: date):
     return saida
 
 
+def _treinamentos_seguro(de: date, ate: date):
+    """Os treinamentos são um extra: qualquer falha deles não pode derrubar o calendário da agenda."""
+    try:
+        return treinamentos_do_periodo(de, ate)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("Falha ao carregar treinamentos para o calendário da agenda")
+        return []
+
+
 def calendario_do_periodo(user, de: date, ate: date, editor=None):
     """Tudo o que o calendário pode mostrar: eventos, checklists recorrentes (próprios e recebidos), prazos dos de grupo e treinamentos."""
     todos = (
         ocorrencias(user, de, ate, editor=editor)
         + checklists_diarios(user, de, ate)
         + compartilhados_do_periodo(user, de, ate)
-        + treinamentos_do_periodo(de, ate)
+        + _treinamentos_seguro(de, ate)
     )
     todos.sort(key=lambda o: (o["dia"], o["hora_inicio"] or datetime.min.time(), o["titulo"]))
     return todos
