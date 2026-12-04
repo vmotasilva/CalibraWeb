@@ -673,9 +673,8 @@ def categoria_bulk_update_frequencia_view(request, categoria_id):
         atualizados = 0
         
         for instrumento in instrumentos:
-            # Atualizar a frequÃªncia do instrumento
-            frequencia_anterior = instrumento.frequencia_meses
-            instrumento.frequencia_meses = nova_frequencia
+            # O instrumento passa a herdar a periodicidade da categoria (sem valor próprio)
+            instrumento.frequencia_meses = None
             
             # Recalcular prÃ³xima calibraÃ§Ã£o baseado na Ãºltima
             ultimo_historico = HistoricoCalibracao.objects.filter(
@@ -691,7 +690,7 @@ def categoria_bulk_update_frequencia_view(request, categoria_id):
             atualizados += 1
         
         if atualizados > 0:
-            mensagem += f' {atualizados} instrumento(s) tiveram suas frequÃªncias atualizadas com recÃ¡lculo de prÃ³ximas datas.'
+            mensagem += f' {atualizados} instrumento(s) passaram a usar a periodicidade da categoria, com recÃ¡lculo das prÃ³ximas datas.'
         else:
             mensagem += ' Nenhum instrumento ativo encontrado para atualizar.'
     

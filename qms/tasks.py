@@ -371,13 +371,14 @@ def import_historico_task(job_id, filepath):
                 prox = None
                 if dt_cal:
                     try:
-                        if inst.frequencia_meses and int(inst.frequencia_meses) > 0:
+                        meses_freq = int(inst.frequencia_efetiva_meses or 0)
+                        if meses_freq > 0:
                             try:
                                 from dateutil.relativedelta import relativedelta
-                                prox = dt_cal + relativedelta(months=+int(inst.frequencia_meses))
+                                prox = dt_cal + relativedelta(months=+meses_freq)
                             except Exception:
                                 from datetime import timedelta
-                                prox = dt_cal + timedelta(days=int(inst.frequencia_meses) * 30)
+                                prox = dt_cal + timedelta(days=meses_freq * 30)
                     except Exception:
                         prox = None
 
@@ -473,7 +474,7 @@ def import_historico_task(job_id, filepath):
                         inst.data_ultima_calibracao = max(filter(None, [inst.data_ultima_calibracao, dt_cal])) if inst.data_ultima_calibracao else dt_cal
                     if prox:
                         inst.data_proxima_calibracao = prox
-                    elif dt_cal and inst.frequencia_meses:
+                    elif dt_cal and inst.frequencia_efetiva_meses:
                         # fallback computed above already handled
                         pass
                     fields = [f for f in ['data_ultima_calibracao','data_proxima_calibracao'] if getattr(inst, f) is not None]

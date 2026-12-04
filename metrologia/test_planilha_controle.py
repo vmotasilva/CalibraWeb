@@ -253,6 +253,50 @@ class GeracaoPlanilhaTests(_Base):
         self.assertEqual(ws2['AD7'].value, '-')
         self.assertEqual(ws2['AA6'].value, '=IF(Y6="","-",Y6+Z6)')
 
+    def test_restricao_parcial_x_reprovado_total(self):
+        inst = self.instrumento('MC-02', self.cat_bal)
+        fa = FaixaMedicao.objects.create(instrumento=inst, unidade=self.kg, valor_minimo=0,
+                                         valor_maximo=20, tolerancia_mais_menos=Decimal('0.1'))
+        fb = FaixaMedicao.objects.create(instrumento=inst, unidade=self.kg, valor_minimo=20,
+                                         valor_maximo=50, tolerancia_mais_menos=Decimal('0.1'))
+
+        def calibra(dia, erros):
+            h = HistoricoCalibracao.objects.create(
+                instrumento=inst, data_calibracao=dia, numero_certificado=f'X{dia.year}')
+            for fx, e in zip((fa, fb), erros):
+                ResultadoFaixaCalibracao.objects.create(
+                    historico=h, faixa=fx, valor_minimo=fx.valor_minimo, valor_maximo=fx.valor_maximo,
+                    tolerancia=Decimal('0.1'), erro=Decimal(e), incerteza=Decimal('0.01'))
+        calibra(date(2024, 1, 1), ('5', '0.01'))   # só a 1ª faixa reprovada -> Restrição
+        calibra(date(2025, 1, 1), ('5', '5'))      # todas reprovadas -> Reprovado
+        ws = self._gera([self.cat_bal])[0]['Equipamento Balança']
+        self.assertEqual([ws[f'AD{r}'].value for r in (6, 7, 8, 9)],
+                         ['Restrição', '-', 'Reprovado', 'Reprovado'])
+        self.assertEqual(ws['AE6'].value, '0 a 20')
+        self.assertIsNone(ws['AE7'].value)
+        self.assertIsNone(ws['AE8'].value)
+
+    def test_proxima_data_cadastrada_diferente_vira_data_fixa(self):
+        inst = self.instrumento('BA-01', self.cat_bal)
+        HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 1, 10),
+                                           numero_certificado='A1')  # próxima = +12 meses (padrão)
+        HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 6, 10),
+                                           numero_certificado='A2', proxima_calibracao=date(2025, 9, 1))
+        ws = self._gera([self.cat_bal])[0]['Equipamento Balança']
+        self.assertEqual(ws['U6'].value, '=EDATE(R6,12)')
+        self.assertEqual(ws['U7'].value.date(), date(2025, 9, 1))
+
+    def test_instrumentos_sem_categoria_vao_para_aba_propria(self):
+        Instrumento.objects.create(tag='ZZ-01', descricao='Sem cat')
+        self.instrumento('BA-01', self.cat_bal)
+        wb, resumo = svc.gerar_planilha(self.template, [self.cat_bal], incluir_sem_categoria=True)
+        wb = openpyxl.load_workbook(io.BytesIO(wb))
+        self.assertEqual(wb.sheetnames, ['Equipamento Balança', 'Equipamento Sem categoria'])
+        self.assertEqual(wb['Equipamento Sem categoria']['B6'].value, 'ZZ-01')
+        self.assertEqual(wb['Equipamento Balança']['B6'].value, 'BA-01')
+        wb2, _ = svc.gerar_planilha(self.template, [self.cat_bal])  # sem a opção, não entra
+        self.assertEqual(openpyxl.load_workbook(io.BytesIO(wb2)).sheetnames, ['Equipamento Balança'])
+
     def test_nome_da_aba_respeita_limite_e_unicidade(self):
         a = CategoriaInstrumento.objects.create(nome='Medidor de Partículas Aerotransportadas')
         b = CategoriaInstrumento.objects.create(nome='Medidor de Partículas Aerotransportadas 2')
@@ -306,6 +350,16 @@ class ViewsPlanilhaTests(_Base):
         wb = openpyxl.load_workbook(io.BytesIO(r.content))
         self.assertEqual(len(wb.sheetnames), 2)
         self.assertIsNone(wb['Equipamento Balança']['B6'].value)
+
+    def test_extrair_todas_inclui_sem_categoria_e_selecao_so_se_pedido(self):
+        Instrumento.objects.create(tag='ZZ-01', descricao='Sem cat')
+        url = reverse('metrologia:extrair_planilha_controle')
+        wb = openpyxl.load_workbook(io.BytesIO(self.client.get(url).content))
+        self.assertIn('Equipamento Sem categoria', wb.sheetnames)
+        r = self.client.get(url, {'categorias': str(self.cat_bal.id)})
+        self.assertNotIn('Equipamento Sem categoria', openpyxl.load_workbook(io.BytesIO(r.content)).sheetnames)
+        r = self.client.get(url, {'categorias': str(self.cat_bal.id), 'sem_categoria': '1'})
+        self.assertIn('Equipamento Sem categoria', openpyxl.load_workbook(io.BytesIO(r.content)).sheetnames)
 
     def test_extrair_sem_template_redireciona(self):
         TemplatePlanilhaMetrologia.objects.all().delete()
@@ -404,3 +458,68 @@ class ImportacaoAplicacaoDocumentoTests(_Base):
         r = self.client.post(reverse('metrologia:importar_aplicacao_documento'),
                              {'arquivo': SimpleUploadedFile('p.xlsx', b'lixo')}, follow=True)
         self.assertContains(r, 'Não foi possível abrir')
+
+
+class FrequenciaHerdaCategoriaTests(_Base):
+    def test_instrumento_sem_frequencia_herda_da_categoria(self):
+        self.cat_bal.frequencia_calibracao_meses = 6
+        self.cat_bal.save()
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal)
+        self.assertIsNone(inst.frequencia_meses)
+        self.assertEqual(inst.frequencia_efetiva_meses, 6)
+        inst.frequencia_meses = 3
+        self.assertEqual(inst.frequencia_efetiva_meses, 3)  # valor próprio vence
+        sem_cat = Instrumento.objects.create(tag='ZZ-01', descricao='y')
+        self.assertEqual(sem_cat.frequencia_efetiva_meses, 12)
+
+    def test_proxima_data_do_historico_usa_periodicidade_da_categoria(self):
+        self.cat_bal.frequencia_calibracao_meses = 6
+        self.cat_bal.save()
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal)
+        h = HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 1, 10),
+                                               numero_certificado='A1')
+        self.assertEqual(h.proxima_calibracao, date(2025, 7, 10))
+        inst.refresh_from_db()
+        self.assertEqual(inst.data_proxima_calibracao, date(2025, 7, 10))
+
+    def test_planilha_usa_frequencia_da_categoria_no_edate_e_no_texto(self):
+        self.cat_bal.frequencia_calibracao_meses = 6
+        self.cat_bal.save()
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal)
+        HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 1, 10),
+                                           numero_certificado='A1')
+        dados, _ = svc.gerar_planilha(self.template, [self.cat_bal])
+        ws = openpyxl.load_workbook(io.BytesIO(dados))['Equipamento Balança']
+        self.assertEqual(ws['P6'].value, 'Semestral')
+        self.assertEqual(ws['U6'].value, '=EDATE(R6,6)')  # sem data fixa: bate com a automação
+
+    def test_categoria_com_nova_frequencia_aplicada_aos_instrumentos_faz_herdar(self):
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal,
+                                          frequencia_meses=12)
+        HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 1, 10),
+                                           numero_certificado='A1')
+        r = self.client.post(
+            reverse('metrologia:categoria_bulk_update_frequencia', args=[self.cat_bal.id]),
+            {'frequencia_calibracao_meses': '4', 'aplicar_instrumentos': 'on'})
+        self.assertEqual(r.status_code, 302)
+        inst.refresh_from_db()
+        self.assertIsNone(inst.frequencia_meses)
+        self.assertEqual(inst.frequencia_efetiva_meses, 4)
+        self.assertEqual(inst.data_proxima_calibracao, date(2025, 5, 10))
+
+    def test_edicao_com_campo_vazio_volta_a_herdar(self):
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal,
+                                          frequencia_meses=3)
+        from importlib import import_module
+        migra = import_module('metrologia.migrations.0051_instrumento_herdar_frequencia_categoria')
+        self.cat_bal.frequencia_calibracao_meses = 3
+        self.cat_bal.save()
+        from django.apps import apps
+        migra.herdar(apps, None)
+        inst.refresh_from_db()
+        self.assertIsNone(inst.frequencia_meses)  # igual à categoria -> herda
+        outra = Instrumento.objects.create(tag='BA-02', descricao='x', categoria=self.cat_bal,
+                                           frequencia_meses=24)
+        migra.herdar(apps, None)
+        outra.refresh_from_db()
+        self.assertEqual(outra.frequencia_meses, 24)  # valor próprio diferente é preservado

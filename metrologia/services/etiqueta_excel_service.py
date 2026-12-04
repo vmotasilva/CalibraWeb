@@ -208,7 +208,7 @@ def get_instrumento_tag_dict(inst, index=None):
 
     setor_nome = inst.setor.nome if inst.setor else ""
     resp_nome = inst.responsavel.nome_completo if inst.responsavel else ""
-    freq_str = f"{inst.frequencia_meses} meses" if inst.frequencia_meses else ""
+    freq_str = f"{inst.frequencia_efetiva_meses} meses" if inst.frequencia_efetiva_meses else ""
 
     data_map = {
         '{{TAG}}': inst.tag or "",

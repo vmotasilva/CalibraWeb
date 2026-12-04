@@ -32,6 +32,7 @@ from copy import copy
 from datetime import date, datetime
 
 import openpyxl
+from dateutil.relativedelta import relativedelta
 from openpyxl.formatting.formatting import ConditionalFormattingList
 from openpyxl.formula.translate import Translator
 from openpyxl.worksheet.formula import ArrayFormula
@@ -105,9 +106,9 @@ _c('resultado_escolhido', 'Resultado escolhido para análise',
 _c('analise', 'Análise resultado do certificado', ['analise resultado do certificado'], 'AC',
    origem='formula')
 _c('restricao_status', 'Reprovado / Restrição — Status', ['status'], 'AD',
-   ajuda='"Reprovado" quando a faixa foi reprovada; senão "-"')
+   ajuda='"Reprovado" se todas as faixas da calibração foram reprovadas; "Restrição" se só algumas; senão "-"')
 _c('restricao_faixa', 'Reprovado / Restrição — Faixa de restrição',
-   ['faixa de restricao'], 'AE', origem='manual')
+   ['faixa de restricao'], 'AE', ajuda='Faixa reprovada, quando o status é "Restrição"')
 _c('verificacao', 'Verificação (sem cálculo de EME/EMA)',
    ['verificacao sem calculo de eme e ema', 'verificacao'], 'AF', origem='manual')
 _c('observacoes', 'OBSERVAÇÕES', ['observacoes'], 'AG')
@@ -267,9 +268,9 @@ def linhas_do_instrumento(inst):
         'modelo': inst.modelo,
         'serie': inst.serie,
         'requerimento': inst.get_acao_display(),
-        'frequencia': texto_frequencia(inst.frequencia_meses),
+        'frequencia': texto_frequencia(inst.frequencia_efetiva_meses),
         'status_equipamento': 'Ativo' if inst.ativo else 'Inativo',
-        '_freq_meses': inst.frequencia_meses,
+        '_freq_meses': inst.frequencia_efetiva_meses,
     }
     faixas = list(inst.faixas.select_related('unidade').order_by('valor_minimo', 'valor_maximo'))
     historicos = list(
@@ -300,6 +301,7 @@ def linhas_do_instrumento(inst):
             'observacoes': h.observacoes or None,
             'data_avaliacao': h.data_aprovacao,
             'responsavel': h.responsavel,
+            '_proxima_fixa': _proxima_divergente(h, inst.frequencia_efetiva_meses),
         })
         resultados = sorted(
             h.resultados_faixa.all(),
@@ -311,9 +313,10 @@ def linhas_do_instrumento(inst):
             linha['tolerancia'] = _num(h.tolerancia_usada)
             if len(faixas) == 1:
                 linha.update(_dados_faixa(faixas[0]))
-            linha['restricao_status'] = '-'
+            linha['restricao_status'] = 'Reprovado' if h.resultado == 'REPROVADO' else '-'
             linhas.append(linha)
             continue
+        reprovadas = sum(1 for r in resultados if r.resultado == 'REPROVADO')
         for r in resultados:
             linha = dict(comuns)
             if r.faixa_id:
@@ -324,9 +327,25 @@ def linhas_do_instrumento(inst):
             linha['tolerancia'] = _num(r.tolerancia)
             linha['erro'] = _num(r.erro)
             linha['incerteza'] = _num(r.incerteza)
-            linha['restricao_status'] = 'Reprovado' if r.resultado == 'REPROVADO' else '-'
+            if r.resultado != 'REPROVADO':
+                linha['restricao_status'] = '-'
+            elif reprovadas == len(resultados):
+                linha['restricao_status'] = 'Reprovado'
+            else:
+                linha['restricao_status'] = 'Restrição'
+                linha['restricao_faixa'] = linha.get('faixa_indicacao')
             linhas.append(linha)
     return linhas
+
+
+def _proxima_divergente(h, meses):
+    """Próxima data cadastrada no histórico quando difere de última + frequência (senão None)."""
+    if not h.proxima_calibracao:
+        return None
+    if not meses:
+        return h.proxima_calibracao
+    esperada = h.data_calibracao + relativedelta(months=int(meses))
+    return h.proxima_calibracao if h.proxima_calibracao != esperada else None
 
 
 def _dados_faixa(fx):
@@ -455,12 +474,21 @@ def _escrever_linha(ws, row, linha, mapa):
     letra_ult = mapa.get('data_ultima')
     if letra_prox and letra_ult and linha.get('data_ultima'):
         meses = linha.get('_freq_meses')
-        if meses:
+        if linha.get('_proxima_fixa'):
+            ws[f'{letra_prox}{row}'] = linha['_proxima_fixa']
+            ws[f'{letra_prox}{row}'].number_format = 'dd/mm/yyyy'
+        elif meses:
             ws[f'{letra_prox}{row}'] = f'=EDATE({letra_ult}{row},{int(meses)})'
             ws[f'{letra_prox}{row}'].number_format = 'dd/mm/yyyy'
 
 
-def gerar_planilha(template, categorias, preencher=True):
+class SemCategoria:
+    """Categoria fictícia para instrumentos sem categoria (vira a aba 'Sem categoria')."""
+    pk = None
+    nome = 'Sem categoria'
+
+
+def gerar_planilha(template, categorias, preencher=True, incluir_sem_categoria=False):
     """
     Gera o .xlsx a partir do template: uma aba por categoria (clone da aba-modelo).
 
@@ -469,6 +497,10 @@ def gerar_planilha(template, categorias, preencher=True):
     Retorna ``(bytes, resumo)`` com ``resumo = {'abas': [...], 'linhas': int}``.
     """
     categorias = list(categorias)
+    if incluir_sem_categoria and preencher:
+        from metrologia.models import Instrumento
+        if Instrumento.objects.filter(categoria__isnull=True).exists():
+            categorias.append(SemCategoria())
     if not categorias:
         raise ErroPlanilhaMetrologia('Nenhuma categoria de equipamento para gerar.')
 
@@ -500,7 +532,8 @@ def gerar_planilha(template, categorias, preencher=True):
         linhas = []
         if preencher:
             from metrologia.models import Instrumento
-            instrumentos = (Instrumento.objects.filter(categoria=cat)
+            filtro = {'categoria': cat} if cat.pk else {'categoria__isnull': True}
+            instrumentos = (Instrumento.objects.filter(**filtro)
                             .select_related('setor', 'categoria').order_by('tag'))
             for inst in instrumentos:
                 linhas.extend(linhas_do_instrumento(inst))

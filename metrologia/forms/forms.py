@@ -39,8 +39,9 @@ class InstrumentoForm(forms.ModelForm):
             'serie': forms.TextInput(attrs={'class': 'form-control'}),
             'frequencia_meses': forms.NumberInput(attrs={
                 'class': 'form-control',
-                'min': '0',
-                'step': '1'
+                'min': '1',
+                'step': '1',
+                'placeholder': 'Vazio = periodicidade da categoria'
             }),
             'tratativa_calibracao': forms.Select(attrs={'class': 'form-select'}),
             'local_calibracao': forms.Select(attrs={'class': 'form-select'}),

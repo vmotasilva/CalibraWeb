@@ -2457,12 +2457,16 @@ def editar_instrumento_view(request, instrumento_id):
                     except:
                         pass
                 
-                frequencia = request.POST.get('frequencia_meses')
-                if frequencia:
-                    try:
-                        instrumento.frequencia_meses = int(frequencia)
-                    except:
-                        pass
+                if 'frequencia_meses' in request.POST:
+                    frequencia = request.POST.get('frequencia_meses', '').strip()
+                    if not frequencia:
+                        instrumento.frequencia_meses = None  # herda a periodicidade da categoria
+                    else:
+                        try:
+                            if int(frequencia) > 0:
+                                instrumento.frequencia_meses = int(frequencia)
+                        except ValueError:
+                            pass
                 
                 tratativa = request.POST.get('tratativa_calibracao')
                 if tratativa:
@@ -2543,14 +2547,7 @@ def atualizar_datas_calibracao_view(request, instrumento_id):
         
         # Recalcular próxima calibração baseado na frequência do instrumento
         # Prioridade: 1) frequencia_meses do instrumento, 2) frequência da categoria, 3) proxima_calibracao do histórico
-        meses = None
-        
-        if instrumento.frequencia_meses:
-            # Usar frequência específica do instrumento
-            meses = instrumento.frequencia_meses
-        elif instrumento.categoria and instrumento.categoria.frequencia_calibracao_meses:
-            # Usar frequência padrão da categoria
-            meses = instrumento.categoria.frequencia_calibracao_meses
+        meses = instrumento.frequencia_efetiva_meses
         
         if meses:
             instrumento.data_proxima_calibracao = ultimo_historico.data_calibracao + relativedelta(months=meses)
@@ -2639,12 +2636,7 @@ def atualizar_todas_datas_calibracao_view(request):
                 instrumento.data_ultima_calibracao = ultimo_historico.data_calibracao
                 
                 # Recalcular próxima calibração baseado na frequência do instrumento
-                meses = None
-                
-                if instrumento.frequencia_meses:
-                    meses = instrumento.frequencia_meses
-                elif instrumento.categoria and instrumento.categoria.frequencia_calibracao_meses:
-                    meses = instrumento.categoria.frequencia_calibracao_meses
+                meses = instrumento.frequencia_efetiva_meses
                 
                 if meses:
                     instrumento.data_proxima_calibracao = ultimo_historico.data_calibracao + relativedelta(months=meses)
