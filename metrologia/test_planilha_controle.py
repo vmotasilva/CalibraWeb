@@ -1,0 +1,406 @@
+"""Templates da planilha de controle de calibração e verificação (FOR.139)."""
+import base64
+import io
+from datetime import date
+from decimal import Decimal
+
+import openpyxl
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+from openpyxl.formatting.rule import CellIsRule
+from openpyxl.styles import PatternFill
+from openpyxl.worksheet.datavalidation import DataValidation
+
+from core.models import UnidadeMedida
+from metrologia.models import (
+    CategoriaInstrumento, FaixaMedicao, HistoricoCalibracao, Instrumento,
+    ResultadoFaixaCalibracao, TemplatePlanilhaMetrologia,
+)
+from metrologia.services import planilha_controle_service as svc
+from organization.models import Setor
+
+ULTIMA_LINHA_MODELO = 9  # curta de propósito: força a extensão das linhas nos testes
+
+
+def _xlsx_modelo():
+    """Réplica reduzida do FOR.139: cabeçalho em 2 linhas, fórmulas, listas e formatação."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Equipamento XX'
+    ws['D2'] = 'CONTROLE DE CALIBRAÇÃO E VERIFICAÇÃO'
+    for campo in svc.CAMPOS.values():
+        if campo['key'] not in ('nominal', 'tolerancia'):
+            ws[f"{campo['coluna']}4"] = campo['label']
+    ws['M4'] = 'Tolerância do Processo'
+    ws.merge_cells('M4:N4')
+    ws['M5'], ws['N5'] = 'Nominal', 'Tolerancia \n(+/-)'
+    ws['B4'] = 'Código'
+    ws['X4'] = 'Critério de Aceitação\nErro Máximo Admissível (EMA)\n(2 x tolerância / 4)'
+    ws['AD4'] = 'Reprovado / Restrição'
+    ws['AD5'] = 'Status'
+    ws['AE5'] = 'Faixa de restrição\n(Equipamento não validado)'
+    ws['AF4'] = 'Verificação'
+    for r in range(6, ULTIMA_LINHA_MODELO + 1):
+        ws[f'X{r}'] = f'=IF(N{r}="","-",N{r}*2/4)'
+        ws[f'AA{r}'] = f'=IF(Y{r}="","-",Y{r}+Z{r})'
+        ws[f'AC{r}'] = f'=IF(Z{r}="","-",IF(AA{r}>X{r}*3,"Reprovado / Restrição",ifs(AA{r}<=X{r},"Aprovado",AA{r}>X{r},"Com correção")))'
+        if r > 6:
+            ws[f'AD{r}'] = '-'
+    dv = DataValidation(type='list', formula1='"Ativo,Inativo"', allow_blank=True)
+    dv.add(f'Q6:Q{ULTIMA_LINHA_MODELO}')
+    ws.add_data_validation(dv)
+    ws.conditional_formatting.add(
+        f'AC6:AC{ULTIMA_LINHA_MODELO}',
+        CellIsRule(operator='equal', formula=['"Reprovado / Restrição"'],
+                   fill=PatternFill(bgColor='FFFF9900')))
+    ws.freeze_panes = 'A6'
+    saida = io.BytesIO()
+    wb.save(saida)
+    return saida.getvalue()
+
+
+class DeteccaoTemplateTests(TestCase):
+    def test_detecta_cabecalho_e_colunas_padrao(self):
+        info = svc.analisar_template(_xlsx_modelo())
+        self.assertEqual(info['aba_modelo'], 'Equipamento XX')
+        self.assertEqual(info['linha_cabecalho'], 4)
+        self.assertEqual(info['primeira_linha_dados'], 6)
+        esperado = {k: c['coluna'] for k, c in svc.CAMPOS.items()}
+        self.assertEqual(info['mapeamento'], esperado)
+        self.assertEqual(info['nao_encontrados'], [])
+
+    def test_rejeita_planilha_que_nao_e_o_formulario(self):
+        wb = openpyxl.Workbook()
+        wb.active['A1'] = 'Qualquer coisa'
+        saida = io.BytesIO()
+        wb.save(saida)
+        with self.assertRaises(svc.ErroPlanilhaMetrologia):
+            svc.analisar_template(saida.getvalue())
+
+    def test_rejeita_arquivo_corrompido(self):
+        with self.assertRaises(svc.ErroPlanilhaMetrologia):
+            svc.analisar_template(b'isto nao e um xlsx')
+
+
+class _Base(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_superuser('metro', 'm@example.com', 'x')
+        self.client.force_login(self.user)
+        conteudo = _xlsx_modelo()
+        info = svc.analisar_template(conteudo)
+        self.template = TemplatePlanilhaMetrologia.objects.create(
+            codigo='FOR.139.r01', nome='Controle', padrao=True,
+            arquivo_base64=base64.b64encode(conteudo).decode(),
+            nome_arquivo_original='for139.xlsx',
+            aba_modelo=info['aba_modelo'], linha_cabecalho=info['linha_cabecalho'],
+            primeira_linha_dados=info['primeira_linha_dados'],
+            mapeamento_colunas=info['mapeamento'])
+        self.kg = UnidadeMedida.objects.create(nome='kg')
+        self.cat_bal = CategoriaInstrumento.objects.create(nome='Balança')
+        self.cat_term = CategoriaInstrumento.objects.create(nome='Termômetro')
+        self.setor = Setor.objects.create(nome='HMC')
+
+    def instrumento(self, tag, cat, **kw):
+        return Instrumento.objects.create(
+            tag=tag, descricao='Balança Digital', categoria=cat, setor=self.setor,
+            fabricante='Frazzano', modelo='FZ-40', serie='661842', localizacao='Capela',
+            aplicacao='Pesar materiais', documento_referencia='POP.554',
+            frequencia_meses=12, **kw)
+
+
+class GeracaoPlanilhaTests(_Base):
+    def _gera(self, categorias, preencher=True):
+        dados, resumo = svc.gerar_planilha(self.template, categorias, preencher=preencher)
+        return openpyxl.load_workbook(io.BytesIO(dados)), resumo
+
+    def test_uma_aba_por_categoria_sem_a_aba_modelo(self):
+        wb, resumo = self._gera([self.cat_bal, self.cat_term], preencher=False)
+        self.assertEqual(wb.sheetnames, ['Equipamento Balança', 'Equipamento Termômetro'])
+        self.assertEqual(resumo['linhas'], 0)
+
+    def test_planilha_em_branco_mantem_cabecalho_listas_e_formatacao(self):
+        wb, _ = self._gera([self.cat_bal], preencher=False)
+        ws = wb['Equipamento Balança']
+        self.assertEqual(ws['B4'].value, 'Código')
+        self.assertEqual(ws['AA6'].value, '=IF(Y6="","-",Y6+Z6)')
+        self.assertEqual(ws.freeze_panes, 'A6')
+        self.assertIn('M4:N4', [str(r) for r in ws.merged_cells.ranges])
+        self.assertEqual([str(d.sqref) for d in ws.data_validations.dataValidation],
+                         [f'Q6:Q{ULTIMA_LINHA_MODELO}'])
+        self.assertEqual([str(r.sqref) for r in ws.conditional_formatting],
+                         [f'AC6:AC{ULTIMA_LINHA_MODELO}'])
+
+    def test_preenche_uma_linha_por_calibracao_e_faixa(self):
+        inst = self.instrumento('LW-01', self.cat_bal, tolerancia_processo=Decimal('0.08'))
+        f1 = FaixaMedicao.objects.create(
+            instrumento=inst, unidade=self.kg, valor_minimo=Decimal('0.5'),
+            valor_maximo=Decimal('40'), resolucao=Decimal('0.1'),
+            nominal=Decimal('1.58'), tolerancia_mais_menos=Decimal('0.08'))
+        f2 = FaixaMedicao.objects.create(
+            instrumento=inst, unidade=self.kg, valor_minimo=Decimal('40'),
+            valor_maximo=Decimal('100'), tolerancia_mais_menos=Decimal('0.2'))
+        h = HistoricoCalibracao.objects.create(
+            instrumento=inst, data_calibracao=date(2025, 7, 15), data_aprovacao=date(2025, 8, 22),
+            numero_certificado='V3X9E925', fornecedor='Trescal', responsavel='Vinicius',
+            link_certificado='https://drive.example/cert', observacoes='ok')
+        ResultadoFaixaCalibracao.objects.create(
+            historico=h, faixa=f1, valor_minimo=f1.valor_minimo, valor_maximo=f1.valor_maximo,
+            nominal=f1.nominal, tolerancia=f1.tolerancia_mais_menos,
+            erro=Decimal('0.025'), incerteza=Decimal('0.001'))
+        ResultadoFaixaCalibracao.objects.create(
+            historico=h, faixa=f2, valor_minimo=f2.valor_minimo, valor_maximo=f2.valor_maximo,
+            tolerancia=f2.tolerancia_mais_menos, erro=Decimal('9'), incerteza=Decimal('1'))
+
+        wb, resumo = self._gera([self.cat_bal])
+        ws = wb['Equipamento Balança']
+        self.assertEqual(resumo['linhas'], 2)
+
+        r6 = {k: ws[f"{c['coluna']}6"].value for k, c in svc.CAMPOS.items()}
+        self.assertEqual(r6['codigo'], 'LW-01')
+        self.assertEqual(r6['setor'], 'HMC')
+        self.assertEqual(r6['fabricante'], 'Frazzano')
+        self.assertEqual(r6['faixa_indicacao'], '0.5 a 40')
+        self.assertEqual(r6['unidade'], 'kg')
+        self.assertEqual(r6['resolucao'], 0.1)
+        self.assertEqual(r6['nominal'], 1.58)
+        self.assertEqual(r6['tolerancia'], 0.08)
+        self.assertEqual(r6['requerimento'], 'Calibração')
+        self.assertEqual(r6['frequencia'], 'Anual')
+        self.assertEqual(r6['status_equipamento'], 'Ativo')
+        self.assertEqual(r6['numero_certificado'], 'V3X9E925')
+        self.assertEqual(r6['fornecedor'], 'Trescal')
+        self.assertEqual(r6['erro'], 0.025)
+        self.assertEqual(r6['incerteza'], 0.001)
+        self.assertEqual(r6['data_proxima'], '=EDATE(R6,12)')
+        self.assertEqual(r6['restricao_status'], '-')
+        self.assertEqual(r6['data_avaliacao'].date(), date(2025, 8, 22))
+        # Fórmulas do template e colunas manuais intactas
+        self.assertEqual(r6['ema'], '=IF(N6="","-",N6*2/4)')
+        self.assertEqual(r6['aplicacao'], 'Pesar materiais')
+        self.assertEqual(r6['documento_referencia'], 'POP.554')
+        # Segunda faixa na linha seguinte, mesmo certificado
+        self.assertEqual(ws['I7'].value, '40 a 100')
+        self.assertEqual(ws['S7'].value, 'V3X9E925')
+        self.assertEqual(ws['Y7'].value, 9)
+
+    def test_instrumento_sem_calibracao_vira_linha_de_identificacao(self):
+        self.instrumento('BA-02', self.cat_bal)
+        wb, resumo = self._gera([self.cat_bal])
+        ws = wb['Equipamento Balança']
+        self.assertEqual(resumo['linhas'], 1)
+        self.assertEqual(ws['B6'].value, 'BA-02')
+        self.assertIsNone(ws['R6'].value)
+        self.assertIsNone(ws['U6'].value)
+
+    def test_nao_mistura_categorias(self):
+        self.instrumento('BA-01', self.cat_bal)
+        self.instrumento('TE-01', self.cat_term)
+        wb, _ = self._gera([self.cat_bal, self.cat_term])
+        self.assertEqual(wb['Equipamento Balança']['B6'].value, 'BA-01')
+        self.assertEqual(wb['Equipamento Termômetro']['B6'].value, 'TE-01')
+        self.assertIsNone(wb['Equipamento Balança']['B7'].value)
+
+    def test_estende_linhas_alem_do_modelo_com_formulas_listas_e_formatacao(self):
+        for i in range(1, 15):  # 14 linhas > 4 do modelo (linhas 6-9)
+            self.instrumento(f'BA-{i:02d}', self.cat_bal)
+        wb, _ = self._gera([self.cat_bal])
+        ws = wb['Equipamento Balança']
+        self.assertEqual(ws['B19'].value, 'BA-14')
+        self.assertEqual(ws['X19'].value, '=IF(N19="","-",N19*2/4)')
+        self.assertEqual(ws['AD19'].value, '-')
+        self.assertEqual([str(d.sqref) for d in ws.data_validations.dataValidation], ['Q6:Q19'])
+        self.assertEqual([str(r.sqref) for r in ws.conditional_formatting], ['AC6:AC19'])
+
+    def test_resultado_reprovado_marca_status_de_restricao(self):
+        inst = self.instrumento('BA-01', self.cat_bal)
+        f = FaixaMedicao.objects.create(
+            instrumento=inst, unidade=self.kg, valor_minimo=1, valor_maximo=2,
+            tolerancia_mais_menos=Decimal('0.1'))
+        h = HistoricoCalibracao.objects.create(
+            instrumento=inst, data_calibracao=date(2025, 1, 1), numero_certificado='X1')
+        ResultadoFaixaCalibracao.objects.create(
+            historico=h, faixa=f, valor_minimo=1, valor_maximo=2, tolerancia=Decimal('0.1'),
+            erro=Decimal('5'), incerteza=Decimal('1'))
+        wb, _ = self._gera([self.cat_bal])
+        self.assertEqual(wb['Equipamento Balança']['AD6'].value, 'Reprovado')
+
+    def test_ifs_ganha_prefixo_xlfn_para_nao_dar_name_error(self):
+        wb, _ = self._gera([self.cat_bal], preencher=False)
+        ws = wb['Equipamento Balança']
+        self.assertIn('_xlfn.IFS(', ws['AC6'].value)
+        self.assertNotIn(' ifs(', ws['AC6'].value.lower().replace('_xlfn.ifs(', ''))
+
+    def test_template_ja_preenchido_nao_vaza_dados_nem_outras_abas(self):
+        wb = openpyxl.load_workbook(io.BytesIO(svc.conteudo_do_template(self.template)))
+        ws = wb.active
+        ws['B6'], ws['S6'], ws['Y6'], ws['AD6'], ws['AD7'] = 'VELHO-1', 'CERT-VELHO', 5, 'Reprovado', 'Restrição'
+        outra = wb.create_sheet('Equipamento Outro')
+        outra['B6'] = 'OUTRO-1'
+        saida = io.BytesIO()
+        wb.save(saida)
+        self.template.arquivo_base64 = base64.b64encode(saida.getvalue()).decode()
+        self.template.save()
+
+        wb2, _ = self._gera([self.cat_bal])
+        self.assertEqual(wb2.sheetnames, ['Equipamento Balança'])  # sem sufixo '(2)'
+        ws2 = wb2['Equipamento Balança']
+        self.assertIsNone(ws2['B6'].value)
+        self.assertIsNone(ws2['S6'].value)
+        self.assertIsNone(ws2['Y6'].value)
+        self.assertEqual(ws2['AD6'].value, '-')
+        self.assertEqual(ws2['AD7'].value, '-')
+        self.assertEqual(ws2['AA6'].value, '=IF(Y6="","-",Y6+Z6)')
+
+    def test_nome_da_aba_respeita_limite_e_unicidade(self):
+        a = CategoriaInstrumento.objects.create(nome='Medidor de Partículas Aerotransportadas')
+        b = CategoriaInstrumento.objects.create(nome='Medidor de Partículas Aerotransportadas 2')
+        wb, _ = self._gera([a, b], preencher=False)
+        self.assertEqual(len(set(s.lower() for s in wb.sheetnames)), 2)
+        self.assertTrue(all(len(s) <= 31 for s in wb.sheetnames))
+
+    def test_sem_categorias_e_erro(self):
+        with self.assertRaises(svc.ErroPlanilhaMetrologia):
+            svc.gerar_planilha(self.template, [])
+
+
+class ViewsPlanilhaTests(_Base):
+    def test_lista(self):
+        r = self.client.get(reverse('metrologia:templates_planilha_list'))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'FOR.139.r01')
+        self.assertContains(r, 'Balança')
+
+    def test_upload_detecta_mapeamento(self):
+        arq = SimpleUploadedFile('for139r02.xlsx', _xlsx_modelo())
+        r = self.client.post(reverse('metrologia:template_planilha_upload'), {
+            'codigo': 'FOR.139.r02', 'nome': 'Nova revisão', 'arquivo': arq, 'padrao': 'on'})
+        self.assertEqual(r.status_code, 302)
+        novo = TemplatePlanilhaMetrologia.objects.get(codigo='FOR.139.r02')
+        self.assertEqual(novo.mapeamento_colunas['codigo'], 'B')
+        self.assertEqual(novo.primeira_linha_dados, 6)
+        self.assertTrue(novo.padrao)
+        self.template.refresh_from_db()
+        self.assertFalse(self.template.padrao)
+
+    def test_upload_invalido_nao_cria_template(self):
+        arq = SimpleUploadedFile('x.xlsx', b'lixo')
+        self.client.post(reverse('metrologia:template_planilha_upload'),
+                         {'codigo': 'FOR.139.r09', 'nome': 'x', 'arquivo': arq})
+        self.assertFalse(TemplatePlanilhaMetrologia.objects.filter(codigo='FOR.139.r09').exists())
+
+    def test_extrair_devolve_xlsx_com_aba_por_categoria(self):
+        self.instrumento('BA-01', self.cat_bal)
+        r = self.client.get(reverse('metrologia:extrair_planilha_controle'),
+                            {'categorias': str(self.cat_bal.id)})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('spreadsheetml', r['Content-Type'])
+        wb = openpyxl.load_workbook(io.BytesIO(r.content))
+        self.assertEqual(wb.sheetnames, ['Equipamento Balança'])
+        self.assertEqual(wb.active['B6'].value, 'BA-01')
+
+    def test_extrair_em_branco_todas_as_categorias(self):
+        self.instrumento('BA-01', self.cat_bal)
+        r = self.client.get(reverse('metrologia:extrair_planilha_controle'), {'modo': 'branco'})
+        wb = openpyxl.load_workbook(io.BytesIO(r.content))
+        self.assertEqual(len(wb.sheetnames), 2)
+        self.assertIsNone(wb['Equipamento Balança']['B6'].value)
+
+    def test_extrair_sem_template_redireciona(self):
+        TemplatePlanilhaMetrologia.objects.all().delete()
+        r = self.client.get(reverse('metrologia:extrair_planilha_controle'))
+        self.assertRedirects(r, reverse('metrologia:templates_planilha_list'))
+
+    def test_mapeamento_manual_valida_letras(self):
+        url = reverse('metrologia:template_planilha_mapeamento', args=[self.template.id])
+        self.client.post(url, {'primeira_linha_dados': '6', 'col_codigo': 'B', 'col_setor': 'B'})
+        self.template.refresh_from_db()
+        self.assertEqual(self.template.mapeamento_colunas['setor'], 'D')  # nada foi salvo
+        self.client.post(url, {'primeira_linha_dados': '7', 'col_codigo': 'c', 'col_setor': 'D',
+                               'prefixo_aba': 'Eq. '})
+        self.template.refresh_from_db()
+        self.assertEqual(self.template.mapeamento_colunas, {'codigo': 'C', 'setor': 'D'})
+        self.assertEqual(self.template.primeira_linha_dados, 7)
+        self.assertEqual(self.template.prefixo_aba, 'Eq. ')
+
+    def test_download_devolve_arquivo_original(self):
+        r = self.client.get(reverse('metrologia:template_planilha_download', args=[self.template.id]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.content, base64.b64decode(self.template.arquivo_base64))
+
+    def test_exige_login(self):
+        self.client.logout()
+        r = self.client.get(reverse('metrologia:templates_planilha_list'))
+        self.assertEqual(r.status_code, 302)
+        self.assertIn('login', r['Location'])
+
+
+class ImportacaoAplicacaoDocumentoTests(_Base):
+    def _planilha(self, linhas):
+        """Planilha FOR.139 com (codigo, aplicacao, documento) por linha, em uma aba."""
+        wb = openpyxl.load_workbook(io.BytesIO(svc.conteudo_do_template(self.template)))
+        ws = wb.active
+        for i, (cod, apl, doc) in enumerate(linhas):
+            ws[f'B{6 + i}'], ws[f'L{6 + i}'], ws[f'W{6 + i}'] = cod, apl, doc
+        wb.create_sheet('Resumo')['A1'] = 'nada a ver'
+        saida = io.BytesIO()
+        wb.save(saida)
+        return saida.getvalue()
+
+    def setUp(self):
+        super().setUp()
+        from metrologia.services import importacao_planilha_service as imp
+        self.imp = imp
+        self.a = Instrumento.objects.create(tag='BA-01', descricao='Balança')
+        self.b = Instrumento.objects.create(tag='BA-02', descricao='Balança', aplicacao='Já tinha')
+
+    def test_simulacao_nao_grava(self):
+        rel = self.imp.importar(self._planilha([('BA-01', 'Pesar', 'POP.1')]))
+        self.assertEqual(len(rel['atualizados']), 1)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.aplicacao, '')
+        self.assertEqual(rel['abas_ignoradas'], ['Resumo'])
+
+    def test_grava_so_campos_vazios_e_reporta_conflito(self):
+        rel = self.imp.importar(self._planilha([
+            ('ba-01 ', 'Pesar', 'POP.1'), ('BA-02', 'Outra', 'POP.2'), ('XX-99', 'a', 'b')]), aplicar=True)
+        self.a.refresh_from_db(); self.b.refresh_from_db()
+        self.assertEqual((self.a.aplicacao, self.a.documento_referencia), ('Pesar', 'POP.1'))
+        self.assertEqual((self.b.aplicacao, self.b.documento_referencia), ('Já tinha', 'POP.2'))
+        self.assertEqual(rel['nao_encontrados'], ['XX-99'])
+        self.assertEqual([c['tag'] for c in rel['conflitos']], ['BA-02'])
+
+    def test_sobrescrever_troca_o_existente(self):
+        self.imp.importar(self._planilha([('BA-02', 'Outra', '')]), aplicar=True, sobrescrever=True)
+        self.b.refresh_from_db()
+        self.assertEqual(self.b.aplicacao, 'Outra')
+
+    def test_ultimo_valor_vence_e_sinaliza_variacao_vazios_ignorados(self):
+        rel = self.imp.importar(self._planilha([
+            ('BA-01', 'Antigo', 'N/A'), ('BA-01', 'Recente', '-'), ('BA-01', '', None)]), aplicar=True)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.aplicacao, 'Recente')
+        self.assertEqual(self.a.documento_referencia, '')
+        self.assertEqual(rel['com_variacoes'], [{'tag': 'BA-01', 'campos': ['aplicacao']}])
+
+    def test_documento_longo_nao_e_importado(self):
+        rel = self.imp.importar(self._planilha([('BA-01', 'x', 'D' * 300)]), aplicar=True)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.documento_referencia, '')
+        self.assertEqual(rel['valores_longos'][0]['tamanho'], 300)
+
+    def test_view_simula_e_aplica(self):
+        url = reverse('metrologia:importar_aplicacao_documento')
+        dados = self._planilha([('BA-01', 'Pesar', 'POP.1')])
+        self.client.post(url, {'arquivo': SimpleUploadedFile('p.xlsx', dados)})
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.aplicacao, '')
+        self.client.post(url, {'arquivo': SimpleUploadedFile('p.xlsx', dados), 'aplicar': 'on'})
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.aplicacao, 'Pesar')
+
+    def test_arquivo_invalido(self):
+        r = self.client.post(reverse('metrologia:importar_aplicacao_documento'),
+                             {'arquivo': SimpleUploadedFile('p.xlsx', b'lixo')}, follow=True)
+        self.assertContains(r, 'Não foi possível abrir')

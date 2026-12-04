@@ -2371,6 +2371,8 @@ def atendimento_iniciar_substituicao(request, atendimento_id):
                 categoria=instrumento_antigo.categoria,
                 responsavel=instrumento_antigo.responsavel,
                 localizacao=instrumento_antigo.localizacao,
+                aplicacao=instrumento_antigo.aplicacao,
+                documento_referencia=instrumento_antigo.documento_referencia,
             )
             messages.success(request, f"✓ Novo instrumento criado: {novo_instrumento.tag}")
         else:

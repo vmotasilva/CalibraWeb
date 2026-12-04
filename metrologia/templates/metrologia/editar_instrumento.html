@@ -99,6 +99,17 @@
 
                                 <div class="row">
                                     <div class="col-md-6 mb-3">
+                                        <label for="id_aplicacao" class="form-label">Aplicação</label>
+                                        <textarea class="form-control" id="id_aplicacao" name="aplicacao" rows="2">{{ instrumento.aplicacao }}</textarea>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="id_documento_referencia" class="form-label">Documento de referência</label>
+                                        <input type="text" class="form-control" id="id_documento_referencia" name="documento_referencia" maxlength="200" value="{{ instrumento.documento_referencia }}">
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
                                         <label for="id_localizacao" class="form-label">Localização Específica</label>
                                         <input type="text" class="form-control" id="id_localizacao" name="localizacao" value="{{ instrumento.localizacao|default:'' }}">
                                     </div>

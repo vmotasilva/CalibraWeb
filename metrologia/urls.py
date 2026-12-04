@@ -123,4 +123,14 @@ urlpatterns = [
     path('templates-etiquetas/<int:template_id>/download/', views.template_etiqueta_download_view, name='template_etiqueta_download'),
     path('templates-etiquetas/<int:template_id>/toggle/', views.template_etiqueta_toggle_view, name='template_etiqueta_toggle'),
     path('templates-etiquetas/<int:template_id>/delete/', views.template_etiqueta_delete_view, name='template_etiqueta_delete'),
+
+    # TEMPLATES DA PLANILHA DE CONTROLE (FOR.139) — uma aba por categoria de equipamento
+    path('templates-planilha/', views.templates_planilha_list_view, name='templates_planilha_list'),
+    path('templates-planilha/upload/', views.template_planilha_upload_view, name='template_planilha_upload'),
+    path('templates-planilha/importar-aplicacao-documento/', views.importar_aplicacao_documento_view, name='importar_aplicacao_documento'),
+    path('templates-planilha/extrair/', views.extrair_planilha_controle_view, name='extrair_planilha_controle'),
+    path('templates-planilha/<int:template_id>/download/', views.template_planilha_download_view, name='template_planilha_download'),
+    path('templates-planilha/<int:template_id>/mapeamento/', views.template_planilha_mapeamento_view, name='template_planilha_mapeamento'),
+    path('templates-planilha/<int:template_id>/toggle/', views.template_planilha_toggle_view, name='template_planilha_toggle'),
+    path('templates-planilha/<int:template_id>/delete/', views.template_planilha_delete_view, name='template_planilha_delete'),
 ]

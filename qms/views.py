@@ -2438,6 +2438,9 @@ def editar_instrumento_view(request, instrumento_id):
                         pass
                 
                 instrumento.localizacao = request.POST.get('localizacao', instrumento.localizacao)
+                instrumento.aplicacao = request.POST.get('aplicacao', instrumento.aplicacao).strip()
+                instrumento.documento_referencia = request.POST.get(
+                    'documento_referencia', instrumento.documento_referencia).strip()[:200]
                 
                 # Atualizar datas e frequência
                 data_ultima = request.POST.get('data_ultima_calibracao')

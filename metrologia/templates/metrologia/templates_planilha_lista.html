@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Planilha de Controle (FOR.139) - Metrologia - CalibraWEB{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4 py-4">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-3 border-bottom gap-3">
+        <div>
+            <span class="badge bg-success bg-opacity-10 text-success px-3 py-2 rounded-pill mb-2">
+                <i class="bi bi-file-earmark-spreadsheet me-1"></i> Metrologia
+            </span>
+            <h2 class="h3 fw-bold mb-1">Planilha de Controle de Calibração e Verificação</h2>
+            <p class="text-muted mb-0">
+                Template da planilha-padrão (FOR.139): <strong>uma aba por categoria de equipamento</strong>,
+                todas com o mesmo cabeçalho, listas, formatação e fórmulas. O Calibra clona a aba-modelo e preenche com os instrumentos e calibrações.
+            </p>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-success d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#uploadPlanilhaModal">
+                <i class="bi bi-cloud-arrow-up-fill"></i> Nova revisão do formulário
+            </button>
+            <a href="{% url 'modulo_metrologia' %}" class="btn btn-outline-secondary">Voltar</a>
+        </div>
+    </div>
+
+    {% if messages %}
+        {% for m in messages %}
+            <div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %} alert-dismissible fade show">{{ m }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+        {% endfor %}
+    {% endif %}
+
+    {% if tem_template_ativo %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold"><i class="bi bi-download me-2"></i>Extrair planilha</div>
+        <div class="card-body">
+            <form method="get" action="{% url 'metrologia:extrair_planilha_controle' %}" class="row g-3 align-items-end" id="formExtrair">
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold">Conteúdo</label>
+                    <select name="modo" class="form-select">
+                        <option value="preenchida">Preenchida com os dados do Calibra</option>
+                        <option value="branco">Planilha-padrão em branco</option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Categorias (abas) <span class="text-muted fw-normal">— nenhuma marcada = todas</span></label>
+                    <div class="border rounded p-2" style="max-height: 150px; overflow:auto;">
+                        {% for c in categorias %}
+                        <label class="form-check form-check-inline me-3 mb-1">
+                            <input class="form-check-input cat-check" type="checkbox" value="{{ c.id }}">
+                            <span class="form-check-label small">{{ c.nome }}</span>
+                        </label>
+                        {% empty %}
+                        <span class="text-muted small">Nenhuma categoria cadastrada.</span>
+                        {% endfor %}
+                    </div>
+                    <input type="hidden" name="categorias" id="inpCategorias">
+                </div>
+                <div class="col-md-3">
+                    <button class="btn btn-primary w-100"><i class="bi bi-file-earmark-excel me-1"></i> Extrair .xlsx</button>
+                </div>
+            </form>
+            <div class="form-text mt-2">Usa o template marcado como padrão. Cada linha da planilha é um instrumento × uma calibração × uma faixa; as colunas de fórmula (EMA, EME, análise) continuam calculando no Excel.</div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold"><i class="bi bi-upload me-2"></i>Importar Aplicação e Documento de referência de uma planilha preenchida</div>
+        <div class="card-body">
+            <form method="post" enctype="multipart/form-data" action="{% url 'metrologia:importar_aplicacao_documento' %}" class="row g-3 align-items-end">
+                {% csrf_token %}
+                <div class="col-md-5">
+                    <label class="form-label small fw-semibold">Planilha FOR.139 preenchida (.xlsx, todas as abas)</label>
+                    <input type="file" name="arquivo" accept=".xlsx" class="form-control" required>
+                </div>
+                <div class="col-md-5">
+                    <div class="form-check"><input class="form-check-input" type="checkbox" name="aplicar" id="chkAplicar"><label class="form-check-label" for="chkAplicar">Gravar de verdade <span class="text-muted">(desmarcado = só simula)</span></label></div>
+                    <div class="form-check"><input class="form-check-input" type="checkbox" name="sobrescrever" id="chkSobrescrever"><label class="form-check-label" for="chkSobrescrever">Sobrescrever campos já preenchidos</label></div>
+                </div>
+                <div class="col-md-2"><button class="btn btn-outline-primary w-100">Importar</button></div>
+            </form>
+            <div class="form-text mt-2">O instrumento é localizado pelo <strong>Código</strong> (= TAG). Havendo textos diferentes entre as linhas de um mesmo código, vale o mais recente.</div>
+        </div>
+    </div>
+
+    {% for t in templates %}
+    <div class="card shadow-sm mb-3 {% if not t.ativo %}opacity-75{% endif %}">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between gap-3">
+                <div>
+                    <h5 class="mb-1">{{ t.codigo }} — {{ t.nome }}
+                        {% if t.padrao %}<span class="badge bg-success ms-1">Padrão</span>{% endif %}
+                        {% if not t.ativo %}<span class="badge bg-secondary ms-1">Inativo</span>{% endif %}
+                    </h5>
+                    <div class="text-muted small">
+                        Arquivo: {{ t.nome_arquivo_original|default:"—" }} · Aba-modelo: <strong>{{ t.aba_modelo }}</strong> ·
+                        Cabeçalho na linha {{ t.linha_cabecalho }}, dados a partir da linha {{ t.primeira_linha_dados }} ·
+                        Abas geradas: <em>{{ t.prefixo_aba }}&lt;categoria&gt;</em>
+                    </div>
+                    {% if t.descricao %}<div class="small mt-1">{{ t.descricao }}</div>{% endif %}
+                    {% if t.qtd_sem_coluna %}
+                    <div class="small text-warning mt-1"><i class="bi bi-exclamation-triangle"></i> {{ t.qtd_sem_coluna }} campo(s) sem coluna no mapeamento.</div>
+                    {% endif %}
+                </div>
+                <div class="d-flex flex-wrap gap-2 align-items-start">
+                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'metrologia:template_planilha_download' t.id %}"><i class="bi bi-download"></i> Arquivo original</a>
+                    <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#map{{ t.id }}"><i class="bi bi-table"></i> Mapeamento</button>
+                    {% if not t.padrao %}
+                    <form method="post" action="{% url 'metrologia:template_planilha_toggle' t.id %}">{% csrf_token %}<input type="hidden" name="action" value="set_padrao"><button class="btn btn-sm btn-outline-success">Tornar padrão</button></form>
+                    {% endif %}
+                    <form method="post" action="{% url 'metrologia:template_planilha_toggle' t.id %}">{% csrf_token %}<button class="btn btn-sm btn-outline-warning">{% if t.ativo %}Desativar{% else %}Ativar{% endif %}</button></form>
+                    <form method="post" action="{% url 'metrologia:template_planilha_delete' t.id %}" onsubmit="return confirm('Excluir o template {{ t.codigo }}?');">{% csrf_token %}<button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button></form>
+                </div>
+            </div>
+
+            <div class="collapse mt-3" id="map{{ t.id }}">
+                <form method="post" action="{% url 'metrologia:template_planilha_mapeamento' t.id %}">
+                    {% csrf_token %}
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-3"><label class="form-label small fw-semibold">Primeira linha de dados</label>
+                            <input type="number" min="2" name="primeira_linha_dados" value="{{ t.primeira_linha_dados }}" class="form-control form-control-sm"></div>
+                        <div class="col-md-3"><label class="form-label small fw-semibold">Prefixo do nome das abas</label>
+                            <input type="text" maxlength="30" name="prefixo_aba" value="{{ t.prefixo_aba }}" class="form-control form-control-sm"></div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-2">
+                            <thead><tr><th>Campo</th><th>Origem</th><th style="width:90px">Coluna</th></tr></thead>
+                            <tbody>
+                            {% for c in t.linhas_mapa %}
+                            <tr>
+                                <td>{{ c.label }}{% if c.ajuda %}<div class="text-muted small">{{ c.ajuda }}</div>{% endif %}</td>
+                                <td class="small">{% if c.origem == 'sistema' %}<span class="badge bg-primary">Calibra</span>{% elif c.origem == 'formula' %}<span class="badge bg-secondary">Fórmula do template</span>{% else %}<span class="badge bg-light text-dark border">Manual (em branco)</span>{% endif %}</td>
+                                <td><input type="text" maxlength="3" name="col_{{ c.key }}" value="{{ c.letra }}" class="form-control form-control-sm text-uppercase"></td>
+                            </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <button class="btn btn-sm btn-primary">Salvar mapeamento</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-file-earmark-spreadsheet display-4"></i>
+        <p class="mt-3">Nenhuma revisão cadastrada. Envie o arquivo do formulário FOR.139 (pode ser o modelo com uma aba só, ou a planilha completa — a primeira aba é a aba-modelo).</p>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="modal fade" id="uploadPlanilhaModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="post" enctype="multipart/form-data" action="{% url 'metrologia:template_planilha_upload' %}" class="modal-content">
+            {% csrf_token %}
+            <div class="modal-header"><h5 class="modal-title">Nova revisão do formulário</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label">Código da revisão</label>
+                    <input name="codigo" class="form-control" placeholder="FOR.139.r01" required>
+                    <div class="form-text">Reenviar um código existente substitui o arquivo e refaz o mapeamento.</div></div>
+                <div class="mb-3"><label class="form-label">Nome</label>
+                    <input name="nome" class="form-control" value="Controle de Calibração e Verificação" required></div>
+                <div class="mb-3"><label class="form-label">Arquivo (.xlsx)</label>
+                    <input type="file" name="arquivo" accept=".xlsx" class="form-control" required></div>
+                <div class="mb-3"><label class="form-label">Aba-modelo <span class="text-muted">(opcional; padrão = primeira aba)</span></label>
+                    <input name="aba_modelo" class="form-control" placeholder="Equipamento XX"></div>
+                <div class="mb-3"><label class="form-label">Descrição</label>
+                    <textarea name="descricao" class="form-control" rows="2"></textarea></div>
+                <div class="form-check"><input class="form-check-input" type="checkbox" name="padrao" id="chkPadrao" checked>
+                    <label class="form-check-label" for="chkPadrao">Usar como template padrão</label></div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-success">Enviar e detectar colunas</button></div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.getElementById('formExtrair')?.addEventListener('submit', function () {
+    document.getElementById('inpCategorias').value =
+        Array.from(document.querySelectorAll('.cat-check:checked')).map(c => c.value).join(',');
+});
+</script>
+{% endblock %}

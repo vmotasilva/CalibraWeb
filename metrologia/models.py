@@ -183,6 +183,12 @@ class Instrumento(models.Model):
         'organization.Setor', on_delete=models.SET_NULL, null=True, blank=True
     )
     localizacao = models.CharField(max_length=100, blank=True, null=True)
+    aplicacao = models.TextField(
+        blank=True, default='', verbose_name='Aplicação',
+        help_text='Para que o instrumento é usado (coluna "Aplicação" da planilha FOR.139)')
+    documento_referencia = models.CharField(
+        max_length=200, blank=True, default='', verbose_name='Documento de referência',
+        help_text='PCP/POP que controla o uso do instrumento (ex.: POP.1083 - Verificação de Lux)')
     
     # Tratativa de Calibração
     TRATATIVA_CHOICES = [
@@ -2086,3 +2092,64 @@ class TemplateEtiquetaInstrumento(models.Model):
         verbose_name = "Template de Etiqueta de Instrumento"
         verbose_name_plural = "Templates de Etiquetas de Instrumentos"
         ordering = ['tipo_variacao', '-padrao', 'nome']
+
+# ==============================================================================
+# TEMPLATES DA PLANILHA DE CONTROLE DE CALIBRAÇÃO E VERIFICAÇÃO (FOR.139)
+# ==============================================================================
+
+class TemplatePlanilhaMetrologia(models.Model):
+    """
+    Revisão do formulário de controle (ex.: FOR.139.r01) usada como planilha-padrão.
+
+    O arquivo traz uma aba-modelo (cabeçalho, listas suspensas, formatação e fórmulas);
+    o Calibra clona essa aba para cada categoria de equipamento e preenche com os dados
+    de instrumentos e calibrações. ``mapeamento_colunas`` diz qual coluna recebe qual
+    campo (detectado pelo texto do cabeçalho no upload).
+    """
+    codigo = models.CharField(
+        max_length=50, unique=True, verbose_name="Código da revisão",
+        help_text="Ex: FOR.139.r01")
+    nome = models.CharField(max_length=200, verbose_name="Nome")
+    descricao = models.TextField(null=True, blank=True, verbose_name="Descrição / Instruções")
+    arquivo = models.FileField(
+        upload_to='templates_planilha_metrologia/', null=True, blank=True,
+        verbose_name="Arquivo do template (.xlsx)")
+    arquivo_base64 = models.TextField(
+        blank=True, default="", verbose_name="Conteúdo em Base64",
+        help_text="Persistência do binário em banco para ambiente serverless/nuvem")
+    nome_arquivo_original = models.CharField(max_length=255, blank=True, default="")
+    tamanho_arquivo = models.IntegerField(null=True, blank=True)
+
+    aba_modelo = models.CharField(
+        max_length=100, blank=True, default="",
+        verbose_name="Aba-modelo",
+        help_text="Aba do arquivo que é clonada para cada categoria de equipamento")
+    prefixo_aba = models.CharField(
+        max_length=30, blank=True, default="Equipamento ",
+        verbose_name="Prefixo do nome das abas",
+        help_text="Cada aba gerada se chama prefixo + nome da categoria (ex.: 'Equipamento Balança')")
+    linha_cabecalho = models.PositiveIntegerField(default=4, verbose_name="Linha do cabeçalho")
+    primeira_linha_dados = models.PositiveIntegerField(default=6, verbose_name="Primeira linha de dados")
+    mapeamento_colunas = models.JSONField(
+        default=dict, blank=True, verbose_name="Mapeamento de colunas",
+        help_text="{campo do Calibra: letra da coluna}")
+
+    ativo = models.BooleanField(default=True, verbose_name="Ativo")
+    padrao = models.BooleanField(default=False, verbose_name="Template padrão")
+    criado_por = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Criado por")
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    data_atualizacao = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.codigo} - {self.nome}"
+
+    def save(self, *args, **kwargs):
+        if self.padrao:
+            TemplatePlanilhaMetrologia.objects.filter(padrao=True).exclude(pk=self.pk).update(padrao=False)
+        super().save(*args, **kwargs)
+
+    class Meta:
+        verbose_name = "Template de Planilha de Metrologia"
+        verbose_name_plural = "Templates de Planilha de Metrologia"
+        ordering = ['-padrao', '-data_criacao']

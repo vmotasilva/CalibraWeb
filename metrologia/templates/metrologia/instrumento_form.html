@@ -63,6 +63,23 @@
                         <div class="row">
                             <div class="col-md-6">
                                 <div class="mb-3">
+                                    <label for="id_aplicacao" class="form-label fw-bold">Aplicação</label>
+                                    {{ form.aplicacao|add_class:"form-control" }}
+                                    {% if form.aplicacao.errors %}<small class="text-danger">{{ form.aplicacao.errors }}</small>{% endif %}
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="id_documento_referencia" class="form-label fw-bold">Documento de referência</label>
+                                    {{ form.documento_referencia|add_class:"form-control" }}
+                                    {% if form.documento_referencia.errors %}<small class="text-danger">{{ form.documento_referencia.errors }}</small>{% endif %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
                                     <label for="id_modelo" class="form-label fw-bold">Modelo</label>
                                     {{ form.modelo|add_class:"form-control" }}
                                     {% if form.modelo.errors %}<small class="text-danger">{{ form.modelo.errors }}</small>{% endif %}
