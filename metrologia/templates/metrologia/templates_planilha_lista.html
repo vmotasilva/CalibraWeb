@@ -54,6 +54,10 @@
                         <span class="text-muted small">Nenhuma categoria cadastrada.</span>
                         {% endfor %}
                     </div>
+                    <label class="form-check mt-2 mb-0">
+                        <input class="form-check-input" type="checkbox" name="sem_categoria" value="1">
+                        <span class="form-check-label small">Incluir a aba <em>Sem categoria</em> (já entra sozinha quando nenhuma categoria é marcada)</span>
+                    </label>
                     <input type="hidden" name="categorias" id="inpCategorias">
                 </div>
                 <div class="col-md-3">

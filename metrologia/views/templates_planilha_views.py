@@ -194,9 +194,12 @@ def extrair_planilha_controle_view(request):
     if ids:
         categorias = categorias.filter(pk__in=ids)
     preencher = request.GET.get('modo', 'preenchida') != 'branco'
+    # Sem categorias escolhidas = todas, e então os instrumentos sem categoria também entram.
+    sem_cat = (not ids) or request.GET.get('sem_categoria') == '1'
 
     try:
-        conteudo, resumo = svc.gerar_planilha(template, categorias, preencher=preencher)
+        conteudo, resumo = svc.gerar_planilha(
+            template, categorias, preencher=preencher, incluir_sem_categoria=sem_cat)
     except svc.ErroPlanilhaMetrologia as exc:
         messages.error(request, str(exc))
         return redirect(LISTA)
