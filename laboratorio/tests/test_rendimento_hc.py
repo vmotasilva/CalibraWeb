@@ -150,6 +150,10 @@ class ModeloEExportacaoTests(RendimentoHCBase):
         _wb, filtrado = self._ler(self.client.get(reverse("laboratorio:hc_exportar"), {"inicio": "2026-10-01"}))
         self.assertEqual(len(filtrado), 2)
         cab = filtrado[0]
+        # mesmo layout da aba 'Respostas' do Forms
+        self.assertEqual(cab[:11], ["Id", "Start time", "Completion time", "Email", "Name", "Turno", "Data",
+                                    "Colaborador", "Número da Garra", "Tipo de Garra", "Quantidade de Lentes"])
+        self.assertEqual(cab[-3:], ["I", "Retrabalho Total", "Date"])
         linha = dict(zip(cab, filtrado[1]))
         self.assertEqual((linha["Colaborador"], linha["Quantidade de Lentes"], linha["Retrabalho Risco"], linha["Teve Retrabalho ?"]), ("ANA PAULA SOUZA", 20, 2, "Sim"))
         # round-trip: apaga tudo e importa o arquivo exportado com o mapeamento sugerido
