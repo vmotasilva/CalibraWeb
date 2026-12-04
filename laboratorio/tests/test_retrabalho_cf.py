@@ -174,6 +174,9 @@ class ModeloEExportacaoTests(CFBase):
         self.assertIn("Retrabalho AR - AR - Batida _ Risco de Anel", cab)
         self.assertIn("Retrabalho HC - HC - Outros motivos HC", cab)
         linha = dict(zip(filtrado[0], filtrado[1]))
+        from laboratorio.planilhas import _turno_cf
+
+        self.assertEqual([_turno_cf(t) for t in ("TURNO 01", "TURNO 02", "TURNO 03", "", "Outro")], ["1º Turno", "2º Turno", "3º Turno", "", "Outro"])
         self.assertEqual((linha["Total de Lentes no Lote"], linha["Retrabalho AR - AR - Risco"], linha["Lote Reprovado?"], linha["Máquina"]), (100, 3, "Sim", "DLX 1200"))
         fd, caminho = tempfile.mkstemp(suffix=".xlsx")
         os.close(fd)

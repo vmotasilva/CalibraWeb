@@ -138,6 +138,12 @@ def _cabecalho_motivo_cf(m):
     return f"Retrabalho {m.grupo} - {m.grupo} - {nome}"
 
 
+def _turno_cf(nome):
+    """'TURNO 01' -> '1º Turno' (como está na aba 'Respostas' da planilha Retrabalho CF)."""
+    m = re.fullmatch(r"\s*TURNO\s*0*([1-9])\s*", nome or "", re.IGNORECASE)
+    return f"{m.group(1)}º Turno" if m else (nome or "")
+
+
 def colunas_cf_respostas():
     """Colunas idênticas (nome e ordem) à aba 'Respostas' da planilha Retrabalho CF."""
     motivos = list(CFCadastro.objects.filter(tipo="MOTIVO", ativo=True))
@@ -147,7 +153,7 @@ def colunas_cf_respostas():
         ("Completion time", lambda r, q: _inicio(r)),
         ("Email", lambda r, q: (r.usuario.email if r.usuario_id else "")),
         ("Name", lambda r, q: ((r.usuario.get_full_name() or r.usuario.get_username()) if r.usuario_id else "")),
-        ("Turno", lambda r, q: r.turno_nome),
+        ("Turno", lambda r, q: _turno_cf(r.turno_nome)),
         ("Data", lambda r, q: r.data),
         ("Número do Lote", lambda r, q: int(r.numero_lote) if (r.numero_lote or "").isdigit() else r.numero_lote),
         ("Total de Lentes no Lote", lambda r, q: r.total_lentes),
