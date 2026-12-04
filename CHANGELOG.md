@@ -11,6 +11,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Metrologia — equipamentos que herdam o código)
+- **Identidade do equipamento por calibração** (`equip_fabricante/modelo/serie/status` em `HistoricoCalibracao`): a planilha FOR.139 passa a mostrar, em cada linha, o equipamento que foi calibrado, mesmo quando o código (TAG) foi herdado por outro. Novas calibrações guardam a identidade automaticamente e a substituição de instrumento carimba o equipamento anterior nas calibrações antigas antes de trocar os dados.
+- **Importação do histórico da planilha** (`importar_historico_planilha` / opção na tela da planilha de controle): grava equipamento, status e link do certificado por calibração, casando por código + certificado + data (aceita dia↔mês invertido, sem alterar datas). Simula por padrão.
+- Correção: fórmulas `_xludf.ifs(` (gravadas por Google Sheets/LibreOffice) agora viram `_xlfn.IFS(` e não dão mais `#NAME?` na coluna de análise.
+
 ### ✨ Adicionado (Laboratório)
 - **Links públicos de visualização (HC e CF)**: em **Laboratório › Links públicos** é possível criar links fixos, sem login, de *somente leitura* para o dashboard de Rendimento HC e de Retrabalho CF. Quem abre o link usa os filtros, mas não vê menu nem botões de edição, e as abas com nome de colaborador ficam de fora. A tela se atualiza sozinha (padrão 5 min, configurável por link). Cada link pode ser revogado, reativado ou excluído, e registra acessos.
 

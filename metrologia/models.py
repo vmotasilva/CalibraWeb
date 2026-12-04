@@ -220,6 +220,28 @@ class Instrumento(models.Model):
         help_text='Onde a calibração deve ocorrer: somente na empresa ou pode ser enviado a fornecedor externo. Vazio = herda da categoria'
     )
 
+    def registrar_identidade_nos_historicos(self, status=None):
+        """
+        Antes de trocar fabricante/modelo/série (equipamento substituído que herda o código),
+        grava a identidade atual nas calibrações que ainda não têm a sua. Assim a planilha de
+        controle continua mostrando, em cada linha, o equipamento que de fato foi calibrado.
+        """
+        n = 0
+        for h in self.historicos.all():
+            campos = []
+            for campo, valor in (('equip_fabricante', self.fabricante), ('equip_modelo', self.modelo),
+                                 ('equip_serie', self.serie)):
+                if not getattr(h, campo) and valor:
+                    setattr(h, campo, valor)
+                    campos.append(campo)
+            if status and not h.equip_status:
+                h.equip_status = status
+                campos.append('equip_status')
+            if campos:
+                h.save(update_fields=campos)
+                n += 1
+        return n
+
     @property
     def frequencia_efetiva_meses(self):
         """Periodicidade usada na próxima data: a do instrumento, senão a da categoria, senão 12."""
@@ -609,6 +631,14 @@ class HistoricoCalibracao(models.Model):
     observacoes = models.TextField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
 
+    # Identidade do equipamento no momento desta calibração. O código (TAG) pode ser herdado por
+    # outro equipamento quando há substituição; estes campos mantêm quem foi calibrado.
+    # Vazio = vale o cadastro atual do instrumento.
+    equip_fabricante = models.CharField(max_length=100, blank=True, default='', verbose_name="Fabricante (na calibração)")
+    equip_modelo = models.CharField(max_length=100, blank=True, default='', verbose_name="Modelo (na calibração)")
+    equip_serie = models.CharField(max_length=100, blank=True, default='', verbose_name="Nº de série (na calibração)")
+    equip_status = models.CharField(max_length=30, blank=True, default='', verbose_name="Status do equipamento (na calibração)")
+
     @property
     def certificado_preenchido(self):
         """Certificado recebido = número real informado (arquivo/link são opcionais)."""
@@ -618,6 +648,13 @@ class HistoricoCalibracao(models.Model):
     def save(self, *args, **kwargs):
         if self.aguardando_certificado and self.certificado_preenchido:
             self.aguardando_certificado = False
+
+        # Guarda quem foi calibrado (o código pode ser herdado por outro equipamento depois)
+        if self._state.adding and self.instrumento_id:
+            inst = self.instrumento
+            self.equip_fabricante = self.equip_fabricante or (inst.fabricante or '')
+            self.equip_modelo = self.equip_modelo or (inst.modelo or '')
+            self.equip_serie = self.equip_serie or (inst.serie or '')
 
         # Auto-calculate resultado based on error vs tolerance
         if self.erro_encontrado is not None and self.tolerancia_usada is not None:

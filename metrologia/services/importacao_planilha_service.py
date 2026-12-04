@@ -18,6 +18,7 @@ Regras
 
 import re
 from collections import OrderedDict
+from datetime import date, datetime
 
 from django.db import transaction
 from openpyxl.utils import column_index_from_string
@@ -143,4 +144,157 @@ def resumo_texto(rel):
         partes.append(f"{len(rel['valores_longos'])} documento(s) passam de {LIMITE_DOCUMENTO} caracteres e não foram importados.")
     if rel['abas_ignoradas']:
         partes.append('Abas fora do padrão ignoradas: ' + ', '.join(rel['abas_ignoradas']) + '.')
+    return ' '.join(partes)
+
+
+# ---------------------------------------------------------------------------------------------
+# Histórico por calibração: identidade do equipamento, status e link do certificado
+# ---------------------------------------------------------------------------------------------
+
+def _como_data(v):
+    if isinstance(v, datetime):
+        return v.date()
+    return v if isinstance(v, date) else None
+
+
+def _inverter_dia_mes(d):
+    try:
+        return date(d.year, d.day, d.month)
+    except ValueError:
+        return None
+
+
+def _norm_cert(v):
+    return re.sub(r'\s+', '', str(v or '')).upper()
+
+
+def ler_calibracoes(conteudo: bytes):
+    """
+    Lê as calibrações da planilha: ``{(TAG, certificado, data): {...}}`` com fabricante, modelo,
+    série, status e o link (hyperlink da coluna do certificado). Linhas sem certificado e sem
+    data (só cadastro) não entram. Em várias faixas da mesma calibração vale o 1º preenchido.
+    """
+    wb = svc.abrir_workbook(conteudo)
+    saida = OrderedDict()
+    for ws in wb.worksheets:
+        try:
+            _, primeira, mapa, _ = svc.detectar_estrutura(ws)
+        except svc.ErroPlanilhaMetrologia:
+            continue
+        col = {k: column_index_from_string(v) for k, v in mapa.items()}
+        if not {'codigo', 'data_ultima'} <= set(col):
+            continue
+
+        def cel(row, chave):
+            i = col.get(chave)
+            return row[i - 1] if i and len(row) >= i else None
+
+        for row in ws.iter_rows(min_row=primeira):
+            c = cel(row, 'codigo')
+            tag = _limpar(c.value if c else None)
+            data = _como_data(cel(row, 'data_ultima').value) if cel(row, 'data_ultima') else None
+            cert_cel = cel(row, 'numero_certificado')
+            cert = _limpar(cert_cel.value if cert_cel else None)
+            if not tag or not data:
+                continue
+            item = saida.setdefault((tag.upper(), _norm_cert(cert), data), {
+                'tag': tag, 'certificado': cert, 'data': data, 'aba': ws.title,
+                'equip_fabricante': '', 'equip_modelo': '', 'equip_serie': '',
+                'equip_status': '', 'link_certificado': ''})
+            for campo, chave in (('equip_fabricante', 'fabricante'), ('equip_modelo', 'modelo'),
+                                 ('equip_serie', 'serie'), ('equip_status', 'status_equipamento')):
+                cc = cel(row, chave)
+                if not item[campo] and cc is not None:
+                    item[campo] = _limpar(cc.value)
+            lk = cel(row, 'link_certificado')
+            if lk is not None and not item['link_certificado']:
+                alvo = (lk.hyperlink.target if lk.hyperlink else None) or _limpar(lk.value)
+                if alvo and str(alvo).lower().startswith(('http://', 'https://')):
+                    item['link_certificado'] = str(alvo)[:500]
+    return saida
+
+
+def _localizar_historico(candidatos, cert, data):
+    """(historico, motivo) — motivo: 'exata', 'data trocada', 'certificado diferente' ou None."""
+    trocada = _inverter_dia_mes(data)
+    for motivo, datas in (('exata', {data}), ('data trocada', {trocada} - {None})):
+        achados = [h for h in candidatos
+                   if h.data_calibracao in datas and cert and _norm_cert(h.numero_certificado) == cert]
+        if achados:
+            return achados[0], motivo
+    por_data = [h for h in candidatos if h.data_calibracao == data]
+    if len(por_data) == 1:
+        return por_data[0], 'certificado diferente'
+    return None, None
+
+
+@transaction.atomic
+def importar_historico(conteudo: bytes, aplicar=False, sobrescrever=False):
+    """
+    Grava, em cada calibração já existente no Calibra, o equipamento que foi calibrado
+    (fabricante, modelo, série, status) e o link do certificado, a partir da planilha.
+    Só preenche o que está vazio, salvo ``sobrescrever``. Não cria nem altera datas.
+    """
+    from metrologia.models import HistoricoCalibracao
+
+    calibracoes = ler_calibracoes(conteudo)
+    instrumentos = {i.tag.strip().upper(): i for i in Instrumento.objects.all()}
+    historicos = {}
+    for h in HistoricoCalibracao.objects.select_related('instrumento'):
+        historicos.setdefault(h.instrumento_id, []).append(h)
+
+    rel = {'aplicar': aplicar, 'calibracoes_na_planilha': len(calibracoes),
+           'atualizadas': 0, 'sem_alteracao': 0, 'campos': {}, 'tags_nao_encontradas': [],
+           'sem_correspondencia': [], 'datas_trocadas': [], 'certificado_diferente': []}
+    usados = set()
+    for (tag_up, cert, data), d in calibracoes.items():
+        inst = instrumentos.get(tag_up)
+        if inst is None:
+            if d['tag'] not in rel['tags_nao_encontradas']:
+                rel['tags_nao_encontradas'].append(d['tag'])
+            continue
+        cands = [h for h in historicos.get(inst.id, []) if h.pk not in usados]
+        h, motivo = _localizar_historico(cands, cert, data)
+        if h is None:
+            rel['sem_correspondencia'].append({'tag': inst.tag, 'certificado': d['certificado'], 'data': data})
+            continue
+        usados.add(h.pk)
+        if motivo == 'data trocada':
+            rel['datas_trocadas'].append({'tag': inst.tag, 'certificado': d['certificado'],
+                                          'data_planilha': data, 'data_sistema': h.data_calibracao})
+        elif motivo == 'certificado diferente':
+            rel['certificado_diferente'].append({'tag': inst.tag, 'planilha': d['certificado'],
+                                                 'sistema': h.numero_certificado, 'data': data})
+        mudou = []
+        for campo in ('equip_fabricante', 'equip_modelo', 'equip_serie', 'equip_status', 'link_certificado'):
+            novo = d[campo]
+            atual = getattr(h, campo) or ''
+            if not novo or novo == atual or (atual and not sobrescrever):
+                continue
+            setattr(h, campo, novo)
+            mudou.append(campo)
+            rel['campos'][campo] = rel['campos'].get(campo, 0) + 1
+        if mudou:
+            rel['atualizadas'] += 1
+            if aplicar:
+                h.save(update_fields=mudou)
+        else:
+            rel['sem_alteracao'] += 1
+    return rel
+
+
+def resumo_historico_texto(rel):
+    verbo = 'Gravadas' if rel['aplicar'] else 'Seriam gravadas'
+    c = rel['campos']
+    partes = [
+        f"{verbo} {rel['atualizadas']} calibração(ões) de {rel['calibracoes_na_planilha']} na planilha "
+        f"(equipamento: {max(c.get('equip_fabricante', 0), c.get('equip_serie', 0))}, "
+        f"status: {c.get('equip_status', 0)}, links: {c.get('link_certificado', 0)})."]
+    if rel['datas_trocadas']:
+        partes.append(f"{len(rel['datas_trocadas'])} calibração(ões) casaram com dia e mês invertidos "
+                      "(o sistema tem a data trocada; nada foi alterado).")
+    if rel['sem_correspondencia']:
+        partes.append(f"{len(rel['sem_correspondencia'])} calibração(ões) da planilha não existem no Calibra.")
+    if rel['tags_nao_encontradas']:
+        partes.append('TAGs inexistentes: ' + ', '.join(rel['tags_nao_encontradas'][:10]) + '.')
     return ' '.join(partes)

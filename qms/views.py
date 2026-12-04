@@ -2221,6 +2221,10 @@ def substituir_instrumento_view(request, instrumento_id):
         
         try:
             with transaction.atomic():
+                # O equipamento anterior deixa de ser o do cadastro: registra-o nas calibrações antigas
+                if any((novo_fabricante, novo_modelo, nova_serie)):
+                    instrumento.registrar_identidade_nos_historicos(status='Inativo')
+
                 # Atualizar dados do instrumento
                 if novo_fabricante:
                     instrumento.fabricante = novo_fabricante

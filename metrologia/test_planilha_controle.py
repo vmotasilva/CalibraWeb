@@ -530,3 +530,89 @@ class FrequenciaHerdaCategoriaTests(_Base):
         migra.herdar(apps, None)
         outra.refresh_from_db()
         self.assertEqual(outra.frequencia_meses, 24)  # valor próprio diferente é preservado
+
+
+class EquipamentoSubstituidoTests(_Base):
+    """Código herdado por outro equipamento: cada calibração mostra o equipamento calibrado."""
+
+    def setUp(self):
+        super().setUp()
+        from metrologia.services import importacao_planilha_service as imp
+        self.imp = imp
+        self.inst = Instrumento.objects.create(
+            tag='TH-01', descricao='Termohigrômetro', fabricante='Minipa', modelo='MT-241 A', serie='3022347')
+
+    def _hist(self, dia, cert, **kw):
+        return HistoricoCalibracao.objects.create(
+            instrumento=self.inst, data_calibracao=dia, numero_certificado=cert, **kw)
+
+    def _linhas(self):
+        return {l['numero_certificado']: l for l in svc.linhas_do_instrumento(self.inst)}
+
+    def test_nova_calibracao_guarda_o_equipamento_da_epoca(self):
+        h = self._hist(date(2023, 7, 7), '1691/23')
+        self.assertEqual((h.equip_fabricante, h.equip_modelo, h.equip_serie), ('Minipa', 'MT-241 A', '3022347'))
+
+    def test_substituicao_preserva_o_equipamento_antigo(self):
+        self._hist(date(2023, 7, 7), '1691/23')
+        self.inst.registrar_identidade_nos_historicos(status='Inativo')
+        self.inst.fabricante, self.inst.modelo, self.inst.serie = 'AKSO', 'AK28new', 'X1'
+        self.inst.save()
+        self._hist(date(2025, 8, 11), 'ABC25')
+        linhas = self._linhas()
+        self.assertEqual((linhas['1691/23']['fabricante'], linhas['1691/23']['serie']), ('Minipa', '3022347'))
+        self.assertEqual(linhas['1691/23']['status_equipamento'], 'Inativo')
+        self.assertEqual((linhas['ABC25']['fabricante'], linhas['ABC25']['serie']), ('AKSO', 'X1'))
+        self.assertEqual(linhas['ABC25']['status_equipamento'], 'Ativo')
+
+    def test_historico_sem_identidade_usa_o_cadastro_atual(self):
+        h = self._hist(date(2023, 7, 7), '1691/23')
+        HistoricoCalibracao.objects.filter(pk=h.pk).update(equip_fabricante='', equip_modelo='', equip_serie='')
+        self.assertEqual(self._linhas()['1691/23']['fabricante'], 'Minipa')
+
+    def _planilha(self, linhas):
+        wb = openpyxl.load_workbook(io.BytesIO(svc.conteudo_do_template(self.template)))
+        ws = wb.active
+        for i, (cod, fab, mod, ser, st, cert, dia, link) in enumerate(linhas):
+            n = 6 + i
+            ws[f'B{n}'], ws[f'F{n}'], ws[f'G{n}'], ws[f'H{n}'], ws[f'Q{n}'] = cod, fab, mod, ser, st
+            ws[f'S{n}'], ws[f'R{n}'] = cert, dia
+            if link:
+                ws[f'T{n}'] = cert
+                ws[f'T{n}'].hyperlink = link
+        saida = io.BytesIO()
+        wb.save(saida)
+        return saida.getvalue()
+
+    def test_importa_historico_tolerando_data_trocada(self):
+        h1 = self._hist(date(2023, 4, 7), '1676/23')   # sistema com dia/mês invertidos
+        h2 = self._hist(date(2025, 8, 11), 'ABC25')
+        arq = self._planilha([
+            ('TH-01', 'Minipa', 'MT-241 A', '3022347', 'Inativo', '1676/23', date(2023, 7, 4), 'https://x.test/1'),
+            ('TH-01', 'AKSO', 'AK28new', 'X1', 'Ativo', 'ABC25', date(2025, 8, 11), ''),
+            ('TH-01', 'AKSO', 'AK28new', 'X1', 'Ativo', 'NOVO26', date(2026, 5, 20), ''),
+            ('ZZ-9', 'a', 'b', 'c', 'Ativo', 'Q1', date(2026, 1, 1), ''),
+        ])
+        simul = self.imp.importar_historico(arq)
+        h1.refresh_from_db(); self.assertEqual(h1.equip_status, '')
+        self.assertEqual(len(simul['datas_trocadas']), 1)
+        self.assertEqual(len(simul['sem_correspondencia']), 1)
+        self.assertEqual(simul['tags_nao_encontradas'], ['ZZ-9'])
+
+        self.inst.fabricante = 'AKSO'; self.inst.save()
+        # como em produção logo após a migração: calibrações existentes sem identidade gravada
+        HistoricoCalibracao.objects.filter(pk__in=[h1.pk, h2.pk]).update(
+            equip_fabricante='', equip_modelo='', equip_serie='')
+        self.imp.importar_historico(arq, aplicar=True)
+        h1.refresh_from_db(); h2.refresh_from_db()
+        self.assertEqual((h1.equip_fabricante, h1.equip_status, h1.link_certificado), ('Minipa', 'Inativo', 'https://x.test/1'))
+        self.assertEqual(h1.data_calibracao, date(2023, 4, 7))  # a data não é alterada
+        self.assertEqual(h2.equip_serie, 'X1')
+
+    def test_normaliza_ifs_com_prefixo_xludf(self):
+        wb = openpyxl.Workbook(); ws = wb.active
+        ws['A1'] = '=IF(1,2,_xludf.ifs(1<2,"a",1>2,"b"))'
+        ws['A2'] = '=ifs(1<2,"a")'
+        svc._normalizar_formulas(ws)
+        self.assertEqual(ws['A1'].value, '=IF(1,2,_xlfn.IFS(1<2,"a",1>2,"b"))')
+        self.assertEqual(ws['A2'].value, '=_xlfn.IFS(1<2,"a")')

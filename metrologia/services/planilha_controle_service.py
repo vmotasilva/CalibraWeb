@@ -294,6 +294,10 @@ def linhas_do_instrumento(inst):
     for h in historicos:
         comuns = dict(base)
         comuns.update({
+            'fabricante': h.equip_fabricante or inst.fabricante,
+            'modelo': h.equip_modelo or inst.modelo,
+            'serie': h.equip_serie or inst.serie,
+            'status_equipamento': h.equip_status or base['status_equipamento'],
             'data_ultima': h.data_calibracao,
             'numero_certificado': h.numero_certificado if h.certificado_preenchido else None,
             'link_certificado': h.link_certificado or None,
@@ -401,7 +405,8 @@ def _copiar_regras(origem, destino, ultima_linha, primeira_linha_dados, ultima_l
     destino.freeze_panes = f'A{primeira_linha_dados}'
 
 
-_IFS_SEM_PREFIXO = re.compile(r'(?<![\w.])ifs\(', re.IGNORECASE)
+# ``ifs(`` puro ou ``_xludf.ifs(`` (como o Google Sheets/LibreOffice gravam) -> ``_xlfn.IFS(``
+_IFS_SEM_PREFIXO = re.compile(r'(?:(?<![\w.])|_xludf\.)ifs\(', re.IGNORECASE)
 
 
 def _normalizar_formulas(ws):
