@@ -14,7 +14,7 @@
         <tbody>
             {% for a in grupo %}
             <tr data-atendimento-id="{{ a.id }}" data-ativo="{% if a.desconsiderado %}0{% else %}1{% endif %}" {% if a.desconsiderado %}class="table-secondary"{% endif %}>
-                <td><strong {% if a.desconsiderado %}class="text-decoration-line-through"{% endif %}>{{ a.item_solicitacao.instrumento.tag }}</strong></td>
+                <td><strong {% if a.desconsiderado %}class="text-decoration-line-through"{% endif %}><a href="{% url 'detalhe_instrumento' a.item_solicitacao.instrumento_id %}" class="text-decoration-none">{{ a.item_solicitacao.instrumento.tag }}</a></strong></td>
                 <td>{{ a.data_prevista_atendimento|date:"d/m/Y" }}</td>
                 {% if tipo == 'COMPRAR_NOVO' %}
                 <td>{% if a.data_chegada %}<span class="badge bg-success">{{ a.data_chegada|date:"d/m/Y" }}</span>{% else %}<span class="text-muted small">-</span>{% endif %}</td>

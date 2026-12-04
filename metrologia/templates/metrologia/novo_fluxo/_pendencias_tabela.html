@@ -14,7 +14,7 @@
         <tbody>
             {% for a in lista %}
             <tr>
-                <td><strong class="font-monospace">{{ a.item_solicitacao.instrumento.tag }}</strong>
+                <td><strong class="font-monospace"><a href="{% url 'detalhe_instrumento' a.item_solicitacao.instrumento_id %}" class="text-decoration-none">{{ a.item_solicitacao.instrumento.tag }}</a></strong>
                     <div class="small text-muted">{{ a.item_solicitacao.instrumento.descricao|default:""|truncatechars:40 }}</div></td>
                 {% if mostrar_origem %}
                 <td><a href="{% url 'metrologia:solicitacao_detail' a.solicitacao_id %}">{{ a.solicitacao.numero }}</a></td>
