@@ -105,7 +105,10 @@ def colunas_cf():
         ("Colaborador CF - Responsável Inspeção do Lote", lambda r, q: r.colaborador_cf_display),
         ("Necessidade Retrabalho?", lambda r, q: "Sim" if r.teve_retrabalho else "Não"),
     ]
-    cols += [(f"Retrabalho {m.grupo} - {m.grupo} - {m.nome}", (lambda m: lambda r, q: q.get(m.pk))(m)) for m in motivos]
+    # a planilha original ordena os blocos AR, HC, CF (o cadastro traz AR, CF, HC)
+    ordem_origem = {"AR": 0, "HC": 1, "CF": 2}
+    motivos.sort(key=lambda m: ordem_origem.get(m.grupo, 9))  # sort estável: mantém a ordem do cadastro dentro do bloco
+    cols += [(_cabecalho_motivo_cf(m), (lambda m: lambda r, q: q.get(m.pk))(m)) for m in motivos]
     cols += [
         ("Lote Reprovado?", lambda r, q: "Sim" if r.reprovado else "Não"),
         ("Motivo da Reprovação", lambda r, q: r.motivo_reprovacao),
@@ -121,6 +124,18 @@ def _inicio(r):
     if r.hora:
         return datetime.combine(r.data, r.hora)
     return datetime.combine(r.data, time(0, 0))
+
+
+# nomes de motivo que a planilha original escreve diferente do cadastro do sistema: (origem, nome no sistema) -> nome na planilha
+_NOME_MOTIVO_PLANILHA = {
+    ("AR", "Batida / Risco de Anel"): "Batida _ Risco de Anel",
+    ("HC", "Outros motivos"): "Outros motivos HC",
+}
+
+
+def _cabecalho_motivo_cf(m):
+    nome = _NOME_MOTIVO_PLANILHA.get((m.grupo, m.nome), m.nome)
+    return f"Retrabalho {m.grupo} - {m.grupo} - {nome}"
 
 
 def colunas_cf_respostas():
@@ -141,7 +156,10 @@ def colunas_cf_respostas():
         ("Colaborador CF - Responsável Inspeção do Lote", lambda r, q: r.colaborador_cf_display),
         ("Necessidade Retrabalho?", lambda r, q: "Sim" if r.teve_retrabalho else "Não"),
     ]
-    cols += [(f"Retrabalho {m.grupo} - {m.grupo} - {m.nome}", (lambda m: lambda r, q: q.get(m.pk))(m)) for m in motivos]
+    # a planilha original ordena os blocos AR, HC, CF (o cadastro traz AR, CF, HC)
+    ordem_origem = {"AR": 0, "HC": 1, "CF": 2}
+    motivos.sort(key=lambda m: ordem_origem.get(m.grupo, 9))  # sort estável: mantém a ordem do cadastro dentro do bloco
+    cols += [(_cabecalho_motivo_cf(m), (lambda m: lambda r, q: q.get(m.pk))(m)) for m in motivos]
     cols += [
         ("Lote Reprovado?", lambda r, q: "Sim" if r.reprovado else "Não"),
         ("Motivo da Reprovação", lambda r, q: r.motivo_reprovacao),
@@ -152,7 +170,6 @@ def colunas_cf_respostas():
     ]
     # dados que a planilha original não tem: ficam depois das colunas padrão, para não se perderem
     cols += [(c.rotulo, (lambda c: lambda r, q: (r.extras or {}).get(c.chave))(c)) for c in CFCampoFormulario.objects.filter(sistema=False)]
-    cols.append(("Observações", lambda r, q: r.observacoes))
     return cols
 
 
