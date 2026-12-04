@@ -51,7 +51,7 @@
                             <div class="text-muted small">{{ s.data_criacao|date:"d/m/Y" }}{% if s.responsavel %} &middot; {{ s.responsavel.get_full_name|default:s.responsavel.username }}{% endif %}</div>
                         </td>
                         <td>
-                            {% for it in itens|slice:":4" %}<span class="badge bg-light text-primary border font-monospace me-1">{{ it.instrumento.tag }}</span>{% endfor %}
+                            {% for it in itens|slice:":4" %}<a href="{% url 'detalhe_instrumento' it.instrumento_id %}" class="badge bg-light text-primary border font-monospace me-1 text-decoration-none">{{ it.instrumento.tag }}</a>{% endfor %}
                             {% if itens|length > 4 %}<span class="text-muted small">+{{ itens|length|add:"-4" }}</span>{% endif %}
                             {% if not itens %}<span class="text-muted small">&mdash;</span>{% endif %}
                         </td>

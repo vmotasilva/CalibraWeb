@@ -31,7 +31,7 @@
                 <div class="card-body">
                     <p>
                         <strong>Solicitação:</strong> {{ atendimento.solicitacao.numero }}<br>
-                        <strong>Instrumento:</strong> {{ atendimento.item_solicitacao.instrumento.tag }}<br>
+                        <strong>Instrumento:</strong> <a href="{% url 'detalhe_instrumento' atendimento.item_solicitacao.instrumento_id %}" class="text-decoration-none">{{ atendimento.item_solicitacao.instrumento.tag }}</a><br>
                         <strong>Necessidade:</strong> {{ atendimento.item_solicitacao.necessidade }}
                     </p>
                 </div>
