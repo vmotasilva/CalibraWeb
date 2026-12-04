@@ -1411,3 +1411,35 @@ class EnvioUnico(models.Model):
 
     def __str__(self):
         return self.token
+
+
+class LinkPublico(models.Model):
+    """Link fixo, sem login, para visualização (somente leitura) do dashboard de HC ou de CF."""
+
+    TELA_HC = "hc"
+    TELA_CF = "cf"
+    TELAS = [(TELA_HC, "Rendimento HC"), (TELA_CF, "Retrabalho CF")]
+
+    token = models.CharField(max_length=64, unique=True, editable=False)
+    tela = models.CharField(max_length=2, choices=TELAS)
+    rotulo = models.CharField("Identificação", max_length=120, blank=True, help_text="Para quem/onde o link foi compartilhado.")
+    ativo = models.BooleanField(default=True)
+    atualizar_minutos = models.PositiveIntegerField("Atualizar a cada (min)", default=5, help_text="Recarrega a tela sozinha, como um painel. 0 = não atualizar.")
+    criado_em = models.DateTimeField(auto_now_add=True)
+    criado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    ultimo_acesso = models.DateTimeField(null=True, blank=True)
+    acessos = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-criado_em"]
+        verbose_name = "Link público"
+        verbose_name_plural = "Links públicos"
+
+    def __str__(self):
+        return f"{self.get_tela_display()} — {self.rotulo or self.token[:6]}"
+
+    def save(self, *args, **kwargs):
+        if not self.token:
+            import secrets
+            self.token = secrets.token_urlsafe(32)
+        super().save(*args, **kwargs)

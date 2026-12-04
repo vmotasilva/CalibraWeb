@@ -34,7 +34,7 @@
 
 from django.urls import path
 
-from . import views, views_cf, views_hc, views_tms_mix
+from . import views, views_cf, views_hc, views_publico, views_tms_mix
 from shared.views import laboratorio_hub_view
 
 app_name = "laboratorio"
@@ -124,6 +124,11 @@ urlpatterns = [
     path("homologacoes/<int:pk>/excluir/", views.homologacao_plano_delete, name="homologacao_plano_delete"),
 
     # HMC > HC: Rendimento HC
+    # Links públicos (somente leitura, sem login)
+    path("publico/<str:token>/", views_publico.publico_dashboard, name="publico_dashboard"),
+    path("links-publicos/", views_publico.links_publicos, name="links_publicos"),
+    path("links-publicos/novo/", views_publico.link_publico_criar, name="link_publico_criar"),
+    path("links-publicos/<int:pk>/acao/", views_publico.link_publico_acao, name="link_publico_acao"),
     path("hc/", views_hc.hc_dashboard, name="hc_dashboard"),
     path("hc/dia/", views_hc.hc_dia_hora, name="hc_dia_hora"),
     path("hc/registros/", views_hc.hc_registros, name="hc_registros"),
