@@ -422,7 +422,7 @@
                     <tbody>
                         {% for instrumento in instrumentos_vencendo %}
                             <tr>
-                                <td><strong>{{ instrumento.tag }}</strong></td>
+                                <td><strong><a href="{% url 'detalhe_instrumento' instrumento.id %}" class="text-decoration-none">{{ instrumento.tag }}</a></strong></td>
                                 <td>{{ instrumento.descricao }}</td>
                                 <td>{{ instrumento.data_proxima_calibracao|date:"d/m/Y" }}</td>
                                 <td>{{ instrumento.categoria }}</td>
