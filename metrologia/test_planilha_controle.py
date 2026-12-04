@@ -458,3 +458,68 @@ class ImportacaoAplicacaoDocumentoTests(_Base):
         r = self.client.post(reverse('metrologia:importar_aplicacao_documento'),
                              {'arquivo': SimpleUploadedFile('p.xlsx', b'lixo')}, follow=True)
         self.assertContains(r, 'Não foi possível abrir')
+
+
+class FrequenciaHerdaCategoriaTests(_Base):
+    def test_instrumento_sem_frequencia_herda_da_categoria(self):
+        self.cat_bal.frequencia_calibracao_meses = 6
+        self.cat_bal.save()
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal)
+        self.assertIsNone(inst.frequencia_meses)
+        self.assertEqual(inst.frequencia_efetiva_meses, 6)
+        inst.frequencia_meses = 3
+        self.assertEqual(inst.frequencia_efetiva_meses, 3)  # valor próprio vence
+        sem_cat = Instrumento.objects.create(tag='ZZ-01', descricao='y')
+        self.assertEqual(sem_cat.frequencia_efetiva_meses, 12)
+
+    def test_proxima_data_do_historico_usa_periodicidade_da_categoria(self):
+        self.cat_bal.frequencia_calibracao_meses = 6
+        self.cat_bal.save()
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal)
+        h = HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 1, 10),
+                                               numero_certificado='A1')
+        self.assertEqual(h.proxima_calibracao, date(2025, 7, 10))
+        inst.refresh_from_db()
+        self.assertEqual(inst.data_proxima_calibracao, date(2025, 7, 10))
+
+    def test_planilha_usa_frequencia_da_categoria_no_edate_e_no_texto(self):
+        self.cat_bal.frequencia_calibracao_meses = 6
+        self.cat_bal.save()
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal)
+        HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 1, 10),
+                                           numero_certificado='A1')
+        dados, _ = svc.gerar_planilha(self.template, [self.cat_bal])
+        ws = openpyxl.load_workbook(io.BytesIO(dados))['Equipamento Balança']
+        self.assertEqual(ws['P6'].value, 'Semestral')
+        self.assertEqual(ws['U6'].value, '=EDATE(R6,6)')  # sem data fixa: bate com a automação
+
+    def test_categoria_com_nova_frequencia_aplicada_aos_instrumentos_faz_herdar(self):
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal,
+                                          frequencia_meses=12)
+        HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 1, 10),
+                                           numero_certificado='A1')
+        r = self.client.post(
+            reverse('metrologia:categoria_bulk_update_frequencia', args=[self.cat_bal.id]),
+            {'frequencia_calibracao_meses': '4', 'aplicar_instrumentos': 'on'})
+        self.assertEqual(r.status_code, 302)
+        inst.refresh_from_db()
+        self.assertIsNone(inst.frequencia_meses)
+        self.assertEqual(inst.frequencia_efetiva_meses, 4)
+        self.assertEqual(inst.data_proxima_calibracao, date(2025, 5, 10))
+
+    def test_edicao_com_campo_vazio_volta_a_herdar(self):
+        inst = Instrumento.objects.create(tag='BA-01', descricao='x', categoria=self.cat_bal,
+                                          frequencia_meses=3)
+        from importlib import import_module
+        migra = import_module('metrologia.migrations.0051_instrumento_herdar_frequencia_categoria')
+        self.cat_bal.frequencia_calibracao_meses = 3
+        self.cat_bal.save()
+        from django.apps import apps
+        migra.herdar(apps, None)
+        inst.refresh_from_db()
+        self.assertIsNone(inst.frequencia_meses)  # igual à categoria -> herda
+        outra = Instrumento.objects.create(tag='BA-02', descricao='x', categoria=self.cat_bal,
+                                           frequencia_meses=24)
+        migra.herdar(apps, None)
+        outra.refresh_from_db()
+        self.assertEqual(outra.frequencia_meses, 24)  # valor próprio diferente é preservado

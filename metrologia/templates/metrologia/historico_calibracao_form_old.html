@@ -132,7 +132,7 @@
                         <!-- Prévia do Cálculo da Data -->
                         <div id="preview-box" class="alert alert-success d-none">
                             <strong><i class="bi bi-calendar-check"></i> Prévia:</strong>
-                            <span id="preview-data-calib">-</span> + {{ instrumento.frequencia_meses }} meses = 
+                            <span id="preview-data-calib">-</span> + {{ instrumento.frequencia_efetiva_meses }} meses = 
                             <span id="preview-proxima" class="fw-bold">-</span>
                         </div>
                     </div>
@@ -209,7 +209,7 @@
                                 </thead>
                                 <tbody>
                                     {% for faixa in faixas_medicao %}
-                                    <tr class="faixa-row" data-faixa-id="{{ faixa.id }}" data-frequencia="{{ faixa.instrumento.frequencia_meses }}">
+                                    <tr class="faixa-row" data-faixa-id="{{ faixa.id }}" data-frequencia="{{ faixa.instrumento.frequencia_efetiva_meses }}">
                                         <td class="text-center">
                                             <input type="checkbox" 
                                                    name="faixa_{{ faixa.id }}_ativa" 
@@ -318,7 +318,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const previewBox = document.getElementById('preview-box');
     const previewDataCalib = document.getElementById('preview-data-calib');
     const previewProxima = document.getElementById('preview-proxima');
-    const frequenciaMeses = {{ instrumento.frequencia_meses }};
+    const frequenciaMeses = {{ instrumento.frequencia_efetiva_meses }};
     
     // Elementos do visualizador de PDF
     const certificadoInput = document.getElementById('id_certificado');

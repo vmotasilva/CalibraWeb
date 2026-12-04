@@ -151,7 +151,8 @@
                                     <div class="col-md-3 mb-3">
                                         <label for="id_frequencia_meses" class="form-label">Frequência (meses)</label>
                                         <input type="number" class="form-control" id="id_frequencia_meses" name="frequencia_meses" 
-                                            value="{{ instrumento.frequencia_meses|default:'12' }}" min="1">
+                                            value="{{ instrumento.frequencia_meses|default_if_none:'' }}" placeholder="Categoria: {{ instrumento.frequencia_efetiva_meses }}" min="1">
+                        <div class="form-text small">Vazio = usa a periodicidade da categoria ({{ instrumento.frequencia_efetiva_meses }} meses).</div>
                                     </div>
                                     <div class="col-md-3 mb-3">
                                         <label for="id_tolerancia_processo" class="form-label">Tolerância do Processo (+/-)</label>

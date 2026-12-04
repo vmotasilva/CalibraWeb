@@ -174,7 +174,10 @@ class Instrumento(models.Model):
     ativo = models.BooleanField(default=True)
     data_ultima_calibracao = models.DateField(blank=True, null=True)
     data_proxima_calibracao = models.DateField(blank=True, null=True)
-    frequencia_meses = models.IntegerField(default=12)
+    frequencia_meses = models.IntegerField(
+        null=True, blank=True, default=None,
+        verbose_name='Frequência (meses)',
+        help_text='Vazio = usa a periodicidade de calibração da categoria (próxima data automática)')
 
     responsavel = models.ForeignKey(
         'rh.Colaborador', on_delete=models.SET_NULL, null=True, blank=True
@@ -216,6 +219,15 @@ class Instrumento(models.Model):
         verbose_name='Local da calibração',
         help_text='Onde a calibração deve ocorrer: somente na empresa ou pode ser enviado a fornecedor externo. Vazio = herda da categoria'
     )
+
+    @property
+    def frequencia_efetiva_meses(self):
+        """Periodicidade usada na próxima data: a do instrumento, senão a da categoria, senão 12."""
+        if self.frequencia_meses:
+            return self.frequencia_meses
+        if self.categoria_id and self.categoria.frequencia_calibracao_meses:
+            return self.categoria.frequencia_calibracao_meses
+        return 12
 
     @property
     def local_calibracao_efetivo(self):
@@ -622,11 +634,7 @@ class HistoricoCalibracao(models.Model):
             if isinstance(data_cal, str):
                 data_cal = parse_date(data_cal)
             
-            frequencia = 12
-            if self.instrumento and self.instrumento.frequencia_meses:
-                frequencia = self.instrumento.frequencia_meses
-            elif self.instrumento and self.instrumento.categoria and self.instrumento.categoria.frequencia_calibracao_meses:
-                frequencia = self.instrumento.categoria.frequencia_calibracao_meses
+            frequencia = self.instrumento.frequencia_efetiva_meses if self.instrumento else 12
                 
             if data_cal:
                 self.proxima_calibracao = data_cal + relativedelta(months=frequencia)

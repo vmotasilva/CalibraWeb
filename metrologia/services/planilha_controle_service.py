@@ -268,9 +268,9 @@ def linhas_do_instrumento(inst):
         'modelo': inst.modelo,
         'serie': inst.serie,
         'requerimento': inst.get_acao_display(),
-        'frequencia': texto_frequencia(inst.frequencia_meses),
+        'frequencia': texto_frequencia(inst.frequencia_efetiva_meses),
         'status_equipamento': 'Ativo' if inst.ativo else 'Inativo',
-        '_freq_meses': inst.frequencia_meses,
+        '_freq_meses': inst.frequencia_efetiva_meses,
     }
     faixas = list(inst.faixas.select_related('unidade').order_by('valor_minimo', 'valor_maximo'))
     historicos = list(
@@ -301,7 +301,7 @@ def linhas_do_instrumento(inst):
             'observacoes': h.observacoes or None,
             'data_avaliacao': h.data_aprovacao,
             'responsavel': h.responsavel,
-            '_proxima_fixa': _proxima_divergente(h, inst.frequencia_meses),
+            '_proxima_fixa': _proxima_divergente(h, inst.frequencia_efetiva_meses),
         })
         resultados = sorted(
             h.resultados_faixa.all(),

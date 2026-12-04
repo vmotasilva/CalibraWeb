@@ -1231,7 +1231,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const dataCalibracaoInput = modalHistorico.querySelector('[name="data_calibracao"]');
         const proximaCalibracaoInput = modalHistorico.querySelector('[name="proxima_calibracao"]');
         const tipoCalibracaoInput = modalHistorico.querySelector('[name="tipo_calibracao"]');
-        const frequenciaMeses = {{ instrumento.frequencia_meses|default:0 }};
+        const frequenciaMeses = {{ instrumento.frequencia_efetiva_meses|default:0 }};
         const categoriaAcao = "{{ instrumento.categoria.acao|default:'' }}";
 
         // Auto preencher tipo base na acao da categoria

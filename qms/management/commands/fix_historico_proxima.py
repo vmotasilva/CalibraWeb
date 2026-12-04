@@ -39,7 +39,7 @@ class Command(BaseCommand):
             inst = h.instrumento
             if not inst or not h.data_calibracao:
                 continue
-            freq = inst.frequencia_meses or 0
+            freq = inst.frequencia_efetiva_meses or 0
             if freq <= 0:
                 missing_freq += 1
                 continue
