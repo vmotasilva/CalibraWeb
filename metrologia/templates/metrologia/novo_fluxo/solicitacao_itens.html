@@ -238,7 +238,7 @@
                                                 <tr class="table-light status-acima120" data-status="acima120" data-dias="5" data-categoria="{{ instrumento.categoria }}">
                                             {% endif %}
                                                     <td><input type="checkbox" name="instrumentos_selecionados" value="{{ instrumento.id }}" class="checkbox-instrumento" onchange="atualizarContador()"></td>
-                                                    <td><strong>{{ instrumento.tag }}</strong></td>
+                                                    <td><strong><a href="{% url 'detalhe_instrumento' instrumento.id %}" target="_blank" rel="noopener" class="text-decoration-none">{{ instrumento.tag }}</a></strong></td>
                                                     <td>{{ instrumento.descricao }}</td>
                                                     <td>{{ instrumento.data_proxima_calibracao|date:"d/m/Y" }}</td>
                                                     <td>
