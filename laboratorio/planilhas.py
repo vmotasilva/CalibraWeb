@@ -5,6 +5,7 @@ Os cabeçalhos seguem o formato que o importador reconhece sozinho, então uma p
 """
 import io
 from collections import defaultdict
+from datetime import datetime, time
 
 from django.http import HttpResponse
 from django.utils import timezone
@@ -84,6 +85,70 @@ def colunas_cf():
     cols += [(c.rotulo, (lambda c: lambda r, q: (r.extras or {}).get(c.chave))(c)) for c in CFCampoFormulario.objects.filter(sistema=False)]
     cols += [("Observações", lambda r, q: r.observacoes), ("Retrabalho Total", lambda r, q: r.qtd_retrabalho)]
     return cols
+
+
+def _inicio(r):
+    """Data/hora do preenchimento (Start time da planilha): data do lote + hora do lançamento."""
+    if r.hora:
+        return datetime.combine(r.data, r.hora)
+    return datetime.combine(r.data, time(0, 0))
+
+
+def colunas_cf_respostas():
+    """Colunas idênticas (nome e ordem) à aba 'Respostas' da planilha Retrabalho CF."""
+    motivos = list(CFCadastro.objects.filter(tipo="MOTIVO", ativo=True))
+    cols = [
+        ("Id", lambda r, q: int(r.chave_importacao[3:]) if (r.chave_importacao or "").startswith("id:") else None),
+        ("Start time", lambda r, q: _inicio(r)),
+        ("Completion time", lambda r, q: _inicio(r)),
+        ("Email", lambda r, q: (r.usuario.email if r.usuario_id else "")),
+        ("Name", lambda r, q: ((r.usuario.get_full_name() or r.usuario.get_username()) if r.usuario_id else "")),
+        ("Turno", lambda r, q: r.turno_nome),
+        ("Data", lambda r, q: r.data),
+        ("Número do Lote", lambda r, q: int(r.numero_lote) if (r.numero_lote or "").isdigit() else r.numero_lote),
+        ("Total de Lentes no Lote", lambda r, q: r.total_lentes),
+        ("Máquina", lambda r, q: r.maquina_nome),
+        ("Tratamento", lambda r, q: r.tratamento_nome),
+        ("Colaborador CF - Responsável Inspeção do Lote", lambda r, q: r.colaborador_cf_display),
+        ("Necessidade Retrabalho?", lambda r, q: "Sim" if r.teve_retrabalho else "Não"),
+    ]
+    cols += [(f"Retrabalho {m.grupo} - {m.grupo} - {m.nome}", (lambda m: lambda r, q: q.get(m.pk))(m)) for m in motivos]
+    cols += [
+        ("Lote Reprovado?", lambda r, q: "Sim" if r.reprovado else "Não"),
+        ("Motivo da Reprovação", lambda r, q: r.motivo_reprovacao),
+        ("Colaborador AR - Responsável Montagem Lote", lambda r, q: r.colaborador_ar_display),
+        ("i", lambda r, q: None),
+        ("Retrabalho Total", lambda r, q: r.qtd_retrabalho),
+        ("Date", lambda r, q: r.data),
+    ]
+    # dados que a planilha original não tem: ficam depois das colunas padrão, para não se perderem
+    cols += [(c.rotulo, (lambda c: lambda r, q: (r.extras or {}).get(c.chave))(c)) for c in CFCampoFormulario.objects.filter(sistema=False)]
+    cols.append(("Observações", lambda r, q: r.observacoes))
+    return cols
+
+
+def _exportar_cf_respostas(qs):
+    cols = colunas_cf_respostas()
+    quantidades = defaultdict(dict)
+    for i in RetrabalhoCFItem.objects.filter(registro__in=qs).values_list("registro_id", "motivo_id", "quantidade"):
+        quantidades[i[0]][i[1]] = i[2]
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("Respostas")
+
+    def celula(v):
+        v = _valor(v)
+        c = WriteOnlyCell(ws, value=v)
+        if isinstance(v, datetime):
+            c.number_format = "dd/mm/yyyy hh:mm:ss"
+        elif hasattr(v, "year"):
+            c.number_format = "dd/mm/yyyy"
+        return c
+
+    linhas = ([celula(f(r, quantidades.get(r.pk, {}))) for _h, f in cols]
+              for r in qs.select_related("usuario").order_by("data", "hora", "id").iterator(chunk_size=1000))
+    _escrever(ws, wb, [h for h, _f in cols], linhas)
+    carimbo = timezone.localtime().strftime("%Y%m%d_%H%M")
+    return _resposta(wb, f"Respostas_retrabalho_cf_{carimbo}.xlsx")
 
 
 # --------------------------------------------------------------------------- instruções do modelo
@@ -178,11 +243,7 @@ def exportar(kind, qs):
             quantidades[i[0]][(i[1], i[2])] = i[3]
         nome = "rendimento_hc"
     else:
-        cols = colunas_cf()
-        quantidades = defaultdict(dict)
-        for i in RetrabalhoCFItem.objects.filter(registro__in=qs).values_list("registro_id", "motivo_id", "quantidade"):
-            quantidades[i[0]][i[1]] = i[2]
-        nome = "retrabalho_cf"
+        return _exportar_cf_respostas(qs)
     linhas = ([_valor(f(r, quantidades.get(r.pk, {}))) for _h, f in cols] for r in qs.order_by("data", "id").iterator(chunk_size=1000))
     carimbo = timezone.localtime().strftime("%Y%m%d_%H%M")
     return _resposta(_planilha(cols, linhas, INSTRUCOES[kind]), f"{nome}_{carimbo}.xlsx")
