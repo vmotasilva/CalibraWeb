@@ -200,7 +200,9 @@ def ler_calibracoes(conteudo: bytes):
             item = saida.setdefault((tag.upper(), _norm_cert(cert), data), {
                 'tag': tag, 'certificado': cert, 'data': data, 'aba': ws.title,
                 'equip_fabricante': '', 'equip_modelo': '', 'equip_serie': '',
-                'equip_status': '', 'link_certificado': ''})
+                'equip_status': '', 'link_certificado': '', 'data_avaliacao': None})
+            if item['data_avaliacao'] is None and cel(row, 'data_avaliacao') is not None:
+                item['data_avaliacao'] = _como_data(cel(row, 'data_avaliacao').value)
             for campo, chave in (('equip_fabricante', 'fabricante'), ('equip_modelo', 'modelo'),
                                  ('equip_serie', 'serie'), ('equip_status', 'status_equipamento')):
                 cc = cel(row, chave)
@@ -298,3 +300,69 @@ def resumo_historico_texto(rel):
     if rel['tags_nao_encontradas']:
         partes.append('TAGs inexistentes: ' + ', '.join(rel['tags_nao_encontradas'][:10]) + '.')
     return ' '.join(partes)
+
+
+@transaction.atomic
+def corrigir_datas_invertidas(conteudo: bytes, aplicar=False):
+    """
+    Corrige calibrações cujo sistema tem **dia e mês invertidos** em relação à planilha
+    (só quando o código e o número do certificado conferem e a data é exatamente a inversa).
+
+    Ajusta ``data_calibracao``; ``data_aprovacao`` se também estiver invertida; e
+    ``proxima_calibracao`` apenas quando era a derivada (data antiga + frequência).
+    Sem ``aplicar`` só simula. Tudo ou nada.
+    """
+    from dateutil.relativedelta import relativedelta
+    from metrologia.models import HistoricoCalibracao
+
+    calibracoes = ler_calibracoes(conteudo)
+    instrumentos = {i.tag.strip().upper(): i for i in Instrumento.objects.all()}
+    historicos = {}
+    for h in HistoricoCalibracao.objects.select_related('instrumento'):
+        historicos.setdefault(h.instrumento_id, []).append(h)
+
+    rel = {'aplicar': aplicar, 'corrigidas': [], 'ja_corretas': 0, 'puladas': []}
+    usados = set()
+    for (tag_up, cert, data), d in calibracoes.items():
+        inst = instrumentos.get(tag_up)
+        if inst is None or not cert:
+            continue
+        cands = [h for h in historicos.get(inst.id, []) if h.pk not in usados]
+        h, motivo = _localizar_historico(cands, cert, data)
+        if h is None or motivo == 'certificado diferente':
+            continue
+        usados.add(h.pk)
+        if motivo == 'exata':
+            rel['ja_corretas'] += 1
+            continue
+        # data trocada: confere que não cria duplicidade com outra calibração do mesmo certificado
+        if any(o.pk != h.pk and o.data_calibracao == data and _norm_cert(o.numero_certificado) == cert
+               for o in historicos.get(inst.id, [])):
+            rel['puladas'].append({'tag': inst.tag, 'certificado': d['certificado'],
+                                   'motivo': 'já existe outra calibração com a data da planilha'})
+            continue
+        antes = {'data_calibracao': h.data_calibracao, 'data_aprovacao': h.data_aprovacao,
+                 'proxima_calibracao': h.proxima_calibracao}
+        meses = inst.frequencia_efetiva_meses
+        derivada = h.proxima_calibracao == h.data_calibracao + relativedelta(months=meses)
+        h.data_calibracao = data
+        av = d.get('data_avaliacao')
+        if av and h.data_aprovacao == _inverter_dia_mes(av) and av != h.data_aprovacao:
+            h.data_aprovacao = av
+        if derivada or not antes['proxima_calibracao']:
+            h.proxima_calibracao = data + relativedelta(months=meses)
+        depois = {'data_calibracao': h.data_calibracao, 'data_aprovacao': h.data_aprovacao,
+                  'proxima_calibracao': h.proxima_calibracao}
+        rel['corrigidas'].append({'tag': inst.tag, 'certificado': d['certificado'],
+                                  'antes': antes, 'depois': depois})
+        if aplicar:
+            h.save(update_fields=[k for k in antes if antes[k] != depois[k]])
+    return rel
+
+
+def resumo_datas_texto(rel):
+    verbo = 'Corrigidas' if rel['aplicar'] else 'Seriam corrigidas'
+    txt = f"{verbo} {len(rel['corrigidas'])} calibração(ões) com dia e mês invertidos; {rel['ja_corretas']} já estavam corretas."
+    if rel['puladas']:
+        txt += f" {len(rel['puladas'])} puladas (duplicidade)."
+    return txt

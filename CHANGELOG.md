@@ -14,6 +14,7 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 ### ✨ Adicionado (Metrologia — equipamentos que herdam o código)
 - **Identidade do equipamento por calibração** (`equip_fabricante/modelo/serie/status` em `HistoricoCalibracao`): a planilha FOR.139 passa a mostrar, em cada linha, o equipamento que foi calibrado, mesmo quando o código (TAG) foi herdado por outro. Novas calibrações guardam a identidade automaticamente e a substituição de instrumento carimba o equipamento anterior nas calibrações antigas antes de trocar os dados.
 - **Importação do histórico da planilha** (`importar_historico_planilha` / opção na tela da planilha de controle): grava equipamento, status e link do certificado por calibração, casando por código + certificado + data (aceita dia↔mês invertido, sem alterar datas). Simula por padrão.
+- **Correção de datas invertidas** (`corrigir_datas_invertidas` / opção na tela): usa a planilha como referência e só age quando código + certificado conferem e a data é exatamente a inversa dia↔mês; ajusta calibração, avaliação (se invertida) e próxima data (se derivada). Simula por padrão.
 - Correção: fórmulas `_xludf.ifs(` (gravadas por Google Sheets/LibreOffice) agora viram `_xlfn.IFS(` e não dão mais `#NAME?` na coluna de análise.
 
 ### ✨ Adicionado (Laboratório)

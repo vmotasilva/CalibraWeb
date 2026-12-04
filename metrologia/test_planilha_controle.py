@@ -616,3 +616,25 @@ class EquipamentoSubstituidoTests(_Base):
         svc._normalizar_formulas(ws)
         self.assertEqual(ws['A1'].value, '=IF(1,2,_xlfn.IFS(1<2,"a",1>2,"b"))')
         self.assertEqual(ws['A2'].value, '=_xlfn.IFS(1<2,"a")')
+
+    def test_corrige_datas_invertidas_em_simulacao_e_aplicando(self):
+        h = self._hist(date(2023, 4, 7), '1676/23', data_aprovacao=date(2023, 7, 22))
+        ok = self._hist(date(2025, 8, 11), 'ABC25')
+        arq = self._planilha([
+            ('TH-01', 'Minipa', 'MT', '1', 'Inativo', '1676/23', date(2023, 7, 4), ''),
+            ('TH-01', 'AKSO', 'AK', '2', 'Ativo', 'ABC25', date(2025, 8, 11), ''),
+        ])
+        wb = openpyxl.load_workbook(io.BytesIO(arq)); ws = wb.active
+        ws['AH6'] = date(2023, 7, 22); ws['AH7'] = date(2025, 8, 11)
+        b = io.BytesIO(); wb.save(b); arq = b.getvalue()
+
+        rel = self.imp.corrigir_datas_invertidas(arq)
+        self.assertEqual((len(rel['corrigidas']), rel['ja_corretas']), (1, 1))
+        h.refresh_from_db(); self.assertEqual(h.data_calibracao, date(2023, 4, 7))
+
+        self.imp.corrigir_datas_invertidas(arq, aplicar=True)
+        h.refresh_from_db(); ok.refresh_from_db()
+        self.assertEqual(h.data_calibracao, date(2023, 7, 4))
+        self.assertEqual(h.proxima_calibracao, date(2024, 7, 4))
+        self.assertEqual(h.data_aprovacao, date(2023, 7, 22))
+        self.assertEqual(ok.data_calibracao, date(2025, 8, 11))
