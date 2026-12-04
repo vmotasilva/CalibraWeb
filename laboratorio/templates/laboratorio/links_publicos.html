@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+
+{% block title %}Links públicos | CalibraWeb{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4 py-4">
+    <h2 class="h3 fw-bold mb-1">Links públicos</h2>
+    <p class="text-muted small">Links fixos de <strong>somente leitura</strong> para os dashboards de Rendimento HC e Retrabalho CF, sem login. Quem tem o link vê os dados e usa os filtros, mas não altera nada. A tela se atualiza sozinha no intervalo definido. As abas com nome de colaborador não aparecem no link público.</p>
+
+    <form method="post" action="{% url 'laboratorio:link_publico_criar' %}" class="card border-0 shadow-sm mb-4"><div class="card-body row g-2 align-items-end">
+        {% csrf_token %}
+        <div class="col-md-3"><label class="form-label small mb-1">Tela</label>
+            <select name="tela" class="form-select">{% for v, n in telas %}<option value="{{ v }}">{{ n }}</option>{% endfor %}</select></div>
+        <div class="col-md-4"><label class="form-label small mb-1">Identificação (opcional)</label><input name="rotulo" maxlength="120" class="form-control" placeholder="Ex.: TV da produção"></div>
+        <div class="col-md-2"><label class="form-label small mb-1">Atualizar a cada (min)</label><input type="number" name="atualizar_minutos" value="5" min="0" max="1440" class="form-control"></div>
+        <div class="col-auto"><button class="btn btn-primary"><i class="bi bi-plus-circle me-1"></i>Criar link</button></div>
+    </div></form>
+
+    <div class="card border-0 shadow-sm"><div class="table-responsive">
+        <table class="table table-sm align-middle mb-0 small">
+            <thead class="table-light"><tr><th>Tela</th><th>Identificação</th><th>Link</th><th class="text-center">Atualiza</th><th class="text-center">Acessos</th><th>Último acesso</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            {% for l in links %}
+            <tr {% if not l.ativo %}class="text-muted"{% endif %}>
+                <td>{{ l.get_tela_display }}</td><td>{{ l.rotulo|default:"–" }}</td>
+                <td style="min-width:320px"><div class="input-group input-group-sm"><input class="form-control" readonly value="{{ l.url }}" id="url-{{ l.pk }}">
+                    <button type="button" class="btn btn-outline-secondary" onclick="navigator.clipboard.writeText(document.getElementById('url-{{ l.pk }}').value); this.textContent='Copiado!'"><i class="bi bi-clipboard"></i> Copiar</button></div></td>
+                <td class="text-center">{% if l.atualizar_minutos %}{{ l.atualizar_minutos }} min{% else %}–{% endif %}</td>
+                <td class="text-center">{{ l.acessos }}</td><td>{{ l.ultimo_acesso|date:"d/m/Y H:i"|default:"–" }}</td>
+                <td>{% if l.ativo %}<span class="badge bg-success">Ativo</span>{% else %}<span class="badge bg-secondary">Revogado</span>{% endif %}</td>
+                <td class="text-end text-nowrap"><form method="post" action="{% url 'laboratorio:link_publico_acao' l.pk %}" class="d-inline">{% csrf_token %}
+                    {% if l.ativo %}<button name="acao" value="revogar" class="btn btn-sm btn-outline-warning" onclick="return confirm('Revogar? O link deixa de funcionar imediatamente.')">Revogar</button>
+                    {% else %}<button name="acao" value="reativar" class="btn btn-sm btn-outline-success">Reativar</button>{% endif %}
+                    <button name="acao" value="excluir" class="btn btn-sm btn-outline-danger" onclick="return confirm('Excluir o link definitivamente?')">Excluir</button></form></td>
+            </tr>
+            {% empty %}<tr><td colspan="8" class="text-center text-muted py-3">Nenhum link criado.</td></tr>{% endfor %}
+            </tbody>
+        </table>
+    </div></div>
+</div>
+{% endblock %}

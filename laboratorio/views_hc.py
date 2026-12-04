@@ -39,6 +39,7 @@ ABAS_DASHBOARD = [
     ("ano", "Retrabalho x Ano", "bi-calendar3"),
     ("material", "Rendimento por Material", "bi-layers"),
 ]
+ABAS_PUBLICO_OCULTAS = {"colaborador"}  # desempenho individual não vai para o link público
 MAX_DIAS = 366
 
 
@@ -106,14 +107,19 @@ def _grafico(aba, dados):
     return None
 
 
-@login_required
-def hc_dashboard(request):
+def _pode_gerir_links(user):
+    return user.is_superuser or user.is_staff or user.has_perm("laboratorio.change_linkpublico")
+
+
+def montar_dashboard_hc(request, publico=False):
+    """Contexto do dashboard de HC. No modo público, as abas com nome de colaborador ficam de fora."""
     hc.garantir_padroes()
+    abas = [a for a in ABAS_DASHBOARD if not (publico and a[0] in ABAS_PUBLICO_OCULTAS)]
     aba = request.GET.get("aba", "consolidado")
-    if aba not in {a[0] for a in ABAS_DASHBOARD}:
+    if aba not in {a[0] for a in abas}:
         aba = "consolidado"
     mes_ini, mes_fim, ultimo = _mes_referencia()
-    ctx = {"abas": ABAS_DASHBOARD, "aba": aba, "meta": hc.meta(), "total_registros": RendimentoHCRegistro.objects.count()}
+    ctx = {"abas": abas, "aba": aba, "meta": hc.meta(), "total_registros": RendimentoHCRegistro.objects.count(), "publico": publico}
 
     if aba == "diaria":
         dia = _data(request.GET.get("data"), ultimo)
@@ -138,6 +144,13 @@ def hc_dashboard(request):
         else:
             ctx["dados"] = hc.consolidado(inicio, fim)
     ctx["grafico"] = _grafico(aba, ctx.get("dados"))
+    return ctx
+
+
+@login_required
+def hc_dashboard(request):
+    ctx = montar_dashboard_hc(request)
+    ctx["pode_gerir_links"] = _pode_gerir_links(request.user)
     return render(request, "laboratorio/hc_dashboard.html", ctx)
 
 

@@ -33,7 +33,7 @@ from .models import (
     RetrabalhoCFRegistro,
     TratamentoAntiReflexo,
 )
-from .views_hc import MAX_UPLOAD, _data, _inteiro, _periodo
+from .views_hc import MAX_UPLOAD, _data, _inteiro, _pode_gerir_links, _periodo
 
 ABAS_DASHBOARD = [
     ("geral", "Geral", "bi-table"),
@@ -43,6 +43,8 @@ ABAS_DASHBOARD = [
     ("colaborador", "Colaboradores", "bi-person"),
     ("cxt", "Colaborador x Tratamento", "bi-grid-3x3"),
 ]
+
+ABAS_PUBLICO_OCULTAS = {"colaborador", "cxt"}  # desempenho individual não vai para o link público
 
 
 def _mes_referencia():
@@ -70,16 +72,17 @@ def _grafico(aba, dados):
     return None
 
 
-@login_required
-def cf_dashboard(request):
+def montar_dashboard_cf(request, publico=False):
+    """Contexto do dashboard de CF. No modo público, as abas com nome de colaborador ficam de fora."""
     cf.garantir_padroes()
+    abas = [a for a in ABAS_DASHBOARD if not (publico and a[0] in ABAS_PUBLICO_OCULTAS)]
     aba = request.GET.get("aba", "geral")
-    if aba not in {a[0] for a in ABAS_DASHBOARD}:
+    if aba not in {a[0] for a in abas}:
         aba = "geral"
     mes_ini, mes_fim = _mes_referencia()
     inicio, fim = _periodo(request, mes_ini, mes_fim)
     papel = "ar" if request.GET.get("papel") == "ar" else "cf"
-    ctx = {"abas": ABAS_DASHBOARD, "aba": aba, "inicio": inicio, "fim": fim, "meta": cf.meta(), "papel": papel,
+    ctx = {"abas": abas, "publico": publico, "aba": aba, "inicio": inicio, "fim": fim, "meta": cf.meta(), "papel": papel,
            "total_registros": RetrabalhoCFRegistro.objects.count()}
     if aba == "motivo":
         ctx["dados"] = cf.retrabalho_motivo(inicio, fim)
@@ -94,6 +97,13 @@ def cf_dashboard(request):
     else:
         ctx["dados"] = cf.geral(inicio, fim)
     ctx["grafico"] = _grafico(aba, ctx.get("dados"))
+    return ctx
+
+
+@login_required
+def cf_dashboard(request):
+    ctx = montar_dashboard_cf(request)
+    ctx["pode_gerir_links"] = _pode_gerir_links(request.user)
     return render(request, "laboratorio/cf_dashboard.html", ctx)
 
 

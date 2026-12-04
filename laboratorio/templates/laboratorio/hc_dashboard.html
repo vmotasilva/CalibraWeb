@@ -11,11 +11,14 @@
             <h2 class="h3 fw-bold mt-2 mb-0">Rendimento HC <span class="text-muted fs-6 fw-normal">— meta {{ meta|pc:0 }}</span></h2>
             <p class="text-muted small mb-0">Consolidação e análise dos lançamentos do formulário ({{ total_registros|milhar }} registros).</p>
         </div>
+        {% if not publico %}
         <div class="d-flex flex-wrap gap-2">
             <a href="{% url 'laboratorio:hc_dia_hora' %}" class="btn btn-outline-secondary"><i class="bi bi-clock-history me-1"></i>Dia hora a hora</a>
             <a href="{% url 'laboratorio:hc_registros' %}" class="btn btn-outline-secondary"><i class="bi bi-list-ul me-1"></i>Registros</a>
             <a href="{% url 'laboratorio:hc_registro_create' %}" class="btn btn-primary"><i class="bi bi-plus-circle me-1"></i>Novo lançamento</a>
+            {% if pode_gerir_links %}<a href="{% url 'laboratorio:links_publicos' %}" class="btn btn-outline-primary"><i class="bi bi-link-45deg me-1"></i>Link público</a>{% endif %}
         </div>
+        {% endif %}
     </div>
 
     <ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
@@ -47,7 +50,7 @@
         <div class="col-auto"><button class="btn btn-primary"><i class="bi bi-funnel me-1"></i>Aplicar</button></div>
     </div></form>
 
-    {% if not total_registros %}
+    {% if not total_registros and not publico %}
     <div class="alert alert-info"><i class="bi bi-info-circle me-1"></i>Ainda não há lançamentos. Use o <a href="{% url 'laboratorio:hc_registro_create' %}">formulário</a> ou importe a planilha com <code>python manage.py importar_rendimento_hc &lt;arquivo.xlsx&gt;</code>.</div>
     {% endif %}
 
@@ -115,10 +118,12 @@
             <div class="table-responsive"><table class="table table-sm mb-0 small"><thead class="table-light"><tr><th>Material</th><th class="text-end">Produzida</th><th class="text-end">%</th><th class="text-end">Retrabalhada</th><th class="text-end">% retrab.</th></tr></thead><tbody>
             {% for r in dados.materiais %}<tr><td>{{ r.nome }}</td><td class="text-end">{{ r.prod }}</td><td class="text-end">{{ r.pct_prod|pc }}</td><td class="text-end">{{ r.ret }}</td><td class="text-end">{{ r.pct_ret|pc }}</td></tr>{% endfor %}
             </tbody></table></div></div></div>
+        {% if not publico %}
         <div class="col-lg-6"><div class="card border-0 shadow-sm"><div class="card-header bg-white fw-bold">Por colaborador</div>
             <div class="table-responsive"><table class="table table-sm mb-0 small"><thead class="table-light"><tr><th>Colaborador</th><th class="text-end">Produzida</th><th class="text-end">%</th><th class="text-end">Retrabalhada</th><th class="text-end">% retrab.</th></tr></thead><tbody>
             {% for r in dados.colaboradores %}<tr><td>{{ r.nome }}</td><td class="text-end">{{ r.prod }}</td><td class="text-end">{{ r.pct_prod|pc }}</td><td class="text-end">{{ r.ret }}</td><td class="text-end">{{ r.pct_ret|pc }}</td></tr>{% empty %}<tr><td colspan="5" class="text-muted text-center">Sem lançamentos no dia.</td></tr>{% endfor %}
             </tbody></table></div></div></div>
+        {% endif %}
     </div>
     {% endif %}
 

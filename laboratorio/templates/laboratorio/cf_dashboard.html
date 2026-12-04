@@ -11,11 +11,14 @@
             <h2 class="h3 fw-bold mt-2 mb-0">Retrabalho CF <span class="text-muted fs-6 fw-normal">— meta máxima {{ meta|pc:0 }}</span></h2>
             <p class="text-muted small mb-0">Consolidação e análise dos lotes inspecionados ({{ total_registros|milhar }} registros).</p>
         </div>
+        {% if not publico %}
         <div class="d-flex flex-wrap gap-2">
             <a href="{% url 'laboratorio:cf_dia_hora' %}" class="btn btn-outline-secondary"><i class="bi bi-clock-history me-1"></i>Dia hora a hora</a>
             <a href="{% url 'laboratorio:cf_registros' %}" class="btn btn-outline-secondary"><i class="bi bi-list-ul me-1"></i>Registros</a>
             <a href="{% url 'laboratorio:cf_registro_create' %}" class="btn btn-primary"><i class="bi bi-plus-circle me-1"></i>Novo lançamento</a>
+            {% if pode_gerir_links %}<a href="{% url 'laboratorio:links_publicos' %}" class="btn btn-outline-primary"><i class="bi bi-link-45deg me-1"></i>Link público</a>{% endif %}
         </div>
+        {% endif %}
     </div>
 
     <ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
@@ -44,7 +47,7 @@
         <div class="col-auto"><button class="btn btn-primary"><i class="bi bi-funnel me-1"></i>Aplicar</button></div>
     </div></form>
 
-    {% if not total_registros %}
+    {% if not total_registros and not publico %}
     <div class="alert alert-info"><i class="bi bi-info-circle me-1"></i>Ainda não há lançamentos. Use o <a href="{% url 'laboratorio:cf_registro_create' %}">formulário</a> ou <a href="{% url 'laboratorio:cf_importar' %}">importe a planilha</a>.</div>
     {% endif %}
 
