@@ -4,7 +4,9 @@ Os cabeçalhos seguem o formato que o importador reconhece sozinho, então uma p
 (em outro ambiente, por exemplo) e o modelo vazio já vem pronto para ser preenchido.
 """
 import io
+import re
 from collections import defaultdict
+from datetime import datetime, time
 
 from django.http import HttpResponse
 from django.utils import timezone
@@ -36,28 +38,56 @@ def _nome_curto_material(m):
 
 
 # --------------------------------------------------------------------------- colunas
+def _turno_forms(nome):
+    """'TURNO 02' -> '2º turno' (como o Forms grava na aba Respostas)."""
+    m = re.search(r"[1-9]", nome or "")
+    return f"{m.group()}º turno" if m else (nome or "")
+
+
+def _inicio(r):
+    """Carimbo do lançamento (colunas 'Start time'/'Completion time'): data + hora; sem hora, meia-noite da data."""
+    return datetime.combine(r.data, r.hora or time(0, 0))
+
+
 def colunas_hc():
-    """[(cabeçalho, função(registro, quantidades) -> valor)] na ordem da planilha original."""
+    """[(cabeçalho, função(registro, quantidades) -> valor)] exatamente na ordem/nomes da aba 'Respostas' da planilha
+    original (exportação do Microsoft Forms): Id, Start time, Completion time, Email, Name, Turno, Data, ..., Date."""
     materiais = list(HCCadastro.objects.filter(tipo=HCCadastro.TIPO_MATERIAL, ativo=True))
     motivos = list(HCCadastro.objects.filter(tipo=HCCadastro.TIPO_MOTIVO, ativo=True))
+
+    def curto(m):
+        n = _nome_curto_material(m)
+        return "Poly BLUE UV" if n == "Poly Blue UV" else n
+
+    def nome_usuario(r, q=None):
+        return (r.usuario.get_full_name() or r.usuario.get_username()) if r.usuario_id else None
+
     cols = [
-        ("Id", lambda r, q: int(r.chave_importacao[3:]) if (r.chave_importacao or "").startswith("id:") else None),
+        ("Id", lambda r, q: int(r.chave_importacao[3:]) if (r.chave_importacao or "").startswith("id:") else r.pk),
+        ("Start time", lambda r, q: _inicio(r)),
+        ("Completion time", lambda r, q: _inicio(r)),
+        ("Email", lambda r, q: (r.usuario.email if r.usuario_id and r.usuario.email else "anônima")),
+        ("Name", nome_usuario),
+        ("Turno", lambda r, q: _turno_forms(r.turno_nome)),
         ("Data", lambda r, q: r.data),
-        ("Hora", lambda r, q: r.hora.strftime("%H:%M") if r.hora else ""),
-        ("Turno", lambda r, q: r.turno_nome),
         ("Colaborador", lambda r, q: r.colaborador_display),
         ("Número da Garra", lambda r, q: r.numero_garra),
         ("Tipo de Garra", lambda r, q: r.tipo_garra.nome if r.tipo_garra_id else ""),
-        ("Tratamento", lambda r, q: r.tratamento.nome if r.tratamento_id else ""),
         ("Quantidade de Lentes", lambda r, q: r.qtd_lentes),
     ]
-    cols += [(f"Quantidade de {_nome_curto_material(m)}", (lambda m: lambda r, q: q.get((RendimentoHCItem.PROD_MATERIAL, m.pk)))(m)) for m in materiais]
+    cols += [(f"Quantidade de {curto(m)}", (lambda m: lambda r, q: q.get((RendimentoHCItem.PROD_MATERIAL, m.pk)))(m)) for m in materiais]
     cols.append(("Teve Retrabalho ?", lambda r, q: "Sim" if r.teve_retrabalho else "Não"))
-    cols += [(f"Quantidade Retrabalho de {_nome_curto_material(m)}", (lambda m: lambda r, q: q.get((RendimentoHCItem.RET_MATERIAL, m.pk)))(m)) for m in materiais]
+    cols += [
+        (("Quantidade Retrabalho Poly BLUE UV" if curto(m) == "Poly BLUE UV" else f"Quantidade Retrabalho de {curto(m)}"),
+         (lambda m: lambda r, q: q.get((RendimentoHCItem.RET_MATERIAL, m.pk)))(m))
+        for m in materiais
+    ]
     cols += [(f"Retrabalho {m.nome}", (lambda m: lambda r, q: q.get((RendimentoHCItem.RET_MOTIVO, m.pk)))(m)) for m in motivos]
-    cols += [(c.rotulo, (lambda c: lambda r, q: (r.extras or {}).get(c.chave))(c)) for c in HCCampoFormulario.objects.filter(sistema=False)]
-    cols.append(("Observações", lambda r, q: r.observacoes))
-    cols.append(("Retrabalho Total", lambda r, q: r.qtd_retrabalho))
+    cols += [
+        ("I", lambda r, q: None),
+        ("Retrabalho Total", lambda r, q: r.qtd_retrabalho),
+        ("Date", lambda r, q: r.data),
+    ]
     return cols
 
 
@@ -98,6 +128,7 @@ INSTRUCOES = {
         ("Retrabalho <motivo>", "Quantidade retrabalhada por motivo. O total de retrabalho é a soma desses campos."),
         ("Id", "Opcional. Se informado, evita duplicar o lançamento ao reimportar a mesma planilha."),
         ("Colunas extras", "Colunas 'Teve Retrabalho ?' e 'Retrabalho Total' são informativas (calculadas pelo sistema)."),
+        ("Formato", "Mesmo layout da aba 'Respostas' do Forms. 'Start time'/'Completion time' trazem data e hora do lançamento; 'Email'/'Name' o usuário que lançou."),
     ],
     "cf": [
         ("Como usar", "Preencha a aba 'Respostas' (uma linha por lote inspecionado) e importe em HMC > Controle Final > Importar Planilha."),
@@ -176,6 +207,7 @@ def exportar(kind, qs):
         quantidades = defaultdict(dict)
         for i in RendimentoHCItem.objects.filter(registro__in=qs).values_list("registro_id", "tipo", "cadastro_id", "quantidade"):
             quantidades[i[0]][(i[1], i[2])] = i[3]
+        qs = qs.select_related("usuario")
         nome = "rendimento_hc"
     else:
         cols = colunas_cf()
