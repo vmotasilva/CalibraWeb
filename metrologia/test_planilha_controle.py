@@ -304,6 +304,50 @@ class GeracaoPlanilhaTests(_Base):
         self.assertEqual(ws['AA6'].value, '=IF(Y6="","-",ABS(Y6)+ABS(Z6))')
         self.assertEqual(ws['AA19'].value, '=IF(Y19="","-",ABS(Y19)+ABS(Z19))')
 
+    def test_restricao_parcial_x_reprovado_total(self):
+        inst = self.instrumento('MC-02', self.cat_bal)
+        fa = FaixaMedicao.objects.create(instrumento=inst, unidade=self.kg, valor_minimo=0,
+                                         valor_maximo=20, tolerancia_mais_menos=Decimal('0.1'))
+        fb = FaixaMedicao.objects.create(instrumento=inst, unidade=self.kg, valor_minimo=20,
+                                         valor_maximo=50, tolerancia_mais_menos=Decimal('0.1'))
+
+        def calibra(dia, erros):
+            h = HistoricoCalibracao.objects.create(
+                instrumento=inst, data_calibracao=dia, numero_certificado=f'X{dia.year}')
+            for fx, e in zip((fa, fb), erros):
+                ResultadoFaixaCalibracao.objects.create(
+                    historico=h, faixa=fx, valor_minimo=fx.valor_minimo, valor_maximo=fx.valor_maximo,
+                    tolerancia=Decimal('0.1'), erro=Decimal(e), incerteza=Decimal('0.01'))
+        calibra(date(2024, 1, 1), ('5', '0.01'))   # só a 1ª faixa reprovada -> Restrição
+        calibra(date(2025, 1, 1), ('5', '5'))      # todas reprovadas -> Reprovado
+        ws = self._gera([self.cat_bal])[0]['Equipamento Balança']
+        self.assertEqual([ws[f'AD{r}'].value for r in (6, 7, 8, 9)],
+                         ['Restrição', '-', 'Reprovado', 'Reprovado'])
+        self.assertEqual(ws['AE6'].value, '0 a 20')
+        self.assertIsNone(ws['AE7'].value)
+        self.assertIsNone(ws['AE8'].value)
+
+    def test_proxima_data_cadastrada_diferente_vira_data_fixa(self):
+        inst = self.instrumento('BA-01', self.cat_bal)
+        HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 1, 10),
+                                           numero_certificado='A1')  # próxima = +12 meses (padrão)
+        HistoricoCalibracao.objects.create(instrumento=inst, data_calibracao=date(2025, 6, 10),
+                                           numero_certificado='A2', proxima_calibracao=date(2025, 9, 1))
+        ws = self._gera([self.cat_bal])[0]['Equipamento Balança']
+        self.assertEqual(ws['U6'].value, '=EDATE(R6,12)')
+        self.assertEqual(ws['U7'].value.date(), date(2025, 9, 1))
+
+    def test_instrumentos_sem_categoria_vao_para_aba_propria(self):
+        Instrumento.objects.create(tag='ZZ-01', descricao='Sem cat')
+        self.instrumento('BA-01', self.cat_bal)
+        wb, resumo = svc.gerar_planilha(self.template, [self.cat_bal], incluir_sem_categoria=True)
+        wb = openpyxl.load_workbook(io.BytesIO(wb))
+        self.assertEqual(wb.sheetnames, ['Equipamento Balança', 'Equipamento Sem categoria'])
+        self.assertEqual(wb['Equipamento Sem categoria']['B6'].value, 'ZZ-01')
+        self.assertEqual(wb['Equipamento Balança']['B6'].value, 'BA-01')
+        wb2, _ = svc.gerar_planilha(self.template, [self.cat_bal])  # sem a opção, não entra
+        self.assertEqual(openpyxl.load_workbook(io.BytesIO(wb2)).sheetnames, ['Equipamento Balança'])
+
     def test_nome_da_aba_respeita_limite_e_unicidade(self):
         a = CategoriaInstrumento.objects.create(nome='Medidor de Partículas Aerotransportadas')
         b = CategoriaInstrumento.objects.create(nome='Medidor de Partículas Aerotransportadas 2')
