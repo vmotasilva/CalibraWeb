@@ -199,7 +199,7 @@
                             <tbody>
                             {% for item in itens %}
                                 <tr>
-                                    <td><strong>{{ item.instrumento.tag }}</strong></td>
+                                    <td><strong><a href="{% url 'detalhe_instrumento' item.instrumento.id %}" class="text-decoration-none">{{ item.instrumento.tag }}</a></strong></td>
                                     <td>R$ {{ item.valor_total|floatformat:2 }}</td>
                                     <td>
                                         <select class="form-select form-select-sm" name="status_{{ item.id }}">
@@ -286,7 +286,7 @@
                     <ul class="mb-0">
                     {% for h in historicos_gerados %}
                         <li>
-                            <strong>{{ h.instrumento.tag }}</strong> ({{ h.data_calibracao|date:"d/m/Y" }}) —
+                            <strong><a href="{% url 'detalhe_instrumento' h.instrumento.id %}" class="text-decoration-none">{{ h.instrumento.tag }}</a></strong> ({{ h.data_calibracao|date:"d/m/Y" }}) —
                             {% if h.aguardando_certificado %}
                                 <a href="{% url 'editar_historico_calibracao' h.id %}">preencher certificado</a>
                             {% else %}
@@ -409,7 +409,7 @@
                 <tbody>
                     {% for item in itens %}
                         <tr>
-                            <td><strong>{{ item.instrumento.tag }}</strong></td>
+                            <td><strong><a href="{% url 'detalhe_instrumento' item.instrumento.id %}" class="text-decoration-none">{{ item.instrumento.tag }}</a></strong></td>
                             <td>
                                 {% if item.tipo_servico == 'CALIBRACAO' %}
                                     <span class="badge bg-info">Calibração</span>
@@ -484,7 +484,7 @@
                                             <td class="text-center">
                                                 <input type="checkbox" name="itens_selecionados" value="{{ item.id }}" class="item-checkbox">
                                             </td>
-                                            <td><strong>{{ item.instrumento.tag }}</strong></td>
+                                            <td><strong><a href="{% url 'detalhe_instrumento' item.instrumento.id %}" class="text-decoration-none">{{ item.instrumento.tag }}</a></strong></td>
                                             <td>{{ item.instrumento.descricao }}</td>
                                             <td>
                                                 <span class="badge bg-info">

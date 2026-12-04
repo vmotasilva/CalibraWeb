@@ -34,7 +34,7 @@
                 <tbody>
                 {% for a in historico %}
                     <tr>
-                        <td class="font-monospace fw-bold">{{ a.item_solicitacao.instrumento.tag }}</td>
+                        <td class="font-monospace fw-bold"><a href="{% url 'detalhe_instrumento' a.item_solicitacao.instrumento_id %}" class="text-decoration-none">{{ a.item_solicitacao.instrumento.tag }}</a></td>
                         <td><a href="{% url 'metrologia:solicitacao_detail' a.solicitacao_id %}">{{ a.solicitacao.numero }}</a></td>
                         <td class="small">{{ a.get_pendencia_resolucao_display }}
                             {% if a.pendencia_nova_solicitacao_id %}→ <a href="{% url 'metrologia:solicitacao_detail' a.pendencia_nova_solicitacao_id %}">{{ a.pendencia_nova_solicitacao.numero }}</a>{% endif %}</td>
