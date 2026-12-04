@@ -124,7 +124,7 @@ class GeracaoPlanilhaTests(_Base):
         wb, _ = self._gera([self.cat_bal], preencher=False)
         ws = wb['Equipamento Balança']
         self.assertEqual(ws['B4'].value, 'Código')
-        self.assertEqual(ws['AA6'].value, '=IF(Y6="","-",Y6+Z6)')
+        self.assertEqual(ws['AA6'].value, '=IF(Y6="","-",ABS(Y6)+ABS(Z6))')
         self.assertEqual(ws.freeze_panes, 'A6')
         self.assertIn('M4:N4', [str(r) for r in ws.merged_cells.ranges])
         self.assertEqual([str(d.sqref) for d in ws.data_validations.dataValidation],
@@ -251,7 +251,7 @@ class GeracaoPlanilhaTests(_Base):
         self.assertIsNone(ws2['Y6'].value)
         self.assertEqual(ws2['AD6'].value, '-')
         self.assertEqual(ws2['AD7'].value, '-')
-        self.assertEqual(ws2['AA6'].value, '=IF(Y6="","-",Y6+Z6)')
+        self.assertEqual(ws2['AA6'].value, '=IF(Y6="","-",ABS(Y6)+ABS(Z6))')
 
     def test_restricao_parcial_x_reprovado_total(self):
         inst = self.instrumento('MC-02', self.cat_bal)
@@ -296,6 +296,13 @@ class GeracaoPlanilhaTests(_Base):
         self.assertEqual(wb['Equipamento Balança']['B6'].value, 'BA-01')
         wb2, _ = svc.gerar_planilha(self.template, [self.cat_bal])  # sem a opção, não entra
         self.assertEqual(openpyxl.load_workbook(io.BytesIO(wb2)).sheetnames, ['Equipamento Balança'])
+
+    def test_eme_usa_modulos_inclusive_nas_linhas_estendidas(self):
+        for i in range(1, 15):  # além das linhas do modelo
+            self.instrumento(f'BA-{i:02d}', self.cat_bal)
+        ws = self._gera([self.cat_bal])[0]['Equipamento Balança']
+        self.assertEqual(ws['AA6'].value, '=IF(Y6="","-",ABS(Y6)+ABS(Z6))')
+        self.assertEqual(ws['AA19'].value, '=IF(Y19="","-",ABS(Y19)+ABS(Z19))')
 
     def test_nome_da_aba_respeita_limite_e_unicidade(self):
         a = CategoriaInstrumento.objects.create(nome='Medidor de Partículas Aerotransportadas')
