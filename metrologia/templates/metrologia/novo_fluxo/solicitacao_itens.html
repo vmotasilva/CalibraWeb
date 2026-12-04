@@ -56,7 +56,7 @@
                         <tbody>
                             {% for item in itens %}
                                 <tr>
-                                    <td><strong>{{ item.instrumento.tag }}</strong></td>
+                                    <td><strong><a href="{% url 'detalhe_instrumento' item.instrumento.id %}" class="text-decoration-none">{{ item.instrumento.tag }}</a></strong></td>
                                     <td>{{ item.instrumento.descricao }}</td>
                                     <td>
                                         <span class="badge bg-info">{{ item.get_tipo_pontos_display }}</span>
