@@ -102,7 +102,7 @@ _c('incerteza', 'Incerteza (absoluta) do certificado',
 _c('eme', 'Erro Máximo do Equipamento (EME)', ['erro maximo do equipamento'], 'AA',
    origem='formula')
 _c('resultado_escolhido', 'Resultado escolhido para análise',
-   ['resultado escolhido para analise'], 'AB', origem='manual')
+   ['resultado escolhido para analise'], 'AB')
 _c('analise', 'Análise resultado do certificado', ['analise resultado do certificado'], 'AC',
    origem='formula')
 _c('restricao_status', 'Reprovado / Restrição — Status', ['status'], 'AD',
@@ -303,6 +303,7 @@ def linhas_do_instrumento(inst):
             'link_certificado': h.link_certificado or None,
             'fornecedor': h.fornecedor or ('Interno' if h.tipo_calibracao == 'INTERNA' else None),
             'observacoes': h.observacoes or None,
+            'resultado_escolhido': h.get_criterio_resultado_display() if h.criterio_resultado else None,
             'data_avaliacao': h.data_aprovacao,
             'responsavel': h.responsavel,
             '_proxima_fixa': _proxima_divergente(h, inst.frequencia_efetiva_meses),

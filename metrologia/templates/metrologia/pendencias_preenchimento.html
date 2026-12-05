@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Pendências de preenchimento - Metrologia - CalibraWEB{% endblock %}
+{% block content %}
+<div class="container-fluid px-4 py-4">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-3 border-bottom gap-3">
+        <div>
+            <h2 class="h3 fw-bold mb-1">Pendências de preenchimento</h2>
+            <p class="text-muted mb-0">Campos da planilha de controle (FOR.139) que ainda não existem no Calibra. Preencha aqui e eles passam a sair na extração.
+                <strong>{{ total }}</strong> pendência(s) no total.</p>
+        </div>
+        <a href="{% url 'metrologia:templates_planilha_list' %}" class="btn btn-outline-secondary">Planilha de controle</a>
+    </div>
+
+    {% if messages %}{% for m in messages %}
+        <div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %} alert-dismissible fade show">{{ m }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    {% endfor %}{% endif %}
+
+    <form method="get" class="d-flex flex-wrap gap-3 align-items-center mb-3">
+        <input type="hidden" name="tipo" value="{{ tipo }}">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="inativos" value="1" id="fIn" {% if inativos %}checked{% endif %} onchange="this.form.submit()"><label class="form-check-label" for="fIn">Incluir instrumentos inativos</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="todas" value="1" id="fTo" {% if not so_ultima %}checked{% endif %} onchange="this.form.submit()"><label class="form-check-label" for="fTo">Todas as calibrações (padrão: só a mais recente de cada instrumento)</label></div>
+    </form>
+
+    <div class="row g-3 mb-4">
+        {% for c in cartoes %}
+        <div class="col-md-3">
+            <a href="?tipo={{ c.chave }}&{{ qs_url }}" class="text-decoration-none">
+                <div class="card shadow-sm h-100 {% if c.chave == tipo %}border-primary{% endif %}">
+                    <div class="card-body py-3">
+                        <div class="small text-muted">{{ c.rotulo }}</div>
+                        <div class="h3 mb-0 {% if c.qtd %}text-warning{% else %}text-success{% endif %}">{{ c.qtd }}</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+        {% endfor %}
+    </div>
+
+    {% if tipo %}
+    <div class="card shadow-sm">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <strong>{{ rotulo }}</strong>
+            <a class="btn btn-sm btn-outline-success" href="?tipo={{ tipo }}&{{ qs_url }}&formato=xlsx"><i class="bi bi-download"></i> Exportar lista (.xlsx)</a>
+        </div>
+        <form method="post" class="card-body">
+            {% csrf_token %}
+            <input type="hidden" name="tipo" value="{{ tipo }}">
+            <input type="hidden" name="page" value="{{ pagina.number }}">
+            {% if inativos %}<input type="hidden" name="inativos" value="1">{% endif %}
+            {% if not so_ultima %}<input type="hidden" name="todas" value="1">{% endif %}
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th style="width:110px">Código</th><th>Registro</th><th style="width:320px">{{ rotulo }}</th></tr></thead>
+                    <tbody>
+                    {% for l in linhas %}
+                    <tr>
+                        <td><strong>{{ l.codigo }}</strong></td>
+                        <td class="small">{{ l.descricao }}</td>
+                        <td>
+                            {% if campo == 'escolha' %}
+                            <select name="v_{{ l.pk }}" class="form-select form-select-sm"><option value="">—</option>
+                                {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
+                            {% else %}
+                            <input name="v_{{ l.pk }}" class="form-control form-control-sm" {% if campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="3" class="text-center text-success py-4">Nada pendente neste campo.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-between align-items-center">
+                <div class="small text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · linhas deixadas em branco são ignoradas.
+                    {% if pagina.has_previous %}<a href="?tipo={{ tipo }}&{{ qs_url }}&page={{ pagina.previous_page_number }}">‹ anterior</a>{% endif %}
+                    {% if pagina.has_next %}<a href="?tipo={{ tipo }}&{{ qs_url }}&page={{ pagina.next_page_number }}">próxima ›</a>{% endif %}</div>
+                {% if linhas %}<button class="btn btn-primary">Salvar preenchidos</button>{% endif %}
+            </div>
+        </form>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
