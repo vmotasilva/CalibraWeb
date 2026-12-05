@@ -226,6 +226,31 @@ def importar_aplicacao_documento_view(request):
         messages.error(request, 'Envie a planilha preenchida em formato Excel (.xlsx).')
         return redirect(LISTA)
     aplicar = request.POST.get('aplicar') in ('on', 'true')
+    if request.POST.get('corrigir_datas') in ('on', 'true'):
+        try:
+            rel = imp.corrigir_datas_invertidas(arquivo.read(), aplicar=aplicar)
+        except svc.ErroPlanilhaMetrologia as exc:
+            messages.error(request, str(exc))
+            return redirect(LISTA)
+        texto = imp.resumo_datas_texto(rel)
+        if aplicar:
+            messages.success(request, texto)
+        else:
+            messages.info(request, 'SIMULAÇÃO (nada foi gravado). ' + texto)
+        return redirect(LISTA)
+    if request.POST.get('historico') in ('on', 'true'):
+        try:
+            rel = imp.importar_historico(arquivo.read(), aplicar=aplicar,
+                                         sobrescrever=request.POST.get('sobrescrever') in ('on', 'true'))
+        except svc.ErroPlanilhaMetrologia as exc:
+            messages.error(request, str(exc))
+            return redirect(LISTA)
+        texto = imp.resumo_historico_texto(rel)
+        if aplicar:
+            messages.success(request, texto)
+        else:
+            messages.info(request, 'SIMULAÇÃO (nada foi gravado). ' + texto)
+        return redirect(LISTA)
     try:
         rel = imp.importar(arquivo.read(), aplicar=aplicar,
                            sobrescrever=request.POST.get('sobrescrever') in ('on', 'true'))

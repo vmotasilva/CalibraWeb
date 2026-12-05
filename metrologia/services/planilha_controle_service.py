@@ -294,6 +294,10 @@ def linhas_do_instrumento(inst):
     for h in historicos:
         comuns = dict(base)
         comuns.update({
+            'fabricante': h.equip_fabricante or inst.fabricante,
+            'modelo': h.equip_modelo or inst.modelo,
+            'serie': h.equip_serie or inst.serie,
+            'status_equipamento': h.equip_status or base['status_equipamento'],
             'data_ultima': h.data_calibracao,
             'numero_certificado': h.numero_certificado if h.certificado_preenchido else None,
             'link_certificado': h.link_certificado or None,
@@ -401,7 +405,8 @@ def _copiar_regras(origem, destino, ultima_linha, primeira_linha_dados, ultima_l
     destino.freeze_panes = f'A{primeira_linha_dados}'
 
 
-_IFS_SEM_PREFIXO = re.compile(r'(?<![\w.])ifs\(', re.IGNORECASE)
+# ``ifs(`` puro ou ``_xludf.ifs(`` (como o Google Sheets/LibreOffice gravam) -> ``_xlfn.IFS(``
+_IFS_SEM_PREFIXO = re.compile(r'(?:(?<![\w.])|_xludf\.)ifs\(', re.IGNORECASE)
 
 
 def _normalizar_formulas(ws):
@@ -435,6 +440,23 @@ def _limpar_dados_do_modelo(ws, mapa, primeira, ultima):
                     and key != 'data_proxima'):
                 continue
             cell.value = '-' if key == 'restricao_status' else None
+
+
+def _corrigir_eme(ws, mapa, primeira, ultima):
+    """
+    EME = |erro| + |incerteza|. A fórmula do modelo (Y + Z) deixa erro e incerteza de sinais
+    opostos se cancelarem (ex.: -0,001 + 0,001 = 0). Só reescreve células que já têm fórmula.
+    """
+    erro, inc, eme = mapa.get('erro'), mapa.get('incerteza'), mapa.get('eme')
+    if not (erro and inc and eme):
+        return
+    for r in range(primeira, ultima + 1):
+        cell = ws[f'{eme}{r}']
+        nova = f'=IF({erro}{r}="","-",ABS({erro}{r})+ABS({inc}{r}))'
+        if isinstance(cell.value, ArrayFormula):
+            cell.value = ArrayFormula(cell.coordinate, nova)
+        elif isinstance(cell.value, str) and cell.value.startswith('='):
+            cell.value = nova
 
 
 def _estender_linhas(ws, de_linha, ate_linha, modelo_linha, max_col, letra_constante=None):
@@ -517,6 +539,7 @@ def gerar_planilha(template, categorias, preencher=True, incluir_sem_categoria=F
     primeira = template.primeira_linha_dados or DEFAULT_PRIMEIRA_LINHA
     ultima_modelo = modelo.max_row
     _limpar_dados_do_modelo(modelo, mapa, primeira, ultima_modelo)
+    _corrigir_eme(modelo, mapa, primeira, ultima_modelo)
     max_col = modelo.max_column
     prefixo = template.prefixo_aba if template.prefixo_aba is not None else PREFIXO_ABA_PADRAO
 
