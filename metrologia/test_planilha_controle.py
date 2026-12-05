@@ -686,3 +686,14 @@ class PendenciasPreenchimentoTests(_Base):
         self.inst.refresh_from_db(); self.assertEqual(self.inst.aplicacao, 'Pesar')
         xl = self.client.get(url, {'tipo': 'documento_referencia', 'formato': 'xlsx'})
         self.assertEqual(openpyxl.load_workbook(io.BytesIO(xl.content)).active['A2'].value, 'BA-01')
+
+
+class AnaliseSemErroTests(_Base):
+    def test_analise_nao_da_value_quando_falta_erro_ou_tolerancia(self):
+        conteudo, _ = svc.gerar_planilha(self.template, CategoriaInstrumento.objects.all(), preencher=False)
+        ws = openpyxl.load_workbook(io.BytesIO(conteudo)).worksheets[0]
+        f = ws['AC6'].value
+        f = f.text if hasattr(f, 'text') else f
+        self.assertIn('NOT(ISNUMBER(AA6))', f)
+        self.assertIn('NOT(ISNUMBER(X6))', f)
+        self.assertIn('_xlfn.IFS', f)
