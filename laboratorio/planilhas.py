@@ -105,7 +105,10 @@ def colunas_cf():
         ("Colaborador CF - Responsável Inspeção do Lote", lambda r, q: r.colaborador_cf_display),
         ("Necessidade Retrabalho?", lambda r, q: "Sim" if r.teve_retrabalho else "Não"),
     ]
-    cols += [(f"Retrabalho {m.grupo} - {m.grupo} - {m.nome}", (lambda m: lambda r, q: q.get(m.pk))(m)) for m in motivos]
+    # a planilha original ordena os blocos AR, HC, CF (o cadastro traz AR, CF, HC)
+    ordem_origem = {"AR": 0, "HC": 1, "CF": 2}
+    motivos.sort(key=lambda m: ordem_origem.get(m.grupo, 9))  # sort estável: mantém a ordem do cadastro dentro do bloco
+    cols += [(_cabecalho_motivo_cf(m), (lambda m: lambda r, q: q.get(m.pk))(m)) for m in motivos]
     cols += [
         ("Lote Reprovado?", lambda r, q: "Sim" if r.reprovado else "Não"),
         ("Motivo da Reprovação", lambda r, q: r.motivo_reprovacao),
@@ -123,6 +126,24 @@ def _inicio(r):
     return datetime.combine(r.data, time(0, 0))
 
 
+# nomes de motivo que a planilha original escreve diferente do cadastro do sistema: (origem, nome no sistema) -> nome na planilha
+_NOME_MOTIVO_PLANILHA = {
+    ("AR", "Batida / Risco de Anel"): "Batida _ Risco de Anel",
+    ("HC", "Outros motivos"): "Outros motivos HC",
+}
+
+
+def _cabecalho_motivo_cf(m):
+    nome = _NOME_MOTIVO_PLANILHA.get((m.grupo, m.nome), m.nome)
+    return f"Retrabalho {m.grupo} - {m.grupo} - {nome}"
+
+
+def _turno_cf(nome):
+    """'TURNO 01' -> '1º Turno' (como está na aba 'Respostas' da planilha Retrabalho CF)."""
+    m = re.fullmatch(r"\s*TURNO\s*0*([1-9])\s*", nome or "", re.IGNORECASE)
+    return f"{m.group(1)}º Turno" if m else (nome or "")
+
+
 def colunas_cf_respostas():
     """Colunas idênticas (nome e ordem) à aba 'Respostas' da planilha Retrabalho CF."""
     motivos = list(CFCadastro.objects.filter(tipo="MOTIVO", ativo=True))
@@ -132,7 +153,7 @@ def colunas_cf_respostas():
         ("Completion time", lambda r, q: _inicio(r)),
         ("Email", lambda r, q: (r.usuario.email if r.usuario_id else "")),
         ("Name", lambda r, q: ((r.usuario.get_full_name() or r.usuario.get_username()) if r.usuario_id else "")),
-        ("Turno", lambda r, q: r.turno_nome),
+        ("Turno", lambda r, q: _turno_cf(r.turno_nome)),
         ("Data", lambda r, q: r.data),
         ("Número do Lote", lambda r, q: int(r.numero_lote) if (r.numero_lote or "").isdigit() else r.numero_lote),
         ("Total de Lentes no Lote", lambda r, q: r.total_lentes),
@@ -141,7 +162,10 @@ def colunas_cf_respostas():
         ("Colaborador CF - Responsável Inspeção do Lote", lambda r, q: r.colaborador_cf_display),
         ("Necessidade Retrabalho?", lambda r, q: "Sim" if r.teve_retrabalho else "Não"),
     ]
-    cols += [(f"Retrabalho {m.grupo} - {m.grupo} - {m.nome}", (lambda m: lambda r, q: q.get(m.pk))(m)) for m in motivos]
+    # a planilha original ordena os blocos AR, HC, CF (o cadastro traz AR, CF, HC)
+    ordem_origem = {"AR": 0, "HC": 1, "CF": 2}
+    motivos.sort(key=lambda m: ordem_origem.get(m.grupo, 9))  # sort estável: mantém a ordem do cadastro dentro do bloco
+    cols += [(_cabecalho_motivo_cf(m), (lambda m: lambda r, q: q.get(m.pk))(m)) for m in motivos]
     cols += [
         ("Lote Reprovado?", lambda r, q: "Sim" if r.reprovado else "Não"),
         ("Motivo da Reprovação", lambda r, q: r.motivo_reprovacao),
@@ -152,7 +176,6 @@ def colunas_cf_respostas():
     ]
     # dados que a planilha original não tem: ficam depois das colunas padrão, para não se perderem
     cols += [(c.rotulo, (lambda c: lambda r, q: (r.extras or {}).get(c.chave))(c)) for c in CFCampoFormulario.objects.filter(sistema=False)]
-    cols.append(("Observações", lambda r, q: r.observacoes))
     return cols
 
 

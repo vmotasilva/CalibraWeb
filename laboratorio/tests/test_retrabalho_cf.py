@@ -167,7 +167,16 @@ class ModeloEExportacaoTests(CFBase):
         self.assertEqual(len(linhas), 3)
         _wb, filtrado = self._ler(self.client.get(reverse("laboratorio:cf_exportar"), {"inicio": "2026-10-01"}))
         self.assertEqual(len(filtrado), 2)
+        cab = filtrado[0]
+        self.assertNotIn("Observações", cab)  # a planilha original não tem essa coluna
+        blocos = [c.split(" - ")[0] for c in cab if c.startswith("Retrabalho ") and " - " in c]
+        self.assertEqual(sorted(set(blocos), key=blocos.index), ["Retrabalho AR", "Retrabalho HC", "Retrabalho CF"])  # ordem da planilha
+        self.assertIn("Retrabalho AR - AR - Batida _ Risco de Anel", cab)
+        self.assertIn("Retrabalho HC - HC - Outros motivos HC", cab)
         linha = dict(zip(filtrado[0], filtrado[1]))
+        from laboratorio.planilhas import _turno_cf
+
+        self.assertEqual([_turno_cf(t) for t in ("TURNO 01", "TURNO 02", "TURNO 03", "", "Outro")], ["1º Turno", "2º Turno", "3º Turno", "", "Outro"])
         self.assertEqual((linha["Total de Lentes no Lote"], linha["Retrabalho AR - AR - Risco"], linha["Lote Reprovado?"], linha["Máquina"]), (100, 3, "Sim", "DLX 1200"))
         fd, caminho = tempfile.mkstemp(suffix=".xlsx")
         os.close(fd)
