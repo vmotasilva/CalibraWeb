@@ -1502,7 +1502,7 @@ document.addEventListener('DOMContentLoaded', function () {
                                 {% for item in instrumentos %}{% if item.acompanhamento.codigo == 'AGUARDANDO_CERTIFICADO' %}
                                 <tr class="cert-massa-row" data-historico-id="{{ item.acompanhamento.historico_id }}"
                                     data-busca="{{ item.tag|lower }} {{ item.descricao|lower }} {{ item.acompanhamento.fornecedor|lower }}">
-                                    <td class="font-monospace fw-bold text-primary">{{ item.tag }}</td>
+                                    <td class="font-monospace fw-bold text-primary"><a href="{% url 'detalhe_instrumento' item.id %}" class="text-decoration-none">{{ item.tag }}</a></td>
                                     <td class="small">{{ item.descricao }}</td>
                                     <td class="small">{{ item.acompanhamento.fornecedor|default:"—" }}</td>
                                     <td class="small">{{ item.acompanhamento.data_calibracao|date:"d/m/Y" }}</td>

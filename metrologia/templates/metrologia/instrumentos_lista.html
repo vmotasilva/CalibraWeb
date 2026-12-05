@@ -302,7 +302,7 @@
                         {% for inst in instrumentos %}
                             <tr>
                                     <td>
-                                        <strong>{{ inst.tag }}</strong>
+                                        <strong><a href="{% url 'detalhe_instrumento' inst.id %}" class="text-decoration-none">{{ inst.tag }}</a></strong>
                                     </td>
                                     <td>{{ inst.descricao|truncatewords:8 }}</td>
                                     <td>
