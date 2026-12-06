@@ -685,7 +685,7 @@ class PendenciasPreenchimentoTests(_Base):
         self.assertEqual(r.status_code, 302)
         self.inst.refresh_from_db(); self.assertEqual(self.inst.aplicacao, 'Pesar')
         xl = self.client.get(url, {'tipo': 'documento_referencia', 'formato': 'xlsx'})
-        self.assertEqual(openpyxl.load_workbook(io.BytesIO(xl.content)).active['A2'].value, 'BA-01')
+        self.assertEqual(openpyxl.load_workbook(io.BytesIO(xl.content)).active['C2'].value, 'BA-01')
 
 
 class AnaliseSemErroTests(_Base):
@@ -697,3 +697,73 @@ class AnaliseSemErroTests(_Base):
         self.assertIn('NOT(ISNUMBER(AA6))', f)
         self.assertIn('NOT(ISNUMBER(X6))', f)
         self.assertIn('_xlfn.IFS', f)
+
+
+class PendenciasPorCategoriaTests(PendenciasPreenchimentoTests):
+    def test_visao_por_categoria_agrupa_e_grava(self):
+        outra = Instrumento.objects.create(tag='TE-01', descricao='Termômetro', categoria=self.cat_term)
+        por_cat = self.pend.contagens_por_categoria()
+        self.assertEqual(por_cat[self.cat_bal.pk], 8)
+        self.assertEqual(por_cat[self.cat_term.pk], 2)  # aplicação e documento
+
+        grupos = self.pend.pendencias_da_categoria(self.cat_bal.pk)
+        self.assertEqual([g['tag'] for g in grupos], ['BA-01'])
+        self.assertEqual(len(grupos[0]['itens']), 8)
+
+        url = reverse('metrologia:pendencias_preenchimento')
+        r = self.client.get(url, {'visao': 'categoria', 'categoria': self.cat_bal.pk})
+        self.assertContains(r, 'BA-01'); self.assertNotContains(r, 'TE-01')
+        item = next(i for i in grupos[0]['itens'] if i['tipo'] == 'aplicacao')
+        r = self.client.post(url, {'visao': 'categoria', 'categoria': self.cat_bal.pk,
+                                   f"c_aplicacao_{item['pk']}": 'Pesar'})
+        self.assertEqual(r.status_code, 302)
+        self.inst.refresh_from_db(); self.assertEqual(self.inst.aplicacao, 'Pesar')
+        self.assertEqual(self.pend.pendencias_da_categoria(None), [])
+        self.assertEqual(outra.categoria_id, self.cat_term.pk)
+
+
+class PendenciasImportacaoExcelTests(PendenciasPreenchimentoTests):
+    def _preencher(self, conteudo, valores):
+        wb = openpyxl.load_workbook(io.BytesIO(conteudo)); ws = wb['Pendências']
+        for row in ws.iter_rows(min_row=2):
+            v = valores.get(row[0].value)
+            if v is not None:
+                row[5].value = v
+        b = io.BytesIO(); wb.save(b)
+        return b.getvalue()
+
+    def test_exporta_preenche_e_reimporta(self):
+        arq = self.pend.exportar_xlsx()
+        ws = openpyxl.load_workbook(io.BytesIO(arq))['Pendências']
+        self.assertEqual(ws.max_row - 1, 8)
+        cheio = self._preencher(arq, {
+            'aplicacao': 'Pesar', 'nominal': '50,5', 'erro': '0,3', 'incerteza': '0,31',
+            'criterio_resultado': 'Faixa de Trabalho', 'link_certificado': 'drive/errado'})
+
+        simul = self.pend.importar_xlsx(cheio)
+        self.assertEqual((simul['gravaveis'], len(simul['erros']), simul['em_branco']), (5, 1, 2))
+        self.inst.refresh_from_db(); self.assertEqual(self.inst.aplicacao, '')  # simulação não grava
+
+        rel = self.pend.importar_xlsx(cheio, aplicar=True)
+        self.assertEqual(rel['gravaveis'], 5)
+        self.inst.refresh_from_db(); self.h.refresh_from_db(); self.r.refresh_from_db()
+        self.assertEqual(self.inst.aplicacao, 'Pesar')
+        self.assertEqual(self.h.criterio_resultado, 'FAIXA_TRABALHO')
+        self.assertEqual(self.h.link_certificado or '', '')   # link inválido recusado
+        self.assertEqual(self.r.eme, Decimal('0.61'))
+
+    def test_planilha_fora_do_padrao_e_exportacao_por_categoria(self):
+        wb = openpyxl.Workbook(); wb.active['A1'] = 'x'
+        b = io.BytesIO(); wb.save(b)
+        with self.assertRaises(self.pend.ErroPreenchimento):
+            self.pend.importar_xlsx(b.getvalue())
+        Instrumento.objects.create(tag='TE-01', descricao='Termômetro', categoria=self.cat_term)
+        ws = openpyxl.load_workbook(io.BytesIO(self.pend.exportar_xlsx(None, self.cat_term.pk)))['Pendências']
+        self.assertEqual({r[2].value for r in ws.iter_rows(min_row=2)}, {'TE-01'})
+
+    def test_view_importar(self):
+        arq = self._preencher(self.pend.exportar_xlsx(), {'aplicacao': 'Pesar'})
+        r = self.client.post(reverse('metrologia:pendencias_preenchimento_importar'),
+                             {'arquivo': SimpleUploadedFile('p.xlsx', arq), 'aplicar': 'on'})
+        self.assertEqual(r.status_code, 302)
+        self.inst.refresh_from_db(); self.assertEqual(self.inst.aplicacao, 'Pesar')

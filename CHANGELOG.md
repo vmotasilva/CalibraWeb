@@ -12,6 +12,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 Alterações que ainda não foram lançadas em uma versão oficial.
 
 ### ✨ Adicionado (Metrologia — pendências de preenchimento da planilha FOR.139)
+- **Visão por categoria** na tela de pendências: escolhe-se a categoria do instrumento e todas as pendências dos instrumentos dela aparecem agrupadas por instrumento, para preencher na mesma tela.
+- **Preenchimento em massa por Excel**: baixa-se a planilha de pendências (todas, de um campo ou de uma categoria), preenche-se a coluna "Valor a preencher" e importa-se de volta. Simula por padrão, valida cada linha (número, link, opção) e reporta erros por linha sem barrar as demais.
 - **Tela "Pendências de preenchimento"** (Metrologia): lista, por campo, o que a planilha controla e o Calibra ainda não tem — Aplicação, Documento de referência, Nominal, Tolerância (+/-), Link do certificado, Erro, Incerteza e Resultado escolhido — com contagem, filtros (inativos / todas as calibrações), preenchimento direto e exportação .xlsx.
 - Novo campo **Resultado escolhido para análise do certificado** (`HistoricoCalibracao.criterio_resultado`: Maior Erro e Incerteza / Faixa de Trabalho), extraído na coluna AB e importável da planilha.
 

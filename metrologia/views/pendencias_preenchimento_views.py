@@ -10,12 +10,42 @@ from django.core.paginator import Paginator
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.views.decorators.http import require_POST
 
-from metrologia.models import HistoricoCalibracao
+from metrologia.models import CategoriaInstrumento, HistoricoCalibracao
 from metrologia.services import pendencias_preenchimento_service as svc
 
 XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 POR_PAGINA = 50
+
+
+def _resposta_xlsx(conteudo, nome):
+    resp = HttpResponse(conteudo, content_type=XLSX_MIME)
+    resp['Content-Disposition'] = f'attachment; filename="{nome}.xlsx"'
+    return resp
+
+
+@login_required
+@require_POST
+def pendencias_preenchimento_importar_view(request):
+    """Importa em massa a planilha de pendências preenchida. Sem 'aplicar' só simula."""
+    arquivo = request.FILES.get('arquivo')
+    destino = reverse('metrologia:pendencias_preenchimento')
+    if not arquivo or not arquivo.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Envie a planilha preenchida em formato Excel (.xlsx).')
+        return redirect(destino)
+    aplicar = request.POST.get('aplicar') in ('on', 'true')
+    try:
+        rel = svc.importar_xlsx(arquivo.read(), aplicar=aplicar)
+    except svc.ErroPreenchimento as exc:
+        messages.error(request, str(exc))
+        return redirect(destino)
+    texto = svc.resumo_importacao(rel)
+    if aplicar:
+        (messages.warning if rel['erros'] else messages.success)(request, texto)
+    else:
+        messages.info(request, 'SIMULAÇÃO (nada foi gravado). ' + texto)
+    return redirect(destino)
 
 
 def _opcoes(request, fonte):
@@ -27,6 +57,12 @@ def pendencias_preenchimento_view(request):
     tipo = request.GET.get('tipo') or request.POST.get('tipo') or ''
     inativos, so_ultima = _opcoes(request, request.POST if request.method == 'POST' else request.GET)
     qs_url = f"inativos={'1' if inativos else '0'}&todas={'0' if so_ultima else '1'}"
+
+    visao = request.GET.get('visao') or request.POST.get('visao') or 'campo'
+    if visao == 'categoria':
+        return _visao_categoria(request, inativos, so_ultima, qs_url)
+    if request.GET.get('formato') == 'xlsx':  # todas as pendências, todos os campos
+        return _resposta_xlsx(svc.exportar_xlsx(None, svc.TODAS, inativos, so_ultima), 'pendencias_todas')
 
     if request.method == 'POST' and tipo in svc.TIPOS:
         gravados, erros = 0, []
@@ -55,15 +91,7 @@ def pendencias_preenchimento_view(request):
         rotulo, _, campo = svc.TIPOS[tipo]
         qs = svc.queryset(tipo, inativos, so_ultima)
         if request.GET.get('formato') == 'xlsx':
-            wb = openpyxl.Workbook(); ws = wb.active; ws.title = 'Pendências'
-            ws.append(['Código', 'Registro', rotulo])
-            for o in qs.iterator():
-                cod, desc, _ = svc.descrever(tipo, o)
-                ws.append([cod, desc, None])
-            buf = io.BytesIO(); wb.save(buf)
-            resp = HttpResponse(buf.getvalue(), content_type=XLSX_MIME)
-            resp['Content-Disposition'] = f'attachment; filename="pendencias_{tipo}.xlsx"'
-            return resp
+            return _resposta_xlsx(svc.exportar_xlsx(tipo, svc.TODAS, inativos, so_ultima), f'pendencias_{tipo}')
         pagina = Paginator(qs, POR_PAGINA).get_page(request.GET.get('page'))
         ctx.update({
             'rotulo': rotulo, 'campo': campo, 'pagina': pagina,
@@ -71,4 +99,50 @@ def pendencias_preenchimento_view(request):
                        for o in pagina],
             'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES,
         })
+    return render(request, 'metrologia/pendencias_preenchimento.html', ctx)
+
+
+def _visao_categoria(request, inativos, so_ultima, qs_url):
+    """Escolhe-se a categoria e todas as pendências dos seus instrumentos viram uma lista."""
+    fonte = request.POST if request.method == 'POST' else request.GET
+    cat = fonte.get('categoria', '')
+    categoria_id = None if cat == 'sem' else (int(cat) if cat.isdigit() else False)
+    url = f"{reverse('metrologia:pendencias_preenchimento')}?visao=categoria&{qs_url}"
+
+    if request.method == 'POST' and categoria_id is not False:
+        gravados, erros = 0, []
+        for chave, valor in request.POST.items():
+            if not chave.startswith('c_'):
+                continue
+            _, tipo, pk = chave.split('_', 2)
+            if tipo not in svc.TIPOS:
+                continue
+            try:
+                gravados += svc.salvar(tipo, int(pk), valor)
+            except svc.ErroPreenchimento as exc:
+                erros.append(str(exc))
+            except (ValueError, LookupError) as exc:
+                erros.append(f'Registro {pk}: {exc}')
+        if gravados:
+            messages.success(request, f'{gravados} preenchimento(s) gravado(s).')
+        for e in erros[:10]:
+            messages.error(request, e)
+        return redirect(f'{url}&categoria={cat}')
+
+    if request.GET.get('formato') == 'xlsx' and categoria_id is not False:
+        return _resposta_xlsx(svc.exportar_xlsx(None, categoria_id, inativos, so_ultima),
+                              f'pendencias_categoria_{cat}')
+
+    por_cat = svc.contagens_por_categoria(inativos, so_ultima)
+    categorias = [{'id': c.pk, 'nome': c.nome, 'qtd': por_cat.get(c.pk, 0)}
+                  for c in CategoriaInstrumento.objects.order_by('nome')]
+    if por_cat.get(None):
+        categorias.append({'id': 'sem', 'nome': 'Sem categoria', 'qtd': por_cat[None]})
+    ctx = {'visao': 'categoria', 'categorias': categorias, 'categoria': cat, 'inativos': inativos,
+           'so_ultima': so_ultima, 'qs_url': qs_url, 'total': sum(por_cat.values()),
+           'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES}
+    if categoria_id is not False:
+        grupos = svc.pendencias_da_categoria(categoria_id, inativos, so_ultima)
+        ctx.update({'grupos': grupos, 'qtd_itens': sum(len(g['itens']) for g in grupos),
+                    'nome_categoria': next((c['nome'] for c in categorias if str(c['id']) == cat), '')})
     return render(request, 'metrologia/pendencias_preenchimento.html', ctx)

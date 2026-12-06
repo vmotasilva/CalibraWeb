@@ -10,7 +10,12 @@ Tipos (chave -> o que falta):
   erro, incerteza                   resultado de faixa (ou a calibração, quando não há faixas)
 """
 
+import io
 from decimal import Decimal, InvalidOperation
+
+import openpyxl
+from django.db import transaction
+from openpyxl.styles import Alignment, Font, PatternFill
 
 from django.db.models import OuterRef, Q, Subquery
 
@@ -126,8 +131,10 @@ def salvar(tipo, pk, valor):
                 raise ErroPreenchimento('O link deve começar com http:// ou https://.')
             obj.link_certificado = valor
         else:
-            validos = {c for c, _ in HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES}
-            if valor not in validos:
+            opcoes = dict(HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES)
+            por_rotulo = {r.lower(): c for c, r in opcoes.items()}
+            valor = por_rotulo.get(valor.lower(), valor)
+            if valor not in opcoes:
                 raise ErroPreenchimento('Escolha uma das opções.')
             obj.criterio_resultado = valor
         obj.save(update_fields=[tipo])
@@ -136,3 +143,147 @@ def salvar(tipo, pk, valor):
         setattr(obj, tipo, _decimal(valor))
         obj.save()  # recalcula EME e resultado da faixa
     return True
+
+
+# ---------------------------------------------------------------------------------------------
+# Visão por categoria do instrumento
+# ---------------------------------------------------------------------------------------------
+
+_CAMINHO_CATEGORIA = {'instrumento': 'categoria_id', 'faixa': 'instrumento__categoria_id',
+                      'calibracao': 'instrumento__categoria_id',
+                      'resultado': 'historico__instrumento__categoria_id'}
+
+
+def contagens_por_categoria(incluir_inativos=False, so_ultima=True):
+    """{categoria_id ou None: total de pendências}."""
+    total = {}
+    for tipo, (_, nivel, _) in TIPOS.items():
+        for cat in queryset(tipo, incluir_inativos, so_ultima).values_list(_CAMINHO_CATEGORIA[nivel], flat=True):
+            total[cat] = total.get(cat, 0) + 1
+    return total
+
+
+def pendencias_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
+    """
+    Pendências de uma categoria (id, ou ``None`` = instrumentos sem categoria), agrupadas por
+    instrumento: ``[{'tag', 'descricao', 'itens': [{'tipo', 'rotulo', 'pk', 'registro', 'campo'}]}]``.
+    """
+    grupos = {}
+    for tipo, (rotulo, nivel, campo) in TIPOS.items():
+        qs = _filtrar(queryset(tipo, incluir_inativos, so_ultima), nivel, categoria)
+        for o in qs:
+            tag, desc, _ = descrever(tipo, o)
+            inst = o if nivel == 'instrumento' else (o.historico.instrumento if nivel == 'resultado' else o.instrumento)
+            g = grupos.setdefault(tag, {'tag': tag, 'descricao': inst.descricao, 'itens': []})
+            g['itens'].append({'tipo': tipo, 'rotulo': rotulo, 'pk': o.pk, 'campo': campo,
+                               'registro': '' if nivel == 'instrumento' else desc})
+    return [grupos[t] for t in sorted(grupos)]
+
+
+# ---------------------------------------------------------------------------------------------
+# Planilha para preenchimento em massa (exporta e reimporta)
+# ---------------------------------------------------------------------------------------------
+
+CABECALHO = ['Tipo', 'ID', 'Código', 'Registro', 'Campo', 'Valor a preencher']
+TODAS = 'todas'
+
+
+def _filtrar(qs, nivel, categoria):
+    if categoria == TODAS:
+        return qs
+    caminho = _CAMINHO_CATEGORIA[nivel]
+    return qs.filter(**{caminho: categoria}) if categoria is not None else qs.filter(**{caminho + '__isnull': True})
+
+
+def exportar_xlsx(tipo=None, categoria=TODAS, incluir_inativos=False, so_ultima=True):
+    """
+    Planilha com as pendências (um tipo ou todos; uma categoria ou todas). A coluna
+    "Valor a preencher" é a única a editar: devolvida ao Calibra, grava o que estiver preenchido.
+    """
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Pendências'
+    ws.append(CABECALHO)
+    for c in ws[1]:
+        c.font = Font(bold=True, color='FFFFFF')
+        c.fill = PatternFill('solid', fgColor='1F4E78')
+    destaque = PatternFill('solid', fgColor='FFF2CC')
+    for t, (rotulo, nivel, campo) in TIPOS.items():
+        if tipo and t != tipo:
+            continue
+        qs = _filtrar(queryset(t, incluir_inativos, so_ultima), nivel, categoria)
+        for o in qs.iterator():
+            cod, desc, _ = descrever(t, o)
+            ws.append([t, o.pk, cod, desc, rotulo, None])
+            ws.cell(ws.max_row, 6).fill = destaque
+    nota = wb.create_sheet('Como preencher')
+    for linha in (
+        'Preencha somente a coluna "Valor a preencher" (amarela) da aba Pendências.',
+        'Não altere as colunas Tipo e ID: é por elas que o Calibra localiza o registro.',
+        'Linhas deixadas em branco são ignoradas.',
+        'Números: use vírgula ou ponto (ex.: 0,25). Link: começa com http:// ou https://.',
+        'Resultado escolhido: "Maior Erro e Incerteza" ou "Faixa de Trabalho".'):
+        nota.append([linha])
+    nota.column_dimensions['A'].width = 100
+    for col, w in zip('ABCDEF', (22, 8, 12, 60, 44, 34)):
+        ws.column_dimensions[col].width = w
+    ws.freeze_panes = 'A2'
+    ws.auto_filter.ref = ws.dimensions
+    saida = io.BytesIO()
+    wb.save(saida)
+    return saida.getvalue()
+
+
+@transaction.atomic
+def importar_xlsx(conteudo, aplicar=False):
+    """
+    Lê a planilha exportada e grava os valores preenchidos. Sem ``aplicar`` só simula
+    (valida cada linha). Devolve o relatório; linhas com erro não impedem as demais.
+    """
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(conteudo), data_only=True)
+    except Exception as exc:
+        raise ErroPreenchimento(f'Não foi possível abrir a planilha: {exc}')
+    ws = wb['Pendências'] if 'Pendências' in wb.sheetnames else wb.worksheets[0]
+    cab = [str(c.value or '').strip() for c in ws[1]]
+    if cab[:2] != CABECALHO[:2] or 'Valor a preencher' not in cab:
+        raise ErroPreenchimento('Planilha fora do padrão: use o arquivo exportado pela tela de pendências.')
+    i_valor = cab.index('Valor a preencher')
+
+    rel = {'aplicar': aplicar, 'lidas': 0, 'gravaveis': 0, 'em_branco': 0, 'erros': [], 'por_tipo': {}}
+    for n, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        tipo, pk = (row[0] or ''), row[1]
+        if not tipo and pk is None:
+            continue
+        rel['lidas'] += 1
+        valor = row[i_valor] if len(row) > i_valor else None
+        if valor is None or str(valor).strip() == '':
+            rel['em_branco'] += 1
+            continue
+        if tipo not in TIPOS:
+            rel['erros'].append({'linha': n, 'codigo': row[2], 'motivo': f"Tipo '{tipo}' desconhecido."})
+            continue
+        try:
+            with transaction.atomic():
+                # grava sempre dentro de um savepoint; na simulação desfaz em seguida
+                salvar(tipo, int(pk), str(valor))
+                if not aplicar:
+                    transaction.set_rollback(True)
+            rel['gravaveis'] += 1
+            rel['por_tipo'][tipo] = rel['por_tipo'].get(tipo, 0) + 1
+        except ErroPreenchimento as exc:
+            rel['erros'].append({'linha': n, 'codigo': row[2], 'motivo': str(exc)})
+        except (TypeError, ValueError, LookupError):
+            rel['erros'].append({'linha': n, 'codigo': row[2], 'motivo': 'Registro não encontrado (ID inválido).'})
+    return rel
+
+
+def resumo_importacao(rel):
+    verbo = 'Gravados' if rel['aplicar'] else 'Seriam gravados'
+    txt = (f"{verbo} {rel['gravaveis']} valor(es) de {rel['lidas']} linha(s) "
+           f"({rel['em_branco']} em branco).")
+    if rel['erros']:
+        txt += f" {len(rel['erros'])} linha(s) com erro: " + '; '.join(
+            f"linha {e['linha']} ({e['codigo']}): {e['motivo']}" for e in rel['erros'][:8]) + \
+            ('…' if len(rel['erros']) > 8 else '')
+    return txt
