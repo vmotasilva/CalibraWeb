@@ -273,6 +273,13 @@ def linhas_do_instrumento(inst):
         '_freq_meses': inst.frequencia_efetiva_meses,
     }
     faixas = list(inst.faixas.select_related('unidade').order_by('valor_minimo', 'valor_maximo'))
+    inst_aplicacoes = list(inst.aplicacoes_unidade.all())
+
+    def aplicacao_da(unidade_id):
+        for a in inst_aplicacoes:
+            if a.unidade_id == unidade_id and (a.aplicacao or '').strip():
+                return a.aplicacao
+        return base['aplicacao']
     historicos = list(
         inst.historicos.prefetch_related('resultados_faixa__faixa__unidade')
         .order_by('data_calibracao', 'id'))
@@ -283,6 +290,7 @@ def linhas_do_instrumento(inst):
             linha = dict(base)
             if fx is not None:
                 linha.update(_dados_faixa(fx))
+                linha['aplicacao'] = aplicacao_da(fx.unidade_id)
                 linha['tolerancia'] = _num(fx.tolerancia_mais_menos)
                 linha['nominal'] = _num(fx.nominal)
             elif inst.tolerancia_processo is not None:
@@ -318,14 +326,24 @@ def linhas_do_instrumento(inst):
             linha['tolerancia'] = _num(h.tolerancia_usada)
             if len(faixas) == 1:
                 linha.update(_dados_faixa(faixas[0]))
+                linha['aplicacao'] = aplicacao_da(faixas[0].unidade_id)
             linha['restricao_status'] = 'Reprovado' if h.resultado == 'REPROVADO' else '-'
             linhas.append(linha)
             continue
-        reprovadas = sum(1 for r in resultados if r.resultado == 'REPROVADO')
+        # A análise é por unidade de medida: reprovar todas as faixas de °C é "Reprovado" para °C
+        # mesmo que as de % tenham passado.
+        def unidade_de(r):
+            return r.faixa.unidade_id if r.faixa_id else None
+        total_un, reprov_un = {}, {}
+        for r in resultados:
+            u = unidade_de(r)
+            total_un[u] = total_un.get(u, 0) + 1
+            reprov_un[u] = reprov_un.get(u, 0) + (r.resultado == 'REPROVADO')
         for r in resultados:
             linha = dict(comuns)
             if r.faixa_id:
                 linha.update(_dados_faixa(r.faixa))
+                linha['aplicacao'] = aplicacao_da(r.faixa.unidade_id)
             else:
                 linha['faixa_indicacao'] = f'{r.valor_minimo.normalize():f} a {r.valor_maximo.normalize():f}'
             linha['nominal'] = _num(r.nominal)
@@ -334,7 +352,7 @@ def linhas_do_instrumento(inst):
             linha['incerteza'] = _num(r.incerteza)
             if r.resultado != 'REPROVADO':
                 linha['restricao_status'] = '-'
-            elif reprovadas == len(resultados):
+            elif reprov_un[unidade_de(r)] == total_un[unidade_de(r)]:
                 linha['restricao_status'] = 'Reprovado'
             else:
                 linha['restricao_status'] = 'Restrição'

@@ -15,12 +15,78 @@
         <div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %} alert-dismissible fade show">{{ m }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
     {% endfor %}{% endif %}
 
+    <div class="card shadow-sm mb-3">
+        <div class="card-body py-2 d-flex flex-wrap gap-3 align-items-center">
+            <strong class="small"><i class="bi bi-file-earmark-excel"></i> Preencher em massa com Excel</strong>
+            <a class="btn btn-sm btn-outline-success" href="?{{ qs_url }}&formato=xlsx{% if visao == 'categoria' and categoria %}&visao=categoria&categoria={{ categoria }}{% endif %}"><i class="bi bi-download"></i> Baixar planilha{% if visao == 'categoria' and categoria %} desta categoria{% else %} com todas as pendências{% endif %}</a>
+            <form method="post" enctype="multipart/form-data" action="{% url 'metrologia:pendencias_preenchimento_importar' %}" class="d-flex flex-wrap gap-2 align-items-center">
+                {% csrf_token %}
+                <input type="file" name="arquivo" accept=".xlsx" class="form-control form-control-sm" style="width:260px" required>
+                <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="aplicar" id="chkAplicarP"><label class="form-check-label small" for="chkAplicarP">Gravar de verdade <span class="text-muted">(desmarcado = só simula)</span></label></div>
+                <button class="btn btn-sm btn-outline-primary">Importar planilha preenchida</button>
+            </form>
+        </div>
+    </div>
+
+    <ul class="nav nav-pills mb-3">
+        <li class="nav-item"><a class="nav-link {% if visao != 'categoria' %}active{% endif %}" href="?{{ qs_url }}"><i class="bi bi-list-check"></i> Por campo</a></li>
+        <li class="nav-item"><a class="nav-link {% if visao == 'categoria' %}active{% endif %}" href="?visao=categoria&{{ qs_url }}"><i class="bi bi-tags"></i> Por categoria do instrumento</a></li>
+    </ul>
+
     <form method="get" class="d-flex flex-wrap gap-3 align-items-center mb-3">
         <input type="hidden" name="tipo" value="{{ tipo }}">
+        {% if visao == 'categoria' %}<input type="hidden" name="visao" value="categoria"><input type="hidden" name="categoria" value="{{ categoria }}">{% endif %}
         <div class="form-check"><input class="form-check-input" type="checkbox" name="inativos" value="1" id="fIn" {% if inativos %}checked{% endif %} onchange="this.form.submit()"><label class="form-check-label" for="fIn">Incluir instrumentos inativos</label></div>
         <div class="form-check"><input class="form-check-input" type="checkbox" name="todas" value="1" id="fTo" {% if not so_ultima %}checked{% endif %} onchange="this.form.submit()"><label class="form-check-label" for="fTo">Todas as calibrações (padrão: só a mais recente de cada instrumento)</label></div>
     </form>
 
+    {% if visao == 'categoria' %}
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        {% for c in categorias %}
+        <a href="?visao=categoria&{{ qs_url }}&categoria={{ c.id }}" class="btn btn-sm {% if categoria == c.id|stringformat:'s' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+            {{ c.nome }} <span class="badge {% if c.qtd %}bg-warning text-dark{% else %}bg-success{% endif %}">{{ c.qtd }}</span></a>
+        {% endfor %}
+    </div>
+    {% if nome_categoria %}
+    <div class="card shadow-sm">
+        <div class="card-header bg-white"><strong>{{ nome_categoria }}</strong> — {{ qtd_itens }} pendência(s) em {{ grupos|length }} instrumento(s)</div>
+        <form method="post" class="card-body">
+            {% csrf_token %}
+            <input type="hidden" name="visao" value="categoria">
+            <input type="hidden" name="categoria" value="{{ categoria }}">
+            {% if inativos %}<input type="hidden" name="inativos" value="1">{% endif %}
+            {% if not so_ultima %}<input type="hidden" name="todas" value="1">{% endif %}
+            {% for g in grupos %}
+            <div class="border rounded mb-3">
+                <div class="bg-light px-3 py-2"><strong>{{ g.tag }}</strong> <span class="text-muted">— {{ g.descricao }}</span>
+                    <span class="badge bg-warning text-dark ms-2">{{ g.itens|length }}</span></div>
+                <table class="table table-sm align-middle mb-0">
+                    {% for i in g.itens %}
+                    <tr>
+                        <td style="width:34%" class="small">{{ i.rotulo }}</td>
+                        <td class="small text-muted">{{ i.registro }}</td>
+                        <td style="width:300px">
+                            {% if i.campo == 'escolha' %}
+                            <select name="c_{{ i.tipo }}_{{ i.pk }}" class="form-select form-select-sm"><option value="">—</option>
+                                {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
+                            {% else %}
+                            <input name="c_{{ i.tipo }}_{{ i.pk }}" class="form-control form-control-sm" {% if i.campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif i.campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </table>
+            </div>
+            {% empty %}
+            <div class="text-center text-success py-4">Nenhuma pendência nesta categoria.</div>
+            {% endfor %}
+            {% if grupos %}<div class="text-end"><button class="btn btn-primary">Salvar preenchidos</button></div>{% endif %}
+        </form>
+    </div>
+    {% else %}
+    <div class="text-center text-muted py-5">Escolha uma categoria acima para ver as pendências dos instrumentos dela.</div>
+    {% endif %}
+    {% else %}
     <div class="row g-3 mb-4">
         {% for c in cartoes %}
         <div class="col-md-3">
@@ -35,8 +101,9 @@
         </div>
         {% endfor %}
     </div>
+    {% endif %}
 
-    {% if tipo %}
+    {% if tipo and visao != 'categoria' %}
     <div class="card shadow-sm">
         <div class="card-header bg-white d-flex justify-content-between align-items-center">
             <strong>{{ rotulo }}</strong>
