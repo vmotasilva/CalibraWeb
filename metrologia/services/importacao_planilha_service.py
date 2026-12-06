@@ -23,11 +23,16 @@ from datetime import date, datetime
 from django.db import transaction
 from openpyxl.utils import column_index_from_string
 
-from metrologia.models import Instrumento
+from metrologia.models import AplicacaoUnidade, Instrumento
 from metrologia.services import planilha_controle_service as svc
 
 VAZIOS = {'', '-', 'n/a', 'na', 'nao consta', 'não consta'}
 LIMITE_DOCUMENTO = Instrumento._meta.get_field('documento_referencia').max_length
+
+
+def _norm_unidade(v):
+    """°C/ºC, µ/μ e caixa viram a mesma coisa para comparar nomes de unidade."""
+    return re.sub(r'\s+', '', str(v or '').replace('º', '°').replace('μ', 'µ')).lower()
 
 
 def _limpar(v):
@@ -52,7 +57,7 @@ def ler_planilha(conteudo: bytes):
             ignoradas.append(ws.title)
             continue
         cols = {k: column_index_from_string(mapa[k])
-                for k in ('codigo', 'aplicacao', 'documento_referencia') if k in mapa}
+                for k in ('codigo', 'aplicacao', 'documento_referencia', 'unidade') if k in mapa}
         if 'codigo' not in cols or not ({'aplicacao', 'documento_referencia'} & set(cols)):
             ignoradas.append(ws.title)
             continue
@@ -63,7 +68,14 @@ def ler_planilha(conteudo: bytes):
                 continue
             item = por_tag.setdefault(codigo.upper(), {
                 'tag': codigo, 'aba': ws.title, 'aplicacao': '', 'documento_referencia': '',
-                'variacoes': {}})
+                'variacoes': {}, 'por_unidade': {}})
+            unidade = ''
+            if 'unidade' in cols and len(row) >= cols['unidade']:
+                unidade = _norm_unidade(_limpar(row[cols['unidade'] - 1].value))
+            if unidade and 'aplicacao' in cols and len(row) >= cols['aplicacao']:
+                txt = _limpar(row[cols['aplicacao'] - 1].value)
+                if txt:
+                    item['por_unidade'][unidade] = txt  # o último de cada unidade vence
             for campo in ('aplicacao', 'documento_referencia'):
                 if campo not in cols or len(row) < cols[campo]:
                     continue
@@ -100,6 +112,28 @@ def importar(conteudo: bytes, aplicar=False, sobrescrever=False):
             rel['com_variacoes'].append({
                 'tag': inst.tag, 'campos': sorted(dados['variacoes'])})
         mudou = []
+        # equipamento com mais de uma unidade: uma aplicação para cada unidade
+        unidades = {_norm_unidade(a.unidade.nome): a.unidade for a in
+                    (inst.faixas.select_related('unidade'))}
+        if len(unidades) > 1 and dados['por_unidade']:
+            ja = {_norm_unidade(a.unidade.nome): a for a in inst.aplicacoes_unidade.select_related('unidade')}
+            textos = set()
+            for chave, texto in dados['por_unidade'].items():
+                un = unidades.get(chave)
+                if un is None:
+                    continue
+                textos.add(texto)
+                atual_u = (ja[chave].aplicacao if chave in ja else '').strip()
+                if texto == atual_u or (atual_u and not sobrescrever):
+                    continue
+                rel['campos_gravados']['aplicacao'] += 1
+                mudou.append(f'aplicacao[{un.nome}]')
+                if aplicar:
+                    AplicacaoUnidade.objects.update_or_create(
+                        instrumento=inst, unidade=un, defaults={'aplicacao': texto})
+            if len(textos) == 1 and len(dados['por_unidade']) > 1:
+                rel.setdefault('mesma_em_todas_unidades', []).append(inst.tag)
+            dados = dict(dados, aplicacao='')  # a geral não vale: cada unidade tem a sua
         for campo in ('aplicacao', 'documento_referencia'):
             novo = dados[campo]
             atual = (getattr(inst, campo) or '').strip()
@@ -116,8 +150,9 @@ def importar(conteudo: bytes, aplicar=False, sobrescrever=False):
             rel['campos_gravados'][campo] += 1
         if mudou:
             rel['atualizados'].append({'tag': inst.tag, 'campos': mudou})
-            if aplicar:
-                inst.save(update_fields=mudou)
+            campos_inst = [c for c in mudou if not c.startswith('aplicacao[')]
+            if aplicar and campos_inst:
+                inst.save(update_fields=campos_inst)
         else:
             rel['sem_alteracao'].append(inst.tag)
     return rel
@@ -142,6 +177,9 @@ def resumo_texto(rel):
                       + ('…' if len(rel['com_variacoes']) > 15 else '') + '.')
     if rel['valores_longos']:
         partes.append(f"{len(rel['valores_longos'])} documento(s) passam de {LIMITE_DOCUMENTO} caracteres e não foram importados.")
+    if rel.get('mesma_em_todas_unidades'):
+        partes.append(f"{len(rel['mesma_em_todas_unidades'])} instrumento(s) têm o mesmo texto em todas as unidades "
+                      "(revise para diferenciar): " + ', '.join(rel['mesma_em_todas_unidades'][:15]) + '.')
     if rel['abas_ignoradas']:
         partes.append('Abas fora do padrão ignoradas: ' + ', '.join(rel['abas_ignoradas']) + '.')
     return ' '.join(partes)

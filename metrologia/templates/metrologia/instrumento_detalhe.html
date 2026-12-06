@@ -140,7 +140,13 @@
                     <div class="value-detail">{{ instrumento.setor.nome|default:"-" }} - {{ instrumento.localizacao|default:"-" }}</div>
 
                     <div class="label-detail mt-2">Aplicação</div>
+                    {% with por_unidade=instrumento.aplicacoes_unidade.all %}
+                    {% if por_unidade %}
+                    {% for a in por_unidade %}<div class="value-detail"><span class="badge bg-info text-dark">{{ a.unidade.nome }}</span> {{ a.aplicacao }}</div>{% endfor %}
+                    {% else %}
                     <div class="value-detail">{{ instrumento.aplicacao|default:"-" }}</div>
+                    {% endif %}
+                    {% endwith %}
 
                     <div class="label-detail mt-2">Documento de referência</div>
                     <div class="value-detail">{{ instrumento.documento_referencia|default:"-" }}</div>

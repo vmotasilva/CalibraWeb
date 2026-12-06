@@ -17,13 +17,14 @@ import openpyxl
 from django.db import transaction
 from openpyxl.styles import Alignment, Font, PatternFill
 
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import Count, Exists, Min, OuterRef, Q, Subquery
 
-from metrologia.models import FaixaMedicao, HistoricoCalibracao, Instrumento, ResultadoFaixaCalibracao
+from metrologia.models import AplicacaoUnidade, FaixaMedicao, HistoricoCalibracao, Instrumento, ResultadoFaixaCalibracao
 
 # chave -> (rótulo, nível, tipo de campo)
 TIPOS = {
     'aplicacao': ('Aplicação (texto)', 'instrumento', 'texto'),
+    'aplicacao_unidade': ('Aplicação por unidade de medida', 'faixa', 'texto'),
     'documento_referencia': ("Documento de referência (PCP's controlados no Qualiex)", 'instrumento', 'texto'),
     'nominal': ('Nominal', 'faixa', 'numero'),
     'tolerancia': ('Tolerância (+/-)', 'faixa', 'numero'),
@@ -56,10 +57,24 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
     """Registros com o campo vazio, mais recentes primeiro nas calibrações."""
     if tipo not in TIPOS:
         raise ErroPreenchimento('Campo desconhecido.')
+    if tipo == 'aplicacao_unidade':
+        # equipamento com mais de uma unidade: uma aplicação para cada unidade (1 faixa por par)
+        multi = (_instrumentos(incluir_inativos).annotate(n=Count('faixas__unidade', distinct=True))
+                 .filter(n__gt=1).values('pk'))
+        com_texto = AplicacaoUnidade.objects.filter(
+            instrumento=OuterRef('instrumento'), unidade=OuterRef('unidade')).exclude(aplicacao='')
+        representantes = (FaixaMedicao.objects.values('instrumento', 'unidade')
+                          .annotate(m=Min('pk')).values('m'))
+        return (FaixaMedicao.objects.filter(instrumento__in=multi, pk__in=representantes)
+                .annotate(tem=Exists(com_texto)).filter(tem=False)
+                .select_related('instrumento', 'unidade').order_by('instrumento__tag', 'unidade__nome'))
     if tipo in ('aplicacao', 'documento_referencia'):
         campo = 'aplicacao' if tipo == 'aplicacao' else 'documento_referencia'
-        return _instrumentos(incluir_inativos).filter(
-            Q(**{f'{campo}__isnull': True}) | Q(**{campo: ''})).order_by('tag')
+        qs = _instrumentos(incluir_inativos).filter(
+            Q(**{f'{campo}__isnull': True}) | Q(**{campo: ''}))
+        if tipo == 'aplicacao':  # com várias unidades, vale a aplicação de cada unidade
+            qs = qs.annotate(n_un=Count('faixas__unidade', distinct=True)).filter(n_un__lte=1)
+        return qs.order_by('tag')
     if tipo in ('nominal', 'tolerancia'):
         campo = 'nominal' if tipo == 'nominal' else 'tolerancia_mais_menos'
         return (FaixaMedicao.objects.filter(instrumento__in=_instrumentos(incluir_inativos),
@@ -87,6 +102,8 @@ def descrever(tipo, obj):
     nivel = TIPOS[tipo][1]
     if nivel == 'instrumento':
         return obj.tag, obj.descricao, ''
+    if tipo == 'aplicacao_unidade':
+        return obj.instrumento.tag, f'Unidade {obj.unidade.nome} — {obj.instrumento.descricao}', ''
     if nivel == 'faixa':
         return (obj.instrumento.tag, f'Faixa {obj.valor_minimo.normalize():f} a {obj.valor_maximo.normalize():f} '
                 f'{obj.unidade.nome}', '')
@@ -119,6 +136,10 @@ def salvar(tipo, pk, valor):
                 raise ErroPreenchimento(f'{obj.tag}: documento passa de {limite} caracteres.')
         setattr(obj, tipo, valor)
         obj.save(update_fields=[tipo])
+    elif tipo == 'aplicacao_unidade':
+        fx = FaixaMedicao.objects.get(pk=pk)
+        AplicacaoUnidade.objects.update_or_create(
+            instrumento_id=fx.instrumento_id, unidade_id=fx.unidade_id, defaults={'aplicacao': valor})
     elif nivel == 'faixa':
         obj = FaixaMedicao.objects.get(pk=pk)
         campo = 'nominal' if tipo == 'nominal' else 'tolerancia_mais_menos'

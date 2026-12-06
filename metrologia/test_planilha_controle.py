@@ -655,7 +655,9 @@ class PendenciasPreenchimentoTests(_Base):
 
     def test_contagens_e_preenchimento(self):
         c = self.pend.contagens()
-        self.assertTrue(all(c[k] == 1 for k in self.pend.TIPOS), c)
+        # 'aplicacao_unidade' só existe para equipamento com mais de uma unidade
+        self.assertTrue(all(c[k] == 1 for k in self.pend.TIPOS if k != 'aplicacao_unidade'), c)
+        self.assertEqual(c['aplicacao_unidade'], 0)
         self.pend.salvar('aplicacao', self.inst.pk, 'Pesar')
         self.pend.salvar('nominal', self.fx.pk, '50,5')
         self.pend.salvar('tolerancia', self.fx.pk, '2')
@@ -767,3 +769,58 @@ class PendenciasImportacaoExcelTests(PendenciasPreenchimentoTests):
                              {'arquivo': SimpleUploadedFile('p.xlsx', arq), 'aplicar': 'on'})
         self.assertEqual(r.status_code, 302)
         self.inst.refresh_from_db(); self.assertEqual(self.inst.aplicacao, 'Pesar')
+
+
+class AplicacaoPorUnidadeTests(_Base):
+    def setUp(self):
+        super().setUp()
+        from metrologia.services import pendencias_preenchimento_service as pend
+        from metrologia.services import importacao_planilha_service as imp
+        self.pend, self.imp = pend, imp
+        self.c = UnidadeMedida.objects.create(nome='°C')
+        self.pct = UnidadeMedida.objects.create(nome='%')
+        self.inst = Instrumento.objects.create(
+            tag='TH-01', descricao='Termohigrômetro', categoria=self.cat_term, aplicacao='Geral')
+        self.f_c = FaixaMedicao.objects.create(instrumento=self.inst, unidade=self.c, valor_minimo=-20, valor_maximo=70)
+        self.f_c2 = FaixaMedicao.objects.create(instrumento=self.inst, unidade=self.c, valor_minimo=5, valor_maximo=15)
+        self.f_p = FaixaMedicao.objects.create(instrumento=self.inst, unidade=self.pct, valor_minimo=20, valor_maximo=99)
+
+    def test_pendencia_uma_por_unidade_e_extracao(self):
+        self.assertEqual(self.pend.queryset('aplicacao_unidade').count(), 2)   # °C e %
+        self.assertEqual(self.pend.queryset('aplicacao').count(), 0)           # a geral não vale
+        for fx, txt in ((self.f_c, 'Temperatura da câmara'), (self.f_p, 'Umidade do ambiente')):
+            self.pend.salvar('aplicacao_unidade', fx.pk, txt)
+        self.assertEqual(self.pend.queryset('aplicacao_unidade').count(), 0)
+        linhas = svc.linhas_do_instrumento(Instrumento.objects.get(pk=self.inst.pk))
+        por_un = {l['unidade']: l['aplicacao'] for l in linhas}
+        self.assertEqual(por_un, {'°C': 'Temperatura da câmara', '%': 'Umidade do ambiente'})
+
+    def test_instrumento_de_uma_unidade_continua_com_aplicacao_geral(self):
+        unico = Instrumento.objects.create(tag='BA-01', descricao='Balança', categoria=self.cat_bal)
+        FaixaMedicao.objects.create(instrumento=unico, unidade=self.kg, valor_minimo=0, valor_maximo=10)
+        self.assertEqual(self.pend.queryset('aplicacao').filter(pk=unico.pk).count(), 1)
+        self.assertNotIn(unico.pk, {f.instrumento_id for f in self.pend.queryset('aplicacao_unidade')})
+
+    def test_importa_aplicacao_por_unidade(self):
+        wb = openpyxl.load_workbook(io.BytesIO(svc.conteudo_do_template(self.template)))
+        ws = wb.active
+        for i, (un, apl) in enumerate((('ºC', 'Temperatura'), ('%', 'Umidade'))):
+            ws[f'B{6 + i}'], ws[f'K{6 + i}'], ws[f'L{6 + i}'] = 'TH-01', un, apl
+        b = io.BytesIO(); wb.save(b)
+        self.imp.importar(b.getvalue(), aplicar=True, sobrescrever=True)
+        valores = {a.unidade.nome: a.aplicacao for a in self.inst.aplicacoes_unidade.all()}
+        self.assertEqual(valores, {'°C': 'Temperatura', '%': 'Umidade'})
+
+    def test_restricao_e_por_unidade(self):
+        h = HistoricoCalibracao.objects.create(
+            instrumento=self.inst, data_calibracao=date(2026, 1, 10), numero_certificado='C1')
+        for fx, res in ((self.f_c, 'REPROVADO'), (self.f_c2, 'REPROVADO'), (self.f_p, 'APROVADO_SEM_CORRECAO')):
+            r = ResultadoFaixaCalibracao.objects.create(
+                historico=h, faixa=fx, valor_minimo=fx.valor_minimo, valor_maximo=fx.valor_maximo)
+            ResultadoFaixaCalibracao.objects.filter(pk=r.pk).update(resultado=res)
+        status = {(l['unidade'], l['faixa_indicacao']): l['restricao_status']
+                  for l in svc.linhas_do_instrumento(Instrumento.objects.get(pk=self.inst.pk))}
+        # todas as faixas de °C reprovaram -> "Reprovado" para °C; % passou
+        self.assertEqual(status[('°C', '-20 a 70')], 'Reprovado')
+        self.assertEqual(status[('°C', '5 a 15')], 'Reprovado')
+        self.assertEqual(status[('%', '20 a 99')], '-')

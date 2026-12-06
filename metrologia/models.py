@@ -140,6 +140,26 @@ class InstrumentoReferencia(models.Model):
         verbose_name_plural = "Instrumentos Referências"
 
 
+class AplicacaoUnidade(models.Model):
+    """
+    Aplicação do instrumento para uma unidade de medida. Um equipamento com mais de uma unidade
+    (ex.: termohigrômetro °C e %, luxímetro lux/dB/m·s⁻¹) tem uma aplicação diferente em cada uma.
+    Sem registro aqui, vale a aplicação geral do instrumento.
+    """
+    instrumento = models.ForeignKey(
+        'Instrumento', on_delete=models.CASCADE, related_name='aplicacoes_unidade')
+    unidade = models.ForeignKey('core.UnidadeMedida', on_delete=models.PROTECT, related_name='+')
+    aplicacao = models.TextField(verbose_name="Aplicação")
+
+    class Meta:
+        unique_together = [('instrumento', 'unidade')]
+        verbose_name = "Aplicação por unidade"
+        verbose_name_plural = "Aplicações por unidade"
+
+    def __str__(self):
+        return f"{self.instrumento.tag} [{self.unidade.nome}]: {self.aplicacao[:40]}"
+
+
 class Instrumento(models.Model):
     # Relação com referência de instrumento
     referencia = models.ForeignKey(
@@ -219,6 +239,13 @@ class Instrumento(models.Model):
         verbose_name='Local da calibração',
         help_text='Onde a calibração deve ocorrer: somente na empresa ou pode ser enviado a fornecedor externo. Vazio = herda da categoria'
     )
+
+    def aplicacao_da_unidade(self, unidade_id):
+        """Aplicação para a unidade (a específica, senão a geral do instrumento)."""
+        for a in self.aplicacoes_unidade.all():
+            if a.unidade_id == unidade_id and (a.aplicacao or '').strip():
+                return a.aplicacao
+        return self.aplicacao or None
 
     def registrar_identidade_nos_historicos(self, status=None):
         """
