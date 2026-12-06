@@ -638,3 +638,62 @@ class EquipamentoSubstituidoTests(_Base):
         self.assertEqual(h.proxima_calibracao, date(2024, 7, 4))
         self.assertEqual(h.data_aprovacao, date(2023, 7, 22))
         self.assertEqual(ok.data_calibracao, date(2025, 8, 11))
+
+
+class PendenciasPreenchimentoTests(_Base):
+    def setUp(self):
+        super().setUp()
+        from metrologia.services import pendencias_preenchimento_service as pend
+        self.pend = pend
+        self.inst = Instrumento.objects.create(tag='BA-01', descricao='Balança', categoria=self.cat_bal)
+        self.fx = FaixaMedicao.objects.create(
+            instrumento=self.inst, unidade=self.kg, valor_minimo=0, valor_maximo=100)
+        self.h = HistoricoCalibracao.objects.create(
+            instrumento=self.inst, data_calibracao=date(2026, 1, 10), numero_certificado='C1')
+        self.r = ResultadoFaixaCalibracao.objects.create(
+            historico=self.h, faixa=self.fx, valor_minimo=0, valor_maximo=100)
+
+    def test_contagens_e_preenchimento(self):
+        c = self.pend.contagens()
+        self.assertTrue(all(c[k] == 1 for k in self.pend.TIPOS), c)
+        self.pend.salvar('aplicacao', self.inst.pk, 'Pesar')
+        self.pend.salvar('nominal', self.fx.pk, '50,5')
+        self.pend.salvar('tolerancia', self.fx.pk, '2')
+        self.pend.salvar('link_certificado', self.h.pk, 'https://drive.test/x')
+        self.pend.salvar('criterio_resultado', self.h.pk, 'FAIXA_TRABALHO')
+        self.pend.salvar('erro', self.r.pk, '0,3')
+        self.pend.salvar('incerteza', self.r.pk, '0,31')
+        self.pend.salvar('documento_referencia', self.inst.pk, 'PCP.049')
+        self.assertTrue(all(v == 0 for v in self.pend.contagens().values()))
+        self.r.refresh_from_db()
+        self.assertEqual(self.r.eme, Decimal('0.61'))
+        self.assertEqual(svc.linhas_do_instrumento(Instrumento.objects.get(pk=self.inst.pk))[0]['resultado_escolhido'],
+                         'Faixa de Trabalho')
+
+    def test_valores_invalidos_e_vazios(self):
+        self.assertFalse(self.pend.salvar('aplicacao', self.inst.pk, '  '))
+        for tipo, pk, v in (('nominal', self.fx.pk, 'abc'), ('link_certificado', self.h.pk, 'drive/x'),
+                            ('criterio_resultado', self.h.pk, 'X')):
+            with self.assertRaises(self.pend.ErroPreenchimento):
+                self.pend.salvar(tipo, pk, v)
+
+    def test_tela_lista_e_grava_e_exporta(self):
+        url = reverse('metrologia:pendencias_preenchimento')
+        self.assertContains(self.client.get(url), 'Pendências de preenchimento')
+        self.assertContains(self.client.get(url, {'tipo': 'aplicacao'}), 'BA-01')
+        r = self.client.post(url, {'tipo': 'aplicacao', f'v_{self.inst.pk}': 'Pesar'})
+        self.assertEqual(r.status_code, 302)
+        self.inst.refresh_from_db(); self.assertEqual(self.inst.aplicacao, 'Pesar')
+        xl = self.client.get(url, {'tipo': 'documento_referencia', 'formato': 'xlsx'})
+        self.assertEqual(openpyxl.load_workbook(io.BytesIO(xl.content)).active['A2'].value, 'BA-01')
+
+
+class AnaliseSemErroTests(_Base):
+    def test_analise_nao_da_value_quando_falta_erro_ou_tolerancia(self):
+        conteudo, _ = svc.gerar_planilha(self.template, CategoriaInstrumento.objects.all(), preencher=False)
+        ws = openpyxl.load_workbook(io.BytesIO(conteudo)).worksheets[0]
+        f = ws['AC6'].value
+        f = f.text if hasattr(f, 'text') else f
+        self.assertIn('NOT(ISNUMBER(AA6))', f)
+        self.assertIn('NOT(ISNUMBER(X6))', f)
+        self.assertIn('_xlfn.IFS', f)

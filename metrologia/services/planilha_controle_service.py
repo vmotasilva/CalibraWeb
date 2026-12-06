@@ -102,7 +102,7 @@ _c('incerteza', 'Incerteza (absoluta) do certificado',
 _c('eme', 'Erro Máximo do Equipamento (EME)', ['erro maximo do equipamento'], 'AA',
    origem='formula')
 _c('resultado_escolhido', 'Resultado escolhido para análise',
-   ['resultado escolhido para analise'], 'AB', origem='manual')
+   ['resultado escolhido para analise'], 'AB')
 _c('analise', 'Análise resultado do certificado', ['analise resultado do certificado'], 'AC',
    origem='formula')
 _c('restricao_status', 'Reprovado / Restrição — Status', ['status'], 'AD',
@@ -303,6 +303,7 @@ def linhas_do_instrumento(inst):
             'link_certificado': h.link_certificado or None,
             'fornecedor': h.fornecedor or ('Interno' if h.tipo_calibracao == 'INTERNA' else None),
             'observacoes': h.observacoes or None,
+            'resultado_escolhido': h.get_criterio_resultado_display() if h.criterio_resultado else None,
             'data_avaliacao': h.data_aprovacao,
             'responsavel': h.responsavel,
             '_proxima_fixa': _proxima_divergente(h, inst.frequencia_efetiva_meses),
@@ -459,6 +460,26 @@ def _corrigir_eme(ws, mapa, primeira, ultima):
             cell.value = nova
 
 
+def _proteger_analise(ws, mapa, primeira, ultima):
+    """
+    A análise (AC) só confere se a Incerteza está vazia. Faltando o Erro ou a Tolerância, o EME
+    ou o critério viram "-" e a comparação ``"-">número`` dá #VALUE!. Passa a mostrar "-"
+    enquanto EME ou critério não forem números. Só mexe em células com fórmula.
+    """
+    inc, eme, ema, analise = (mapa.get(k) for k in ('incerteza', 'eme', 'ema', 'analise'))
+    if not (inc and eme and ema and analise):
+        return
+    for r in range(primeira, ultima + 1):
+        cell = ws[f'{analise}{r}']
+        velho = f'IF({inc}{r}="","-",'
+        novo = f'IF(OR({inc}{r}="",NOT(ISNUMBER({eme}{r})),NOT(ISNUMBER({ema}{r}))),"-",'
+        if isinstance(cell.value, ArrayFormula):
+            if velho in (cell.value.text or ''):
+                cell.value = ArrayFormula(cell.coordinate, cell.value.text.replace(velho, novo, 1))
+        elif isinstance(cell.value, str) and cell.value.startswith('=') and velho in cell.value:
+            cell.value = cell.value.replace(velho, novo, 1)
+
+
 def _estender_linhas(ws, de_linha, ate_linha, modelo_linha, max_col, letra_constante=None):
     """Replica estilo e fórmulas da última linha-modelo nas linhas novas."""
     for r in range(de_linha, ate_linha + 1):
@@ -540,6 +561,7 @@ def gerar_planilha(template, categorias, preencher=True, incluir_sem_categoria=F
     ultima_modelo = modelo.max_row
     _limpar_dados_do_modelo(modelo, mapa, primeira, ultima_modelo)
     _corrigir_eme(modelo, mapa, primeira, ultima_modelo)
+    _proteger_analise(modelo, mapa, primeira, ultima_modelo)
     max_col = modelo.max_column
     prefixo = template.prefixo_aba if template.prefixo_aba is not None else PREFIXO_ABA_PADRAO
 

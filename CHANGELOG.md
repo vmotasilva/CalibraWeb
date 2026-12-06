@@ -11,6 +11,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Metrologia — pendências de preenchimento da planilha FOR.139)
+- **Tela "Pendências de preenchimento"** (Metrologia): lista, por campo, o que a planilha controla e o Calibra ainda não tem — Aplicação, Documento de referência, Nominal, Tolerância (+/-), Link do certificado, Erro, Incerteza e Resultado escolhido — com contagem, filtros (inativos / todas as calibrações), preenchimento direto e exportação .xlsx.
+- Novo campo **Resultado escolhido para análise do certificado** (`HistoricoCalibracao.criterio_resultado`: Maior Erro e Incerteza / Faixa de Trabalho), extraído na coluna AB e importável da planilha.
+
+- Correção: a coluna de análise (AC) da planilha FOR.139 mostrava `#VALUE!` quando faltava Erro ou Tolerância (ex.: só Incerteza preenchida); agora mostra "-" até EME e critério serem números.
+
 ### ✨ Adicionado (Metrologia — equipamentos que herdam o código)
 - **Identidade do equipamento por calibração** (`equip_fabricante/modelo/serie/status` em `HistoricoCalibracao`): a planilha FOR.139 passa a mostrar, em cada linha, o equipamento que foi calibrado, mesmo quando o código (TAG) foi herdado por outro. Novas calibrações guardam a identidade automaticamente e a substituição de instrumento carimba o equipamento anterior nas calibrações antigas antes de trocar os dados.
 - **Importação do histórico da planilha** (`importar_historico_planilha` / opção na tela da planilha de controle): grava equipamento, status e link do certificado por calibração, casando por código + certificado + data (aceita dia↔mês invertido, sem alterar datas). Simula por padrão.

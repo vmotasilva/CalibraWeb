@@ -634,6 +634,15 @@ class HistoricoCalibracao(models.Model):
     # Identidade do equipamento no momento desta calibração. O código (TAG) pode ser herdado por
     # outro equipamento quando há substituição; estes campos mantêm quem foi calibrado.
     # Vazio = vale o cadastro atual do instrumento.
+    CRITERIO_RESULTADO_CHOICES = [
+        ("MAIOR_ERRO_INCERTEZA", "Maior Erro e Incerteza"),
+        ("FAIXA_TRABALHO", "Faixa de Trabalho"),
+    ]
+    criterio_resultado = models.CharField(
+        max_length=30, blank=True, default='', choices=CRITERIO_RESULTADO_CHOICES,
+        verbose_name="Resultado escolhido para análise do certificado",
+        help_text="Qual resultado do certificado vale para a análise: o maior erro + incerteza "
+                  "ou o da faixa de trabalho.")
     equip_fabricante = models.CharField(max_length=100, blank=True, default='', verbose_name="Fabricante (na calibração)")
     equip_modelo = models.CharField(max_length=100, blank=True, default='', verbose_name="Modelo (na calibração)")
     equip_serie = models.CharField(max_length=100, blank=True, default='', verbose_name="Nº de série (na calibração)")

@@ -200,7 +200,8 @@ def ler_calibracoes(conteudo: bytes):
             item = saida.setdefault((tag.upper(), _norm_cert(cert), data), {
                 'tag': tag, 'certificado': cert, 'data': data, 'aba': ws.title,
                 'equip_fabricante': '', 'equip_modelo': '', 'equip_serie': '',
-                'equip_status': '', 'link_certificado': '', 'data_avaliacao': None})
+                'equip_status': '', 'link_certificado': '', 'criterio_resultado': '',
+                'data_avaliacao': None})
             if item['data_avaliacao'] is None and cel(row, 'data_avaliacao') is not None:
                 item['data_avaliacao'] = _como_data(cel(row, 'data_avaliacao').value)
             for campo, chave in (('equip_fabricante', 'fabricante'), ('equip_modelo', 'modelo'),
@@ -208,6 +209,11 @@ def ler_calibracoes(conteudo: bytes):
                 cc = cel(row, chave)
                 if not item[campo] and cc is not None:
                     item[campo] = _limpar(cc.value)
+            ce = cel(row, 'resultado_escolhido')
+            if ce is not None and not item['criterio_resultado']:
+                txt = _limpar(ce.value).lower()
+                item['criterio_resultado'] = ('MAIOR_ERRO_INCERTEZA' if 'maior' in txt
+                                              else 'FAIXA_TRABALHO' if 'faixa' in txt else '')
             lk = cel(row, 'link_certificado')
             if lk is not None and not item['link_certificado']:
                 alvo = (lk.hyperlink.target if lk.hyperlink else None) or _limpar(lk.value)
@@ -268,7 +274,8 @@ def importar_historico(conteudo: bytes, aplicar=False, sobrescrever=False):
             rel['certificado_diferente'].append({'tag': inst.tag, 'planilha': d['certificado'],
                                                  'sistema': h.numero_certificado, 'data': data})
         mudou = []
-        for campo in ('equip_fabricante', 'equip_modelo', 'equip_serie', 'equip_status', 'link_certificado'):
+        for campo in ('equip_fabricante', 'equip_modelo', 'equip_serie', 'equip_status',
+                       'link_certificado', 'criterio_resultado'):
             novo = d[campo]
             atual = getattr(h, campo) or ''
             if not novo or novo == atual or (atual and not sobrescrever):
