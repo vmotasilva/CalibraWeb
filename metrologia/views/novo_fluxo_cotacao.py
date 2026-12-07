@@ -1797,6 +1797,10 @@ def atendimento_associar_certificado(request, pk):
     with transaction.atomic():
         aplicar_edicao_historico_modal(request, historico)
         historico.refresh_from_db()
+        if not historico.criterio_resultado:
+            transaction.set_rollback(True)
+            messages.error(request, f"{tag}: selecione o resultado escolhido para análise do certificado.")
+            return voltar
         if not historico.tem_selo_rbc and not historico.lista_padroes:
             transaction.set_rollback(True)
             messages.error(request, f"{tag}: sem selo RBC, informe o código (e link) dos padrões utilizados na calibração.")
@@ -1848,6 +1852,10 @@ def atendimento_editar_certificado(request, pk):
     with transaction.atomic():
         aplicar_edicao_historico_modal(request, historico)
         historico.refresh_from_db()
+        if not historico.criterio_resultado:
+            transaction.set_rollback(True)
+            messages.error(request, f"{tag}: selecione o resultado escolhido para análise do certificado.")
+            return voltar
         if not historico.tem_selo_rbc and not historico.lista_padroes:
             transaction.set_rollback(True)
             messages.error(request, f"{tag}: sem selo RBC, informe o código (e link) dos padrões utilizados na calibração.")

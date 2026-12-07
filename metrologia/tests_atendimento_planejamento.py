@@ -191,7 +191,7 @@ class AssociarCertificadoTests(TestCase):
     def _associar(self, tag, numero="CERT-77", resultado="REPROVADO"):
         return self.client.post(
             reverse("metrologia:atendimento_associar_certificado", args=[self.atends[tag].id]),
-            {"numero_certificado": numero, "resultado": resultado, "tem_selo_rbc": "on"})
+            {"numero_certificado": numero, "resultado": resultado, "tem_selo_rbc": "on", "criterio_resultado": "FAIXA_TRABALHO"})
 
     def test_botao_aparece_so_para_realizados_e_olho_removido(self):
         self._preparar()
@@ -255,7 +255,7 @@ class AssociarCertificadoTests(TestCase):
         r = self.client.get(reverse("metrologia:atendimento_certificado_form", args=[a.id]) + "?editar=1")
         self.assertContains(r, "CERT-77")
         r = self.client.post(reverse("metrologia:atendimento_editar_certificado", args=[a.id]),
-                             {"numero_certificado": "CERT-88", "data_calibracao": "2026-11-17", "resultado": "REPROVADO", "tem_selo_rbc": "on"})
+                             {"numero_certificado": "CERT-88", "data_calibracao": "2026-11-17", "resultado": "REPROVADO", "tem_selo_rbc": "on", "criterio_resultado": "FAIXA_TRABALHO"})
         self.assertEqual(r.status_code, 302)
         h = HistoricoCalibracao.objects.get()
         self.assertEqual((h.numero_certificado, h.resultado, h.aguardando_certificado), ("CERT-88", "REPROVADO", False))
@@ -265,9 +265,9 @@ class AssociarCertificadoTests(TestCase):
         self._preparar()
         self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
         url = reverse("metrologia:atendimento_associar_certificado", args=[self.atends["RC-01"].id])
-        self.client.post(url, {"numero_certificado": "C-1", "resultado": "APROVADO_SEM_CORRECAO"})
+        self.client.post(url, {"numero_certificado": "C-1", "resultado": "APROVADO_SEM_CORRECAO", "criterio_resultado": "MAIOR_ERRO_INCERTEZA"})
         self.assertTrue(HistoricoCalibracao.objects.get().aguardando_certificado)   # sem padrão: não conclui
-        self.client.post(url, {"numero_certificado": "C-1", "resultado": "APROVADO_SEM_CORRECAO",
+        self.client.post(url, {"numero_certificado": "C-1", "resultado": "APROVADO_SEM_CORRECAO", "criterio_resultado": "MAIOR_ERRO_INCERTEZA",
                                "padrao_id": ["", ""], "padrao_codigo": ["I02AC548", ""], "padrao_descricao": ["TRANSDUTOR DE TORQUE", ""],
                                "padrao_certref": ["GK258A26 (TRESCAL)", ""], "padrao_validade": ["2027-04-30", ""],
                                "padrao_link": ["drive.google.com/x", ""],

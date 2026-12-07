@@ -1764,6 +1764,10 @@ def aplicar_edicao_historico_modal(request, hist):
     if 'responsavel' in post:
         hist.responsavel = post.get('responsavel', '').strip()
     hist.tem_selo_rbc = ('tem_selo_rbc' in post)
+    if post.get('criterio_resultado') in dict(hist.CRITERIO_RESULTADO_CHOICES):
+        hist.criterio_resultado = post['criterio_resultado']
+    elif 'criterio_resultado' in post:
+        hist.criterio_resultado = ''
     if 'observacoes' in post:
         hist.observacoes = post.get('observacoes', '').strip()
     if 'link_certificado' in post:
