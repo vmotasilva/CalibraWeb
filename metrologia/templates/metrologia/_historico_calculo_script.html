@@ -128,13 +128,17 @@ function histTogglePadroes(id) {
     const sec = document.getElementById('padroes_sec_' + id);
     if (sw && sec) sec.style.display = sw.checked ? 'none' : '';
 }
-function histAddPadrao(id) {
-    const box = document.getElementById('padroes_novos_' + id);
+function histAddLinha(id, pref) {
+    const box = document.getElementById('linhas_' + pref + '_' + id);
     const row = document.createElement('div');
-    row.className = 'row g-2 mb-1';
-    row.innerHTML = '<div class="col-4 col-md-3"><input type="text" name="padrao_codigo" class="form-control form-control-sm font-monospace" placeholder="Código do padrão" maxlength="255"></div>' +
-        '<div class="col"><input type="url" name="padrao_link" class="form-control form-control-sm" placeholder="Link de acesso ao arquivo do padrão (https://...)"></div>';
+    row.className = 'row g-1 mb-1 align-items-center linha-padrao';
+    row.innerHTML = '<input type="hidden" name="' + pref + '_id" value="">' +
+        '<div class="col-6 col-md-2"><input type="text" name="' + pref + '_codigo" class="form-control form-control-sm font-monospace" placeholder="Código" maxlength="255"></div>' +
+        '<div class="col-6 col-md-3"><input type="text" name="' + pref + '_descricao" class="form-control form-control-sm" placeholder="Descrição"></div>' +
+        '<div class="col-6 col-md-2"><input type="text" name="' + pref + '_certref" class="form-control form-control-sm" placeholder="Certificado (nº / lab.)" maxlength="150"></div>' +
+        '<div class="col-6 col-md-2"><input type="date" name="' + pref + '_validade" class="form-control form-control-sm" title="Válido até"></div>' +
+        '<div class="col col-md-3"><input type="url" name="' + pref + '_link" class="form-control form-control-sm" placeholder="Link do arquivo"></div>';
     box.appendChild(row);
-    row.querySelector('input').focus();
+    row.querySelector('input[type=text]').focus();
 }
 </script>

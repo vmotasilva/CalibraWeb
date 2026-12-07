@@ -1799,23 +1799,39 @@ def aplicar_edicao_historico_modal(request, hist):
 
 
 def aplicar_padroes_historico(request, hist):
-    """Padrões usados na calibração (sem selo RBC): remove os marcados e cria os novos (código + link)."""
+    """Padrões utilizados e equipamentos auxiliares (sem selo RBC): cria/atualiza as linhas enviadas
+    (código, descrição, certificado, validade e link) e remove as marcadas."""
+    from datetime import date
     from metrologia.models import ArquivoPadrao
     if hist.tem_selo_rbc:
         return
-    ids = [int(i) for i in request.POST.getlist('remover_padrao') if i.isdigit()]
-    if ids:
-        ArquivoPadrao.objects.filter(historico=hist, pk__in=ids).delete()
-    codigos = request.POST.getlist('padrao_codigo')
-    links = request.POST.getlist('padrao_link')
-    for i, codigo in enumerate(codigos):
-        codigo = codigo.strip()
-        link = (links[i] if i < len(links) else '').strip()
-        if not codigo:
-            continue
-        if link and not link.lower().startswith(('http://', 'https://')):
-            link = 'https://' + link
-        ArquivoPadrao.objects.create(historico=hist, nome=codigo[:255], link=link[:500])
+    post = request.POST
+    ids_rm = [int(i) for i in post.getlist('remover_padrao') if i.isdigit()]
+    if ids_rm:
+        ArquivoPadrao.objects.filter(historico=hist, pk__in=ids_rm).delete()
+    for pref, tipo in (('padrao', 'PADRAO'), ('aux', 'AUXILIAR')):
+        codigos = post.getlist(f'{pref}_codigo')
+        def col(nome, i):
+            lst = post.getlist(f'{pref}_{nome}')
+            return (lst[i] if i < len(lst) else '').strip()
+        for i, codigo in enumerate(codigos):
+            codigo = codigo.strip()
+            pk = col('id', i)
+            if not codigo or (pk.isdigit() and int(pk) in ids_rm):
+                continue
+            link = col('link', i)
+            if link and not link.lower().startswith(('http://', 'https://')):
+                link = 'https://' + link
+            try:
+                validade = date.fromisoformat(col('validade', i)) if col('validade', i) else None
+            except ValueError:
+                validade = None
+            dados = dict(nome=codigo[:255], descricao=col('descricao', i), certificado_ref=col('certref', i)[:150],
+                         validade=validade, link=link[:500], tipo=tipo)
+            if pk.isdigit():
+                ArquivoPadrao.objects.filter(historico=hist, pk=int(pk)).update(**dados)
+            else:
+                ArquivoPadrao.objects.create(historico=hist, **dados)
 
 
 def garantir_resultados_faixa(hist):

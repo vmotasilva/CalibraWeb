@@ -268,11 +268,17 @@ class AssociarCertificadoTests(TestCase):
         self.client.post(url, {"numero_certificado": "C-1", "resultado": "APROVADO_SEM_CORRECAO"})
         self.assertTrue(HistoricoCalibracao.objects.get().aguardando_certificado)   # sem padrão: não conclui
         self.client.post(url, {"numero_certificado": "C-1", "resultado": "APROVADO_SEM_CORRECAO",
-                               "padrao_codigo": ["PD-01", ""], "padrao_link": ["drive.google.com/x", ""]})
+                               "padrao_id": ["", ""], "padrao_codigo": ["I02AC548", ""], "padrao_descricao": ["TRANSDUTOR DE TORQUE", ""],
+                               "padrao_certref": ["GK258A26 (TRESCAL)", ""], "padrao_validade": ["2027-04-30", ""],
+                               "padrao_link": ["drive.google.com/x", ""],
+                               "aux_id": [""], "aux_codigo": ["P-159/26"], "aux_descricao": ["Barotermohigrômetro"],
+                               "aux_certref": ["1RKKZJ26"], "aux_validade": ["2027-01-31"], "aux_link": [""]})
         h = HistoricoCalibracao.objects.get()
         self.assertFalse(h.aguardando_certificado)
-        pd = h.padroes_arquivo.get()
-        self.assertEqual((pd.nome, pd.link), ("PD-01", "https://drive.google.com/x"))
+        pd = h.lista_padroes[0]
+        self.assertEqual((pd.nome, pd.link, pd.descricao, pd.certificado_ref, str(pd.validade)),
+                         ("I02AC548", "https://drive.google.com/x", "TRANSDUTOR DE TORQUE", "GK258A26 (TRESCAL)", "2027-04-30"))
+        self.assertEqual([(x.nome, str(x.validade)) for x in h.lista_auxiliares], [("P-159/26", "2027-01-31")])
 
     def test_realizado_sem_registro_cria_o_historico_ao_associar(self):
         from metrologia.models import HistoricoCalibracao

@@ -409,6 +409,10 @@ class ArquivoPadrao(models.Model):
     descricao = models.TextField(blank=True, null=True)
     arquivo = models.FileField(upload_to='padroes/', blank=True)
     link = models.URLField(max_length=500, blank=True, default='', verbose_name='Link de acesso ao arquivo do padrão')
+    TIPO_CHOICES = [('PADRAO', 'Padrão utilizado'), ('AUXILIAR', 'Equipamento auxiliar')]
+    tipo = models.CharField(max_length=10, choices=TIPO_CHOICES, default='PADRAO', verbose_name='Tipo')
+    certificado_ref = models.CharField(max_length=150, blank=True, default='', verbose_name='Certificado do padrão (nº / laboratório)')
+    validade = models.DateField(null=True, blank=True, verbose_name='Válido até')
     data_upload = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -658,6 +662,14 @@ class HistoricoCalibracao(models.Model):
     )
     observacoes = models.TextField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def lista_padroes(self):
+        return [p for p in self.padroes_arquivo.all() if p.tipo == 'PADRAO']
+
+    @property
+    def lista_auxiliares(self):
+        return [p for p in self.padroes_arquivo.all() if p.tipo == 'AUXILIAR']
 
     # Identidade do equipamento no momento desta calibração. O código (TAG) pode ser herdado por
     # outro equipamento quando há substituição; estes campos mantêm quem foi calibrado.
