@@ -650,7 +650,10 @@ def _voltar_carimbo(request, historico_id):
 @login_required
 def aplicar_carimbo_certificado_view(request, historico_id):
     """Apply a stamp/seal to a certificate PDF."""
-    from pypdf import PdfReader, PdfWriter
+    try:
+        from pypdf import PdfReader, PdfWriter
+    except ImportError:  # produção usa PyPDF2 (requirements)
+        from PyPDF2 import PdfReader, PdfWriter
     from reportlab.pdfgen import canvas
     from reportlab.lib.pagesizes import letter
     from io import BytesIO
