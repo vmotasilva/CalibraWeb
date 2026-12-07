@@ -43,44 +43,61 @@
     {% if visao == 'categoria' %}
     <div class="d-flex flex-wrap gap-2 mb-4">
         {% for c in categorias %}
-        <a href="?visao=categoria&{{ qs_url }}&categoria={{ c.id }}" class="btn btn-sm {% if categoria == c.id|stringformat:'s' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+        <a href="?visao=categoria&{{ qs_url }}&{{ ordem_qs }}&categoria={{ c.id }}" class="btn btn-sm {% if categoria == c.id|stringformat:'s' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
             {{ c.nome }} <span class="badge {% if c.qtd %}bg-warning text-dark{% else %}bg-success{% endif %}">{{ c.qtd }}</span></a>
         {% endfor %}
     </div>
     {% if nome_categoria %}
+    <div class="card shadow-sm mb-3">
+        <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
+            <strong class="small me-1"><i class="bi bi-diagram-3"></i> Agrupar por, na ordem em que clicar:</strong>
+            {% for b in camadas %}
+            <a class="btn btn-sm {% if b.posicao %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+               href="?visao=categoria&{{ qs_url }}&categoria={{ categoria }}&{{ b.qs }}">
+                {% if b.posicao %}<span class="badge bg-light text-primary me-1">{{ b.posicao }}º</span>{% endif %}{{ b.rotulo }}</a>
+            {% endfor %}
+            {% if ordem %}<a class="btn btn-sm btn-link" href="?visao=categoria&{{ qs_url }}&categoria={{ categoria }}&ordem=">Limpar (lista simples)</a>{% endif %}
+            <span class="small text-muted ms-auto">Clique de novo para tirar uma camada.</span>
+        </div>
+    </div>
     <div class="card shadow-sm">
-        <div class="card-header bg-white"><strong>{{ nome_categoria }}</strong> — {{ qtd_itens }} pendência(s) em {{ grupos|length }} instrumento(s)</div>
+        <div class="card-header bg-white"><strong>{{ nome_categoria }}</strong> — {{ qtd_itens }} pendência(s) em {{ qtd_instrumentos }} instrumento(s)</div>
         <form method="post" class="card-body">
             {% csrf_token %}
             <input type="hidden" name="visao" value="categoria">
             <input type="hidden" name="categoria" value="{{ categoria }}">
+            <input type="hidden" name="ordem" value="{{ ordem|join:',' }}">
             {% if inativos %}<input type="hidden" name="inativos" value="1">{% endif %}
             {% if not so_ultima %}<input type="hidden" name="todas" value="1">{% endif %}
-            {% for g in grupos %}
-            <div class="border rounded mb-3">
-                <div class="bg-light px-3 py-2"><strong>{{ g.tag }}</strong> <span class="text-muted">— {{ g.descricao }}</span>
-                    <span class="badge bg-warning text-dark ms-2">{{ g.itens|length }}</span></div>
-                <table class="table table-sm align-middle mb-0">
-                    {% for i in g.itens %}
-                    <tr>
-                        <td style="width:34%" class="small">{{ i.rotulo }}</td>
-                        <td class="small text-muted">{{ i.registro }}</td>
-                        <td style="width:300px">
-                            {% if i.campo == 'escolha' %}
-                            <select name="c_{{ i.tipo }}_{{ i.pk }}" class="form-select form-select-sm"><option value="">—</option>
-                                {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
-                            {% else %}
-                            <input name="c_{{ i.tipo }}_{{ i.pk }}" class="form-control form-control-sm" {% if i.campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif i.campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </table>
-            </div>
-            {% empty %}
-            <div class="text-center text-success py-4">Nenhuma pendência nesta categoria.</div>
-            {% endfor %}
-            {% if grupos %}<div class="text-end"><button class="btn btn-primary">Salvar preenchidos</button></div>{% endif %}
+            <table class="table table-sm align-middle mb-3">
+                <tbody>
+                {% for l in linhas %}
+                {% if l.tipo_linha == 'cabecalho' %}
+                <tr class="{% if l.nivel == 0 %}table-primary{% elif l.nivel == 1 %}table-secondary{% else %}table-light{% endif %}">
+                    <td colspan="4" style="padding-left: {{ l.nivel }}rem;"><strong>{{ l.titulo }}</strong>
+                        <span class="badge bg-warning text-dark ms-2">{{ l.qtd }}</span></td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td class="small" style="padding-left: {{ l.nivel }}rem; width:12%">{% if 'tag' not in ordem %}<strong>{{ l.item.tag }}</strong>{% endif %}</td>
+                    <td class="small" style="width:26%">{% if 'tipo' not in ordem %}{{ l.item.rotulo }}{% endif %}</td>
+                    <td class="small text-muted">{{ l.item.registro }}</td>
+                    <td style="width:300px">
+                        {% if l.item.campo == 'escolha' %}
+                        <select name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-select form-select-sm"><option value="">—</option>
+                            {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
+                        {% else %}
+                        <input name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-control form-control-sm" {% if l.item.campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif l.item.campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endif %}
+                {% empty %}
+                <tr><td class="text-center text-success py-4">Nenhuma pendência nesta categoria.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% if linhas %}<div class="text-end"><button class="btn btn-primary">Salvar preenchidos</button></div>{% endif %}
         </form>
     </div>
     {% else %}

@@ -824,3 +824,71 @@ class AplicacaoPorUnidadeTests(_Base):
         self.assertEqual(status[('°C', '-20 a 70')], 'Reprovado')
         self.assertEqual(status[('°C', '5 a 15')], 'Reprovado')
         self.assertEqual(status[('%', '20 a 99')], '-')
+
+
+class CamadasDeOrdenacaoTests(_Base):
+    def setUp(self):
+        super().setUp()
+        from metrologia.services import pendencias_preenchimento_service as pend
+        self.pend = pend
+        self.a = Instrumento.objects.create(tag='BA-01', descricao='Balança A', categoria=self.cat_bal,
+                                            aplicacao='x', documento_referencia='y')
+        self.b = Instrumento.objects.create(tag='BA-02', descricao='Balança B', categoria=self.cat_bal,
+                                            aplicacao='x', documento_referencia='y')
+        for inst, cert, dia in ((self.a, 'C1', date(2026, 1, 10)), (self.a, 'C0', date(2025, 1, 10)),
+                                (self.b, 'C1', date(2026, 1, 10))):
+            HistoricoCalibracao.objects.create(
+                instrumento=inst, data_calibracao=dia, numero_certificado=cert)
+
+    def _itens(self):
+        return self.pend.itens_da_categoria(self.cat_bal.pk, so_ultima=False)
+
+    def _titulos(self, ordem):
+        return [(l['nivel'], l['titulo'], l['qtd']) for l in self.pend.agrupar(self._itens(), ordem)
+                if l['tipo_linha'] == 'cabecalho']
+
+    def test_ordem_valida(self):
+        self.assertEqual(self.pend.ordem_valida('tipo, tag,tipo,xx'), ['tipo', 'tag'])
+        self.assertEqual(self.pend.ordem_valida(''), [])
+        self.assertEqual(self.pend.ordem_valida(None), [])
+
+    def test_tag_depois_certificado(self):
+        t = self._titulos(['tag', 'certificado'])
+        self.assertEqual(t[0][:2], (0, 'BA-01 — Balança A'))
+        # dentro da tag: certificado mais recente primeiro
+        self.assertEqual([x[1] for x in t if x[0] == 1][:2], ['Certificado C1 — 10/01/2026', 'Certificado C0 — 10/01/2025'])
+        self.assertEqual(sum(1 for x in t if x[0] == 0), 2)
+
+    def test_certificado_depois_tag_inverte_a_hierarquia(self):
+        t = self._titulos(['certificado', 'tag'])
+        self.assertTrue(t[0][1].startswith('Certificado C1'))
+        # o certificado C1 de 10/01/2026 tem duas tags (BA-01 e BA-02) por baixo
+        filhos = [x[1] for x in t[1:3]]
+        self.assertEqual(filhos, ['BA-01 — Balança A', 'BA-02 — Balança B'])
+
+    def test_tipo_primeiro_e_tres_degraus(self):
+        t = self._titulos(['tipo', 'tag', 'certificado'])
+        primeiro_tipo = min(self._itens(), key=lambda i: i['ordem_tipo'])['rotulo']
+        self.assertEqual(t[0][:2], (0, primeiro_tipo))
+        self.assertEqual({x[0] for x in t}, {0, 1, 2})
+        linhas = self.pend.agrupar(self._itens(), ['tipo', 'tag', 'certificado'])
+        self.assertTrue(all(l['nivel'] == 3 for l in linhas if l['tipo_linha'] == 'item'))
+
+    def test_sem_camadas_e_lista_simples(self):
+        linhas = self.pend.agrupar(self._itens(), [])
+        self.assertTrue(all(l['tipo_linha'] == 'item' for l in linhas))
+        self.assertEqual(len(linhas), len(self._itens()))
+
+    def test_view_aceita_ordem_e_mantem_apos_salvar(self):
+        url = reverse('metrologia:pendencias_preenchimento')
+        r = self.client.get(url, {'visao': 'categoria', 'categoria': self.cat_bal.pk,
+                                  'ordem': 'certificado,tag', 'todas': '1'})
+        self.assertContains(r, 'Certificado C1')
+        self.assertContains(r, '1º')
+        r = self.client.get(url, {'visao': 'categoria', 'categoria': self.cat_bal.pk, 'ordem': 'lixo'})
+        self.assertEqual(r.status_code, 200)
+        item = next(i for i in self._itens() if i['tipo'] == 'link_certificado')
+        r = self.client.post(url, {'visao': 'categoria', 'categoria': self.cat_bal.pk,
+                                   'ordem': 'tipo,tag', f"c_link_certificado_{item['pk']}": 'https://d.test/1'})
+        self.assertEqual(r.status_code, 302)
+        self.assertIn('ordem=tipo,tag', r['Location'])
