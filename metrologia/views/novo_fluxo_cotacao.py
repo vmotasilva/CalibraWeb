@@ -146,6 +146,8 @@ ACOMPANHAMENTO_LABELS = {
     'CALIBRACAO_PROGRAMADA': 'Calibração programada',
     'ENVIADO_FORNECEDOR': 'Enviado ao fornecedor',
     'AGUARDANDO_CERTIFICADO': 'Calibrado: aguardando certificado',
+    'CONCLUIDO': 'Concluído',
+    'CONCLUIDO_OCORRENCIA': 'Concluído + Com ocorrência',
     'PENDENTE_TRATATIVA': 'Pendente de tratativa',
 }
 
@@ -156,6 +158,9 @@ def acompanhamento_instrumentos():
     Um instrumento tem no máximo um status, por prioridade (mais avançado vence):
       3. ENVIADO_FORNECEDOR     - instrumento enviado ao fornecedor (data de envio) e ainda sem retorno
       4. AGUARDANDO_CERTIFICADO - histórico gerado na conclusão, sem dados do certificado
+      5. CONCLUIDO              - calibração realizada e certificado registrado, resultado aprovado sem
+         CONCLUIDO_OCORRENCIA     correção (CONCLUIDO) ou reprovado / aprovado com correção
+                                  (CONCLUIDO_OCORRENCIA), enquanto a cotação ainda está em aberto
       2. CALIBRACAO_PROGRAMADA  - orçamento aprovado e calibração ainda não realizada
       1. COM_COMPRAS / EM_COTACAO - solicitação de cotação em aberto (com o setor de compras, até
                                     a chegada das propostas; depois, em cotação)
@@ -183,7 +188,8 @@ def acompanhamento_instrumentos():
         .filter(compras_solicitada_em__isnull=False, compras_concluida_em__isnull=True)
         .exclude(status__in=STATUS_COTACAO_ENCERRADA)
     }
-    for inst_id, (sol_id, numero) in instrumentos_em_cotacao().items():
+    em_cot = instrumentos_em_cotacao()
+    for inst_id, (sol_id, numero) in em_cot.items():
         url = reverse('metrologia:solicitacao_detail', args=[sol_id])
         if sol_id in com_compras:
             desde = com_compras[sol_id].compras_solicitada_em
@@ -194,6 +200,40 @@ def acompanhamento_instrumentos():
             }
         else:
             resultado[inst_id] = {'codigo': 'EM_COTACAO', 'label': f'Em cotação ({numero})', 'url': url}
+
+    # Cotação ainda aberta, mas o instrumento já foi calibrado e o certificado registrado:
+    # deixa de constar como "Em cotação" e passa a "Concluído" (ou "Concluído + Com ocorrência").
+    if em_cot:
+        from django.db.models import Q
+        from metrologia.models import HistoricoCalibracao as _Hist
+        sol_ids = {v[0] for v in em_cot.values()}
+        concluidos = (
+            _Hist.objects
+            .filter(instrumento_id__in=list(em_cot), aguardando_certificado=False)
+            .filter(Q(atendimento__solicitacao_id__in=sol_ids)
+                    | Q(item_cotacao__cotacao_fornecedor__solicitacao_id__in=sol_ids))
+            .select_related('atendimento', 'item_cotacao__cotacao_fornecedor')
+            .order_by('data_calibracao', 'id')
+        )
+        for h in concluidos:
+            if not h.certificado_preenchido:
+                continue
+            sol_id, numero = em_cot[h.instrumento_id]
+            origem = h.atendimento.solicitacao_id if h.atendimento_id else (
+                h.item_cotacao.cotacao_fornecedor.solicitacao_id if h.item_cotacao_id else None)
+            if origem != sol_id:
+                continue
+            ocorrencia = h.resultado != 'APROVADO_SEM_CORRECAO'
+            if ocorrencia:
+                detalhe = dict(_Hist.RESULTADO_CHOICES).get(h.resultado, h.resultado)
+                label = f'Concluído + Com ocorrência ({numero}: {detalhe})'
+            else:
+                label = f'Concluído ({numero})'
+            resultado[h.instrumento_id] = {
+                'codigo': 'CONCLUIDO_OCORRENCIA' if ocorrencia else 'CONCLUIDO',
+                'label': label,
+                'url': reverse('metrologia:solicitacao_detail', args=[sol_id]),
+            }
 
     # Orçamento aprovado e calibração ainda não realizada (sem histórico gerado,
     # sem NAO_ATENDIDO na execução e sem o instrumento desconsiderado no planejamento).
