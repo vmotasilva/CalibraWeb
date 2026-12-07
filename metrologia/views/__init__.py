@@ -31,6 +31,7 @@ from .views import (
     aplicar_carimbo_certificado_view,
     visualizar_historico_calibracao_view,
     salvar_edicao_historico_modal_view,
+    visualizar_certificado_view,
     registrar_historico_massa,
     
     # Ocorrências
@@ -110,6 +111,7 @@ __all__ = [
     'aplicar_carimbo_certificado_view',
     'visualizar_historico_calibracao_view',
     'salvar_edicao_historico_modal_view',
+    'visualizar_certificado_view',
     'api_faixa_medicao_view',
     'registrar_historico_massa',
     'registrar_ocorrencia',

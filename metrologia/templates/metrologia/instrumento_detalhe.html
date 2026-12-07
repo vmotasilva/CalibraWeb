@@ -340,8 +340,8 @@
                                                 {{ item.numero_certificado }} <i class="bi bi-box-arrow-up-right small ms-0.5"></i>
                                             </a>
                                         {% elif item.certificado %}
-                                            <a href="/metrologia/historico/{{ item.id }}/download/" download class="fw-semibold text-primary text-decoration-none" title="Baixar PDF do certificado">
-                                                {{ item.numero_certificado }} <i class="bi bi-file-earmark-pdf small ms-0.5"></i>
+                                            <a href="{% url 'visualizar_certificado' item.id %}" class="fw-semibold text-primary text-decoration-none" title="Visualizar o certificado no sistema{% if item.certificado_carimbado %} (carimbado){% endif %}">
+                                                {{ item.numero_certificado }} <i class="bi bi-file-earmark-pdf small ms-0.5"></i>{% if item.certificado_carimbado %} <i class="bi bi-patch-check-fill text-success small" title="Analisado / carimbado"></i>{% endif %}
                                             </a>
                                         {% else %}
                                             <small class="text-dark">{{ item.numero_certificado }}</small>
@@ -1396,7 +1396,7 @@ function toggleEditOcorrencia(id) {
                 </div>
                 <div class="ms-auto me-3 d-flex align-items-center gap-1">
                     {% if item.aguardando_certificado %}<span class="badge bg-secondary" title="O resultado só é definido após receber o certificado">⏳ Aguardando certificado</span>{% elif item.resultado == 'APROVADO_SEM_CORRECAO' %}<span class="badge bg-success">Aprovado sem Correção</span>{% elif item.resultado == 'APROVADO_COM_CORRECAO' %}<span class="badge bg-warning text-dark">Aprovado com Correção</span>{% elif item.resultado == 'REPROVADO' %}<span class="badge bg-danger">Reprovado / Restrição</span>{% endif %}
-                    {% if item.certificado %}<a href="/metrologia/historico/{{ item.id }}/download/" download class="btn btn-sm btn-light py-0"><i class="bi bi-file-pdf"></i> PDF</a>{% endif %}
+                    {% if item.certificado %}<a href="{% url 'visualizar_certificado' item.id %}" class="btn btn-sm btn-light py-0"><i class="bi bi-file-pdf"></i> PDF</a>{% endif %}
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>

@@ -959,6 +959,27 @@ def preview_certificado_view(request, historico_id):
 
 
 @login_required
+def visualizar_certificado_view(request, historico_id):
+    """Tela de visualização do certificado (PDF.js) com carimbo posicionável.
+    O endereço serve de link de visualização; prefere o certificado carimbado (já analisado)."""
+    historico = get_object_or_404(HistoricoCalibracao.objects.select_related('instrumento'), id=historico_id)
+    if not historico.certificado and not historico.certificado_carimbado:
+        messages.error(request, 'Este registro não possui arquivo de certificado.')
+        return redirect('detalhe_instrumento', instrumento_id=historico.instrumento_id or 1)
+    tipo = request.GET.get('tipo')
+    if tipo not in ('original', 'carimbado'):
+        tipo = 'carimbado' if historico.certificado_carimbado else 'original'
+    if tipo == 'carimbado' and not historico.certificado_carimbado:
+        tipo = 'original'
+    if tipo == 'original' and not historico.certificado:
+        tipo = 'carimbado'
+    return render(request, 'metrologia/certificado_visualizador.html', {
+        'historico': historico, 'instrumento': historico.instrumento, 'tipo': tipo,
+        'voltar': request.GET.get('voltar') or '',
+    })
+
+
+@login_required
 def aplicar_carimbo_certificado_view(request, historico_id):
     """Aplica carimbo de validação no certificado PDF."""
     from reportlab.pdfgen import canvas

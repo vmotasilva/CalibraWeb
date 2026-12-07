@@ -653,7 +653,7 @@ NAV_STRUCTURE = [
                         "perm": "core.nav_metrologia_editar_historico",
                     },
                     {"nome": "Remover Histórico de Calibração", "view_name": "remover_historico", "perm": "core.nav_metrologia_remover_historico"},
-                    {"nome": "Certificado (Download/Visualizar)", "view_name": ["download_certificado", "get_certificado_bytes", "preview_certificado"], "perm": "core.nav_metrologia_download_certificado"},
+                    {"nome": "Certificado (Download/Visualizar)", "view_name": ["download_certificado", "get_certificado_bytes", "preview_certificado", "visualizar_certificado"], "perm": "core.nav_metrologia_download_certificado"},
                     {"nome": "Certificado (Aplicar Carimbo)", "view_name": "aplicar_carimbo_certificado", "perm": "core.nav_metrologia_aplicar_carimbo_certificado"},
                     {"nome": "Certificado (Remover Carimbo)", "view_name": "remover_carimbo_certificado", "perm": "core.nav_metrologia_remover_carimbo_certificado"},
                     {"nome": "Certificado (Remover)", "view_name": "remover_certificado_historico", "perm": "core.nav_metrologia_remover_certificado_historico"},

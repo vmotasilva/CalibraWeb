@@ -629,6 +629,15 @@ def debug_certificado_view(request, historico_id):
     return JsonResponse(data)
 
 
+def _voltar_carimbo(request, historico_id):
+    """Volta à tela de origem do carimbo (campo 'next', só caminhos internos) ou à edição do histórico."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    nxt = request.POST.get('next') or ''
+    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+        return redirect(nxt)
+    return redirect('editar_historico_calibracao', historico_id=historico_id)
+
+
 @login_required
 def aplicar_carimbo_certificado_view(request, historico_id):
     """Apply a stamp/seal to a certificate PDF."""
@@ -793,13 +802,13 @@ def aplicar_carimbo_certificado_view(request, historico_id):
             except Exception as msg_error:
                 logger.warning(f"⚠️  Could not send success message: {str(msg_error)}")
             
-            return redirect('editar_historico_calibracao', historico_id=historico_id)
+            return _voltar_carimbo(request, historico_id)
             
         except Exception as e:
             import traceback
             logger.error(f'❌ Erro ao aplicar carimbo: {str(e)}', exc_info=True)
             messages.error(request, f'Erro ao aplicar carimbo: {str(e)}')
-            return redirect('editar_historico_calibracao', historico_id=historico_id)
+            return _voltar_carimbo(request, historico_id)
     
     # GET request - show form
     context = {
@@ -831,7 +840,7 @@ def remover_carimbo_certificado_view(request, historico_id):
                     messages.warning(request, 'Nenhum carimbo para remover.')
                 except Exception as msg_error:
                     logger.warning(f"⚠️  Could not send warning message: {str(msg_error)}")
-                return redirect('editar_historico_calibracao', historico_id=historico_id)
+                return _voltar_carimbo(request, historico_id)
             
             # Delete the physical file
             stamped_file_path = historico.certificado_carimbado.path
@@ -852,7 +861,7 @@ def remover_carimbo_certificado_view(request, historico_id):
                 messages.success(request, 'Carimbo removido com sucesso! Você pode agora carimbar novamente.')
             except Exception as msg_error:
                 logger.warning(f"⚠️  Could not send success message: {str(msg_error)}")
-            return redirect('editar_historico_calibracao', historico_id=historico_id)
+            return _voltar_carimbo(request, historico_id)
             
         except Exception as e:
             logger.error(f'❌ Error removing stamped certificate: {str(e)}', exc_info=True)
@@ -860,7 +869,7 @@ def remover_carimbo_certificado_view(request, historico_id):
                 messages.error(request, f'Erro ao remover carimbo: {str(e)}')
             except Exception as msg_error:
                 logger.warning(f"⚠️  Could not send error message: {str(msg_error)}")
-            return redirect('editar_historico_calibracao', historico_id=historico_id)
+            return _voltar_carimbo(request, historico_id)
     
     # GET request - show confirmation
     context = {'historico': historico}

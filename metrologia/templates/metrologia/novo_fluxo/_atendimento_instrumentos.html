@@ -48,7 +48,9 @@
                     {% with h=historicos_por_item|dict_get:a.item_cotacao_id %}
                         {% if h and not h.aguardando_certificado %}
                             <button type="button" class="badge bg-success align-middle border-0" title="Certificado {{ h.numero_certificado }} · {{ h.get_resultado_display }} — clique para ver/editar o que foi preenchido"
-                                    onclick="abrirAssociarCertificado({{ a.id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}', true)"><i class="bi bi-patch-check"></i> {{ h.numero_certificado }}</button>
+                                    onclick="abrirAssociarCertificado({{ a.id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}', true)"><i class="bi bi-patch-check"></i> {{ h.numero_certificado }}</button>{% if h.certificado or h.certificado_carimbado %}
+                            <a href="{% url 'visualizar_certificado' h.id %}?voltar={{ request.get_full_path|urlencode }}" class="btn btn-sm btn-outline-primary py-0 px-1" title="Visualizar certificado{% if h.certificado_carimbado %} (carimbado){% endif %} e aplicar carimbo"><i class="bi bi-file-earmark-pdf"></i>{% if h.certificado_carimbado %}<i class="bi bi-patch-check-fill text-success"></i>{% endif %}</a>
+                            {% endif %}
                         {% elif h or tipo == 'NO_LOCAL' and a.data_realizada or tipo == 'NO_LABORATORIO' and a.data_retorno %}
                             <button type="button" class="btn btn-sm btn-success" title="Associar o certificado e concluir a calibração de {{ a.item_solicitacao.instrumento.tag }}"
                                     onclick="abrirAssociarCertificado({{ a.id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}')">

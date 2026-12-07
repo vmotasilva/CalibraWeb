@@ -1,0 +1,132 @@
+{% extends 'base.html' %}
+{% load nav_access %}
+{% block content %}
+{% can_nav_view user 'aplicar_carimbo_certificado' 'metrologia' as pode_carimbar %}
+{% can_nav_view user 'download_certificado' 'metrologia' as pode_baixar %}
+<div class="container-fluid py-3">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <a href="{% if voltar %}{{ voltar }}{% else %}{% url 'detalhe_instrumento' instrumento.id %}{% endif %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Voltar</a>
+    <h5 class="mb-0 ms-2"><i class="bi bi-file-earmark-pdf text-danger"></i> Certificado {{ historico.numero_certificado }} <span class="text-muted fs-6">· {{ instrumento.tag }} - {{ instrumento.descricao }}</span></h5>
+    {% if historico.certificado_carimbado %}<span class="badge bg-success"><i class="bi bi-patch-check"></i> Analisado / carimbado</span>{% else %}<span class="badge bg-secondary">Sem carimbo</span>{% endif %}
+    <div class="ms-auto d-flex gap-2">
+      {% if historico.certificado and historico.certificado_carimbado %}
+      <div class="btn-group btn-group-sm">
+        <a class="btn {% if tipo == 'original' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?tipo=original{% if voltar %}&voltar={{ voltar|urlencode }}{% endif %}">Original</a>
+        <a class="btn {% if tipo == 'carimbado' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?tipo=carimbado{% if voltar %}&voltar={{ voltar|urlencode }}{% endif %}">Carimbado</a>
+      </div>
+      {% endif %}
+      <button type="button" class="btn btn-outline-secondary btn-sm" onclick="copiarLinkCert(this)" title="Copia o endereço desta visualização"><i class="bi bi-link-45deg"></i> Copiar link</button>
+      {% if pode_baixar %}<a class="btn btn-outline-success btn-sm" href="{% url 'download_certificado' historico.id %}?tipo={{ tipo }}"><i class="bi bi-download"></i> Baixar</a>{% endif %}
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-lg-9">
+      <div id="pdfArea" class="border rounded bg-secondary-subtle p-2" style="height: 80vh; overflow: auto;">
+        <div id="pdfLoading" class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Carregando certificado...</div>
+      </div>
+    </div>
+    <div class="col-lg-3">
+      <div class="card shadow-sm mb-3">
+        <div class="card-header py-2 fw-bold small"><i class="bi bi-info-circle"></i> Registro</div>
+        <div class="card-body small">
+          <div><span class="text-muted">Data:</span> {{ historico.data_calibracao|date:"d/m/Y" }}</div>
+          <div><span class="text-muted">Fornecedor:</span> {{ historico.fornecedor|default:"-" }}</div>
+          <div><span class="text-muted">Resultado:</span> {{ historico.get_resultado_display }}</div>
+          {% if historico.criterio_resultado %}<div><span class="text-muted">Análise:</span> {{ historico.get_criterio_resultado_display }}</div>{% endif %}
+          <div><span class="text-muted">Selo RBC:</span> {{ historico.tem_selo_rbc|yesno:"Sim,Não" }}</div>
+        </div>
+      </div>
+
+      {% if pode_carimbar %}
+      <div class="card shadow-sm border-warning">
+        <div class="card-header py-2 fw-bold small bg-warning-subtle"><i class="bi bi-stamp"></i> Carimbo de validação</div>
+        <div class="card-body">
+          <p class="small text-muted mb-2">Clique no ponto do PDF onde o carimbo deve ficar. {% if historico.certificado_carimbado %}Carimbar de novo substitui o carimbo atual (usa o PDF original).{% endif %}</p>
+          <form method="post" action="{% url 'aplicar_carimbo_certificado' historico.id %}" id="carimboForm">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <input type="hidden" name="resultado" value="{{ historico.resultado }}">
+            <input type="hidden" name="carimbo_x" id="carimbo_x" value="0">
+            <input type="hidden" name="carimbo_y" id="carimbo_y" value="0">
+            <input type="hidden" name="carimbo_page" id="carimbo_page" value="1">
+            <input type="hidden" name="carimbo_pdf_width" id="carimbo_pdf_width" value="595">
+            <input type="hidden" name="carimbo_pdf_height" id="carimbo_pdf_height" value="842">
+            <div class="mb-2"><label class="form-label small fw-bold mb-0">Resultado (calculado)</label>
+              <div class="border rounded p-1 small">{{ historico.get_resultado_display }}</div></div>
+            <div class="mb-2"><label class="form-label small fw-bold mb-0">Data</label>
+              <input type="date" name="data_validacao" id="data_validacao" class="form-control form-control-sm" required></div>
+            <div class="mb-2"><label class="form-label small fw-bold mb-0">Validador</label>
+              <input type="text" name="nome_validador" class="form-control form-control-sm" required value="{{ historico.responsavel|default:user.get_full_name|default:user.username }}"></div>
+            <button type="submit" id="btnCarimbo" class="btn btn-warning btn-sm w-100" disabled><i class="bi bi-stamp"></i> Aplicar carimbo (clique no PDF primeiro)</button>
+          </form>
+          {% if historico.certificado_carimbado %}
+          <form method="post" action="{% url 'remover_carimbo_certificado' historico.id %}" class="mt-2" onsubmit="return confirm('Remover o carimbo deste certificado?');">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="btn btn-outline-danger btn-sm w-100"><i class="bi bi-trash"></i> Remover carimbo</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+(function () {
+  const SCALE = 1.4, STAMP_W = 170, STAMP_H = 90;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const area = document.getElementById('pdfArea');
+  const dt = document.getElementById('data_validacao');
+  if (dt) dt.value = new Date().toISOString().slice(0, 10);
+  let marca = null;
+
+  function posicionar(wrap, pagina, xPx, yPx, w, h) {
+    const form = document.getElementById('carimboForm');
+    if (!form) return;
+    if (marca) marca.remove();
+    marca = document.createElement('div');
+    marca.style.cssText = 'position:absolute;border:2px dashed #d97706;background:rgba(251,191,36,.25);pointer-events:none;' +
+      'left:' + xPx + 'px;top:' + yPx + 'px;width:' + (STAMP_W * SCALE) + 'px;height:' + (STAMP_H * SCALE) + 'px;font:bold 11px sans-serif;color:#92400e;padding:2px;';
+    marca.textContent = 'Carimbo';
+    wrap.appendChild(marca);
+    document.getElementById('carimbo_x').value = Math.round(xPx / SCALE);
+    document.getElementById('carimbo_y').value = Math.round(yPx / SCALE);
+    document.getElementById('carimbo_page').value = pagina;
+    document.getElementById('carimbo_pdf_width').value = w;
+    document.getElementById('carimbo_pdf_height').value = h;
+    const b = document.getElementById('btnCarimbo');
+    b.disabled = false; b.innerHTML = '<i class="bi bi-stamp"></i> Aplicar carimbo (página ' + pagina + ')';
+  }
+
+  pdfjsLib.getDocument({url: "{% url 'get_certificado_bytes' historico.id %}?tipo={{ tipo }}"}).promise.then(async function (pdf) {
+    area.innerHTML = '';
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const v1 = page.getViewport({scale: 1}), v = page.getViewport({scale: SCALE});
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'position:relative;margin:0 auto 12px;width:' + v.width + 'px;box-shadow:0 1px 4px rgba(0,0,0,.3);' + ({% if pode_carimbar %}'cursor:crosshair;'{% else %}''{% endif %});
+      const cv = document.createElement('canvas');
+      cv.width = v.width; cv.height = v.height; cv.style.display = 'block';
+      wrap.appendChild(cv); area.appendChild(wrap);
+      await page.render({canvasContext: cv.getContext('2d'), viewport: v}).promise;
+      wrap.addEventListener('click', function (e) {
+        const r = wrap.getBoundingClientRect();
+        const x = Math.max(0, Math.min(e.clientX - r.left, v.width - STAMP_W * SCALE));
+        const y = Math.max(0, Math.min(e.clientY - r.top, v.height - STAMP_H * SCALE));
+        posicionar(wrap, n, x, y, v1.width, v1.height);
+      });
+    }
+  }).catch(function (e) {
+    area.innerHTML = '<div class="alert alert-danger m-3">Não foi possível abrir o certificado: ' + e.message + '</div>';
+  });
+})();
+function copiarLinkCert(btn) {
+  const url = location.origin + location.pathname + (new URLSearchParams(location.search).get('tipo') ? '?tipo=' + new URLSearchParams(location.search).get('tipo') : '');
+  navigator.clipboard.writeText(url).then(function () { const t = btn.innerHTML; btn.innerHTML = '<i class="bi bi-check2"></i> Copiado'; setTimeout(function () { btn.innerHTML = t; }, 1500); });
+}
+</script>
+{% endblock %}

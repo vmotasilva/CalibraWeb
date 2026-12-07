@@ -298,6 +298,29 @@ class AssociarCertificadoTests(TestCase):
             self.assertTrue(h.certificado)
             self.assertEqual(h.certificado.read(), b"%PDF-1.4 teste")
 
+    def test_visualizador_do_certificado(self):
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from metrologia.models import HistoricoCalibracao
+        self._preparar()
+        self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            self.client.post(
+                reverse("metrologia:atendimento_associar_certificado", args=[self.atends["RC-01"].id]),
+                {"numero_certificado": "C-9", "resultado": "APROVADO_SEM_CORRECAO", "tem_selo_rbc": "on",
+                 "criterio_resultado": "FAIXA_TRABALHO",
+                 "certificado": SimpleUploadedFile("cert.pdf", b"%PDF-1.4 teste", content_type="application/pdf")})
+            h = HistoricoCalibracao.objects.get()
+            r = self.client.get(reverse("visualizar_certificado", args=[h.id]))
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.context["tipo"], "original")
+            self.assertContains(r, "get_certificado_bytes" if False else f"/metrologia/historico/{h.id}/certificado-bytes/")
+            self.assertContains(r, "Carimbo de validação")
+            # na tela da cotação aparece o link de visualização
+            html = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
+            self.assertIn(reverse("visualizar_certificado", args=[h.id]), html)
+
     def test_realizado_sem_registro_cria_o_historico_ao_associar(self):
         from metrologia.models import HistoricoCalibracao
         self._preparar()
