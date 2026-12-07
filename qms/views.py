@@ -697,6 +697,9 @@ def aplicar_carimbo_certificado_view(request, historico_id):
             
             pdf_buffer = BytesIO(pdf_bytes)
             original_pdf = PdfReader(pdf_buffer)
+            if original_pdf.is_encrypted:  # PDFs só com senha de proprietário abrem com senha vazia
+                if not original_pdf.decrypt(''):
+                    raise Exception('O PDF está protegido por senha. Anexe uma versão sem senha para carimbar.')
             
             # Create stamp overlay using ReportLab
             stamp_buffer = BytesIO()
