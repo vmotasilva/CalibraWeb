@@ -128,3 +128,14 @@ class FavoritoApresentacao(models.Model):
         ordering = ["criado_em", "id"]
         verbose_name = "Favorito de apresentação"
         verbose_name_plural = "Favoritos de apresentação"
+
+
+class ArquivoBinario(models.Model):
+    """Arquivo enviado guardado no banco (ver shared.storage.DatabaseStorage)."""
+    nome = models.CharField(max_length=500, unique=True)
+    conteudo = models.BinaryField()
+    tamanho = models.PositiveBigIntegerField(default=0)
+    criado_em = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.nome

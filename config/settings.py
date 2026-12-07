@@ -422,6 +422,11 @@ else:
                 pass
         DEFAULT_FILE_STORAGE = 'django.core.files.storage.FileSystemStorage'
 
+# Serverless (Vercel) sem volume persistente: o disco é temporário e não compartilhado entre instâncias,
+# então os arquivos enviados (certificados, padrões...) se perdem. Nesse caso grava no banco de dados.
+if os.environ.get("VERCEL") and not os.environ.get("PERSIST_MEDIA_PATH"):
+    DEFAULT_FILE_STORAGE = "shared.storage.DatabaseStorage"
+
 # Algoritmo de compressão e cache do WhiteNoise
 # Use manifest storage only in production; in development, use regular storage
 STATICFILES_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"

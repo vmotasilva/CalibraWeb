@@ -121,7 +121,10 @@
       });
     }
   }).catch(function (e) {
-    area.innerHTML = '<div class="alert alert-danger m-3">Não foi possível abrir o certificado: ' + e.message + '</div>';
+    const faltando = e && e.name === 'MissingPDFException';
+    area.innerHTML = '<div class="alert alert-danger m-3">' + (faltando
+      ? 'O arquivo deste certificado não foi encontrado no servidor. Anexe o PDF novamente (botão do certificado na cotação ou edição do registro) para visualizar e carimbar.'
+      : 'Não foi possível abrir o certificado: ' + e.message) + '</div>';
   });
 })();
 function copiarLinkCert(btn) {
