@@ -145,8 +145,8 @@ function alterarTipoDesconsideracao(atendimentoId, tag, tipo, justificativa) {
     _abrirModal('modalDesconsiderar');
 }
 
-function abrirAssociarCertificado(atendimentoId, tag) {
-    const base = "{% url 'metrologia:atendimento_associar_certificado' 0 %}";
+function abrirAssociarCertificado(atendimentoId, tag, editar) {
+    const base = editar ? "{% url 'metrologia:atendimento_editar_certificado' 0 %}" : "{% url 'metrologia:atendimento_associar_certificado' 0 %}";
     const baseForm = "{% url 'metrologia:atendimento_certificado_form' 0 %}";
     const corpo = document.getElementById('certCorpo');
     const salvar = document.getElementById('certSalvar');
@@ -155,7 +155,8 @@ function abrirAssociarCertificado(atendimentoId, tag) {
     corpo.innerHTML = '<div class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</div>';
     salvar.disabled = true;
     _abrirModal('modalCertificado');
-    fetch(baseForm.replace('/0/', '/' + atendimentoId + '/'), {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+    document.getElementById('certSalvar').innerHTML = editar ? '<i class="bi bi-check2-circle me-1"></i> Salvar alterações' : '<i class="bi bi-check2-circle me-1"></i> Associar e concluir';
+    fetch(baseForm.replace('/0/', '/' + atendimentoId + '/') + (editar ? '?editar=1' : ''), {headers: {'X-Requested-With': 'XMLHttpRequest'}})
         .then(r => r.ok ? r.text() : r.json().then(j => Promise.reject(new Error(j.error || 'Erro ao carregar o registro.'))))
         .then(html => { corpo.innerHTML = html; salvar.disabled = false; })
         .catch(e => { corpo.innerHTML = '<div class="alert alert-danger mb-0">' + e.message + '</div>'; });

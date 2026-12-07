@@ -1725,13 +1725,41 @@ def atendimento_certificado_form(request, pk):
     historico, erro = _historico_do_atendimento(atendimento, criar=True)
     if historico is None:
         return JsonResponse({'error': erro or 'Não foi possível preparar o registro de calibração.'}, status=400)
-    if not historico.aguardando_certificado:
+    editar = request.GET.get('editar') == '1'
+    if not historico.aguardando_certificado and not editar:
         return JsonResponse({'error': f'O certificado desta calibração já foi associado ({historico.numero_certificado}).'}, status=400)
+    if editar and historico.aguardando_certificado:
+        return JsonResponse({'error': 'Este registro ainda aguarda o certificado.'}, status=400)
     garantir_resultados_faixa(historico)
     return render(request, 'metrologia/novo_fluxo/_certificado_modal_conteudo.html', {
         'item': historico, 'atendimento': atendimento, 'instrumento': item.instrumento,
         'exigir_certificado': True,
     })
+
+
+def abrir_ocorrencia_reprovacao(historico, usuario):
+    """Calibração REPROVADA exige ação: abre ocorrência para tratativa (uma aberta por registro).
+    Devolve a ocorrência criada, ou None se não se aplica / já existe."""
+    from qms.models import OcorrenciaInstrumento
+    from shared.inbox import invalidar_cache_inbox
+    if historico.resultado != 'REPROVADO' or not historico.instrumento_id:
+        return None
+    marca = f"[Histórico #{historico.pk}]"
+    if OcorrenciaInstrumento.objects.filter(
+            instrumento_id=historico.instrumento_id, status='ABERTA', descricao__startswith=marca).exists():
+        return None
+    oc = OcorrenciaInstrumento.objects.create(
+        instrumento=historico.instrumento,
+        tipo='CALIBRACAO',
+        descricao=(f"{marca} Calibração REPROVADA (certificado {historico.numero_certificado}). "
+                   "Avaliar impacto, definir ação (ajuste, reparo, restrição de uso ou baixa) "
+                   "e tratar produtos/medições afetados."),
+        data_ocorrencia=timezone.localdate(),
+        usuario_responsavel=usuario,
+        status='ABERTA',
+    )
+    invalidar_cache_inbox(usuario)
+    return oc
 
 
 @login_required
@@ -1790,6 +1818,39 @@ def atendimento_associar_certificado(request, pk):
         atendimento.save(update_fields=['status', 'atualizado_em'])
     atendimento.solicitacao.atualizar_status_automatico()
     messages.success(request, f"{tag}: certificado {numero} associado; calibração concluída.")
+    oc = abrir_ocorrencia_reprovacao(historico, request.user)
+    if oc:
+        messages.warning(request, f"{tag}: calibração REPROVADA. Ocorrência #{oc.id} aberta para tratativa.")
+    return voltar
+
+
+@login_required
+@require_POST
+def atendimento_editar_certificado(request, pk):
+    """Reedita o registro de calibração já associado (dados do certificado e faixas)."""
+    from metrologia.views.views import aplicar_edicao_historico_modal
+    atendimento = get_object_or_404(
+        AtendimentoSolicitacao.objects.select_related('item_cotacao__instrumento', 'solicitacao'), pk=pk)
+    voltar = redirect('metrologia:solicitacao_detail', pk=atendimento.solicitacao_id)
+    tag = atendimento.item_cotacao.instrumento.tag
+    historico, _ = _historico_do_atendimento(atendimento)
+    if historico is None or historico.aguardando_certificado:
+        messages.error(request, f"{tag}: não há certificado associado para editar.")
+        return voltar
+    numero = (request.POST.get('numero_certificado') or '').strip()
+    if not numero or numero.upper() == 'S/N':
+        messages.error(request, f"{tag}: informe o N° do certificado.")
+        return voltar
+    with transaction.atomic():
+        aplicar_edicao_historico_modal(request, historico)
+        historico.refresh_from_db()
+        if not historico.resultados_faixa.exists() and request.POST.get('resultado') in dict(historico.RESULTADO_CHOICES):
+            historico.resultado = request.POST['resultado']
+            historico.save(update_fields=['resultado'])
+    messages.success(request, f"{tag}: registro do certificado {historico.numero_certificado} atualizado.")
+    oc = abrir_ocorrencia_reprovacao(historico, request.user)
+    if oc:
+        messages.warning(request, f"{tag}: calibração REPROVADA. Ocorrência #{oc.id} aberta para tratativa.")
     return voltar
 
 
@@ -1847,6 +1908,9 @@ def certificados_receber_massa(request):
                 atendimento.status = 'CONCLUIDA'
                 atendimento.save(update_fields=['status', 'atualizado_em'])
                 atendimento.solicitacao.atualizar_status_automatico()
+        oc = abrir_ocorrencia_reprovacao(historico, request.user)
+        if oc:
+            messages.warning(request, f"{tag}: calibração REPROVADA. Ocorrência #{oc.id} aberta para tratativa.")
         recebidos += 1
 
     if recebidos:

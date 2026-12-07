@@ -47,7 +47,8 @@
                     {% if not a.desconsiderado and a.item_cotacao.tipo_servico == 'CALIBRACAO' %}
                     {% with h=historicos_por_item|dict_get:a.item_cotacao_id %}
                         {% if h and not h.aguardando_certificado %}
-                            <span class="badge bg-success align-middle" title="Certificado {{ h.numero_certificado }} · {{ h.get_resultado_display }}"><i class="bi bi-patch-check"></i> {{ h.numero_certificado }}</span>
+                            <button type="button" class="badge bg-success align-middle border-0" title="Certificado {{ h.numero_certificado }} · {{ h.get_resultado_display }} — clique para ver/editar o que foi preenchido"
+                                    onclick="abrirAssociarCertificado({{ a.id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}', true)"><i class="bi bi-patch-check"></i> {{ h.numero_certificado }}</button>
                         {% elif h or tipo == 'NO_LOCAL' and a.data_realizada or tipo == 'NO_LABORATORIO' and a.data_retorno %}
                             <button type="button" class="btn btn-sm btn-success" title="Associar o certificado e concluir a calibração de {{ a.item_solicitacao.instrumento.tag }}"
                                     onclick="abrirAssociarCertificado({{ a.id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}')">

@@ -229,6 +229,9 @@ class AssociarCertificadoTests(TestCase):
                          ("CERT-77", "REPROVADO", False))
         self.assertNotIn("PENDENTE", h.observacoes)
         self.assertIn("CERT-77", h.observacoes)
+        from qms.models import OcorrenciaInstrumento
+        oc = OcorrenciaInstrumento.objects.get(descricao__startswith=f"[Histórico #{h.pk}]")
+        self.assertEqual((oc.status, oc.tipo, oc.instrumento_id), ("ABERTA", "CALIBRACAO", h.instrumento_id))
         a = AtendimentoSolicitacao.objects.get(pk=self.atends["RC-01"].pk)
         self.assertEqual(a.status, "CONCLUIDA")
         inst_id = a.item_solicitacao.instrumento_id
@@ -241,6 +244,21 @@ class AssociarCertificadoTests(TestCase):
         self._associar("RC-01", numero="OUTRO", resultado="APROVADO_SEM_CORRECAO")
         h.refresh_from_db()
         self.assertEqual(h.numero_certificado, "CERT-77")
+        self.assertEqual(OcorrenciaInstrumento.objects.filter(descricao__startswith=f"[Histórico #{h.pk}]").count(), 1)
+
+    def test_certificado_associado_pode_ser_reeditado(self):
+        from metrologia.models import HistoricoCalibracao
+        self._preparar()
+        self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
+        self._associar("RC-01", resultado="APROVADO_SEM_CORRECAO")
+        a = self.atends["RC-01"]
+        r = self.client.get(reverse("metrologia:atendimento_certificado_form", args=[a.id]) + "?editar=1")
+        self.assertContains(r, "CERT-77")
+        r = self.client.post(reverse("metrologia:atendimento_editar_certificado", args=[a.id]),
+                             {"numero_certificado": "CERT-88", "data_calibracao": "2026-11-17", "resultado": "REPROVADO"})
+        self.assertEqual(r.status_code, 302)
+        h = HistoricoCalibracao.objects.get()
+        self.assertEqual((h.numero_certificado, h.resultado, h.aguardando_certificado), ("CERT-88", "REPROVADO", False))
 
     def test_realizado_sem_registro_cria_o_historico_ao_associar(self):
         from metrologia.models import HistoricoCalibracao
