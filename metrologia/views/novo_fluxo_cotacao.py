@@ -1797,6 +1797,10 @@ def atendimento_associar_certificado(request, pk):
     with transaction.atomic():
         aplicar_edicao_historico_modal(request, historico)
         historico.refresh_from_db()
+        if not historico.tem_selo_rbc and not historico.padroes_arquivo.exists():
+            transaction.set_rollback(True)
+            messages.error(request, f"{tag}: sem selo RBC, informe o código (e link) dos padrões utilizados na calibração.")
+            return voltar
         sem_faixas = not historico.resultados_faixa.exists()
         if sem_faixas:
             resultado = request.POST.get('resultado') or ''
@@ -1844,6 +1848,10 @@ def atendimento_editar_certificado(request, pk):
     with transaction.atomic():
         aplicar_edicao_historico_modal(request, historico)
         historico.refresh_from_db()
+        if not historico.tem_selo_rbc and not historico.padroes_arquivo.exists():
+            transaction.set_rollback(True)
+            messages.error(request, f"{tag}: sem selo RBC, informe o código (e link) dos padrões utilizados na calibração.")
+            return voltar
         if not historico.resultados_faixa.exists() and request.POST.get('resultado') in dict(historico.RESULTADO_CHOICES):
             historico.resultado = request.POST['resultado']
             historico.save(update_fields=['resultado'])

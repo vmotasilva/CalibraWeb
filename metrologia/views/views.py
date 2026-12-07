@@ -1772,6 +1772,8 @@ def aplicar_edicao_historico_modal(request, hist):
         hist.certificado = request.FILES['certificado']
     hist.save()
 
+    aplicar_padroes_historico(request, hist)
+
     garantir_resultados_faixa(hist)
     for rf in hist.resultados_faixa.all():
         def _dec(nome):
@@ -1794,6 +1796,26 @@ def aplicar_edicao_historico_modal(request, hist):
             hist.resultado = 'APROVADO_SEM_CORRECAO'
         hist.save(update_fields=['resultado'])
     return hist
+
+
+def aplicar_padroes_historico(request, hist):
+    """Padrões usados na calibração (sem selo RBC): remove os marcados e cria os novos (código + link)."""
+    from metrologia.models import ArquivoPadrao
+    if hist.tem_selo_rbc:
+        return
+    ids = [int(i) for i in request.POST.getlist('remover_padrao') if i.isdigit()]
+    if ids:
+        ArquivoPadrao.objects.filter(historico=hist, pk__in=ids).delete()
+    codigos = request.POST.getlist('padrao_codigo')
+    links = request.POST.getlist('padrao_link')
+    for i, codigo in enumerate(codigos):
+        codigo = codigo.strip()
+        link = (links[i] if i < len(links) else '').strip()
+        if not codigo:
+            continue
+        if link and not link.lower().startswith(('http://', 'https://')):
+            link = 'https://' + link
+        ArquivoPadrao.objects.create(historico=hist, nome=codigo[:255], link=link[:500])
 
 
 def garantir_resultados_faixa(hist):

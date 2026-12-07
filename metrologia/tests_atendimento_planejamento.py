@@ -191,7 +191,7 @@ class AssociarCertificadoTests(TestCase):
     def _associar(self, tag, numero="CERT-77", resultado="REPROVADO"):
         return self.client.post(
             reverse("metrologia:atendimento_associar_certificado", args=[self.atends[tag].id]),
-            {"numero_certificado": numero, "resultado": resultado})
+            {"numero_certificado": numero, "resultado": resultado, "tem_selo_rbc": "on"})
 
     def test_botao_aparece_so_para_realizados_e_olho_removido(self):
         self._preparar()
@@ -255,10 +255,24 @@ class AssociarCertificadoTests(TestCase):
         r = self.client.get(reverse("metrologia:atendimento_certificado_form", args=[a.id]) + "?editar=1")
         self.assertContains(r, "CERT-77")
         r = self.client.post(reverse("metrologia:atendimento_editar_certificado", args=[a.id]),
-                             {"numero_certificado": "CERT-88", "data_calibracao": "2026-11-17", "resultado": "REPROVADO"})
+                             {"numero_certificado": "CERT-88", "data_calibracao": "2026-11-17", "resultado": "REPROVADO", "tem_selo_rbc": "on"})
         self.assertEqual(r.status_code, 302)
         h = HistoricoCalibracao.objects.get()
         self.assertEqual((h.numero_certificado, h.resultado, h.aguardando_certificado), ("CERT-88", "REPROVADO", False))
+
+    def test_sem_selo_rbc_exige_padroes_com_codigo_e_link(self):
+        from metrologia.models import HistoricoCalibracao
+        self._preparar()
+        self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
+        url = reverse("metrologia:atendimento_associar_certificado", args=[self.atends["RC-01"].id])
+        self.client.post(url, {"numero_certificado": "C-1", "resultado": "APROVADO_SEM_CORRECAO"})
+        self.assertTrue(HistoricoCalibracao.objects.get().aguardando_certificado)   # sem padrão: não conclui
+        self.client.post(url, {"numero_certificado": "C-1", "resultado": "APROVADO_SEM_CORRECAO",
+                               "padrao_codigo": ["PD-01", ""], "padrao_link": ["drive.google.com/x", ""]})
+        h = HistoricoCalibracao.objects.get()
+        self.assertFalse(h.aguardando_certificado)
+        pd = h.padroes_arquivo.get()
+        self.assertEqual((pd.nome, pd.link), ("PD-01", "https://drive.google.com/x"))
 
     def test_realizado_sem_registro_cria_o_historico_ao_associar(self):
         from metrologia.models import HistoricoCalibracao

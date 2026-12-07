@@ -122,3 +122,19 @@
     recalcularTodasFaixas();
 })();
 </script>
+<script>
+function histTogglePadroes(id) {
+    const sw = document.getElementById('tem_selo_rbc_' + id);
+    const sec = document.getElementById('padroes_sec_' + id);
+    if (sw && sec) sec.style.display = sw.checked ? 'none' : '';
+}
+function histAddPadrao(id) {
+    const box = document.getElementById('padroes_novos_' + id);
+    const row = document.createElement('div');
+    row.className = 'row g-2 mb-1';
+    row.innerHTML = '<div class="col-4 col-md-3"><input type="text" name="padrao_codigo" class="form-control form-control-sm font-monospace" placeholder="Código do padrão" maxlength="255"></div>' +
+        '<div class="col"><input type="url" name="padrao_link" class="form-control form-control-sm" placeholder="Link de acesso ao arquivo do padrão (https://...)"></div>';
+    box.appendChild(row);
+    row.querySelector('input').focus();
+}
+</script>

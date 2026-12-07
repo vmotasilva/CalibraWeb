@@ -405,9 +405,10 @@ class ArquivoPadrao(models.Model):
         null=True,
         blank=True
     )
-    nome = models.CharField(max_length=255)
+    nome = models.CharField(max_length=255, verbose_name='Código do padrão')
     descricao = models.TextField(blank=True, null=True)
-    arquivo = models.FileField(upload_to='padroes/')
+    arquivo = models.FileField(upload_to='padroes/', blank=True)
+    link = models.URLField(max_length=500, blank=True, default='', verbose_name='Link de acesso ao arquivo do padrão')
     data_upload = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
