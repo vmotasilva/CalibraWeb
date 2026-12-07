@@ -2,30 +2,43 @@
 <div class="d-flex justify-content-between align-items-center mb-1">
     <label class="form-label small mb-0 fw-bold text-dark"><i class="bi bi-rulers text-primary"></i> {{ tipo_titulo }}{% if obrig %} <span class="text-danger">*</span>{% endif %}
         <span class="text-muted fw-normal">(código, descrição, certificado, validade e link)</span></label>
-    <button type="button" class="btn btn-outline-primary btn-sm py-0" onclick="histAddLinha({{ item.id }}, '{{ pref }}')"><i class="bi bi-plus-circle"></i> Adicionar</button>
+    <div class="d-flex gap-1">
+        {% if pref == 'padrao' %}<button type="button" class="btn btn-outline-secondary btn-sm py-0" onclick="histAbrirImportar({{ item.id }})"><i class="bi bi-box-arrow-in-down"></i> Importar de outro certificado</button>{% endif %}
+        <button type="button" class="btn btn-outline-primary btn-sm py-0" onclick="histAddLinha({{ item.id }}, '{{ pref }}')"><i class="bi bi-plus-circle"></i> Adicionar</button>
+    </div>
 </div>
+{% if pref == 'padrao' %}
+<div id="importar_{{ item.id }}" class="border rounded p-2 mb-2 bg-light" style="display:none" data-url="{% url 'metrologia:padroes_importaveis' %}?historico={{ item.id }}">
+    <div class="d-flex gap-2 align-items-center">
+        <select class="form-select form-select-sm" id="importar_sel_{{ item.id }}" onchange="histPrevImportar({{ item.id }})"><option value="">Carregando...</option></select>
+        <button type="button" class="btn btn-primary btn-sm text-nowrap" onclick="histAplicarImportar({{ item.id }})"><i class="bi bi-check2"></i> Importar</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="document.getElementById('importar_{{ item.id }}').style.display='none'">&times;</button>
+    </div>
+    <div class="small text-muted mt-1" id="importar_prev_{{ item.id }}"></div>
+</div>
+{% endif %}
 <div id="linhas_{{ pref }}_{{ item.id }}">
     {% for pd in lista %}
     <div class="row g-1 mb-1 align-items-center linha-padrao">
-        <input type="hidden" name="{{ pref }}_id" value="{{ pd.id }}">
+        <input type="hidden" name="{{ pref }}_id" value="{{ pd.id }}"><input type="hidden" name="{{ pref }}_key" value="{{ pd.id }}">
         <div class="col-6 col-md-2"><input type="text" name="{{ pref }}_codigo" class="form-control form-control-sm font-monospace" placeholder="Código" maxlength="255" value="{{ pd.nome }}"></div>
         <div class="col-6 col-md-3"><input type="text" name="{{ pref }}_descricao" class="form-control form-control-sm" placeholder="Descrição" value="{{ pd.descricao|default:'' }}"></div>
         <div class="col-6 col-md-2"><input type="text" name="{{ pref }}_certref" class="form-control form-control-sm" placeholder="Certificado (nº / lab.)" maxlength="150" value="{{ pd.certificado_ref }}"></div>
         <div class="col-6 col-md-2"><input type="date" name="{{ pref }}_validade" class="form-control form-control-sm" title="Válido até" value="{{ pd.validade|date:'Y-m-d' }}"></div>
-        <div class="col col-md-2"><input type="url" name="{{ pref }}_link" class="form-control form-control-sm" placeholder="Link do arquivo" value="{{ pd.link }}"></div>
+        <div class="col col-md-2"><div class="input-group input-group-sm"><input type="url" name="{{ pref }}_link" class="form-control" placeholder="Link do arquivo" value="{{ pd.link }}"><label class="btn btn-outline-secondary px-2 mb-0" title="Anexar arquivo do padrão (PDF/imagem)"><i class="bi bi-paperclip"></i><input type="file" name="arquivo_{{ pd.id }}" class="d-none" onchange="histArquivoEscolhido(this)"></label></div></div>
         <div class="col-auto d-flex align-items-center gap-1">
-            {% if pd.arquivo %}<a href="{% url 'download_arquivo_padrao' pd.id %}" title="Arquivo anexado"><i class="bi bi-file-pdf text-danger"></i></a>{% endif %}
+            {% if pd.arquivo %}<a href="{% url 'download_arquivo_padrao' pd.id %}" title="Arquivo anexado — anexar outro substitui"><i class="bi bi-file-earmark-check text-success"></i></a>{% endif %}
             <div class="form-check mb-0" title="Remover"><input class="form-check-input" type="checkbox" name="remover_padrao" value="{{ pd.id }}" id="rmpd_{{ pd.id }}"><label class="form-check-label small text-danger" for="rmpd_{{ pd.id }}"><i class="bi bi-trash"></i></label></div>
         </div>
     </div>
     {% empty %}
     <div class="row g-1 mb-1 align-items-center linha-padrao">
-        <input type="hidden" name="{{ pref }}_id" value="">
+        <input type="hidden" name="{{ pref }}_id" value=""><input type="hidden" name="{{ pref }}_key" value="new_{{ pref }}_{{ item.id }}">
         <div class="col-6 col-md-2"><input type="text" name="{{ pref }}_codigo" class="form-control form-control-sm font-monospace" placeholder="Código" maxlength="255"></div>
         <div class="col-6 col-md-3"><input type="text" name="{{ pref }}_descricao" class="form-control form-control-sm" placeholder="Descrição"></div>
         <div class="col-6 col-md-2"><input type="text" name="{{ pref }}_certref" class="form-control form-control-sm" placeholder="Certificado (nº / lab.)" maxlength="150"></div>
         <div class="col-6 col-md-2"><input type="date" name="{{ pref }}_validade" class="form-control form-control-sm" title="Válido até"></div>
-        <div class="col col-md-3"><input type="url" name="{{ pref }}_link" class="form-control form-control-sm" placeholder="Link do arquivo"></div>
+        <div class="col col-md-3"><div class="input-group input-group-sm"><input type="url" name="{{ pref }}_link" class="form-control" placeholder="Link do arquivo" value=""><label class="btn btn-outline-secondary px-2 mb-0" title="Anexar arquivo do padrão (PDF/imagem)"><i class="bi bi-paperclip"></i><input type="file" name="arquivo_new_{{ pref }}_{{ item.id }}" class="d-none" onchange="histArquivoEscolhido(this)"></label></div></div>
     </div>
     {% endfor %}
 </div>

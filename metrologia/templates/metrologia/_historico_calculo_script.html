@@ -128,17 +128,63 @@ function histTogglePadroes(id) {
     const sec = document.getElementById('padroes_sec_' + id);
     if (sw && sec) sec.style.display = sw.checked ? 'none' : '';
 }
-function histAddLinha(id, pref) {
+function histAddLinha(id, pref, v) {
+    v = v || {};
     const box = document.getElementById('linhas_' + pref + '_' + id);
-    const row = document.createElement('div');
-    row.className = 'row g-1 mb-1 align-items-center linha-padrao';
-    row.innerHTML = '<input type="hidden" name="' + pref + '_id" value="">' +
-        '<div class="col-6 col-md-2"><input type="text" name="' + pref + '_codigo" class="form-control form-control-sm font-monospace" placeholder="Código" maxlength="255"></div>' +
-        '<div class="col-6 col-md-3"><input type="text" name="' + pref + '_descricao" class="form-control form-control-sm" placeholder="Descrição"></div>' +
-        '<div class="col-6 col-md-2"><input type="text" name="' + pref + '_certref" class="form-control form-control-sm" placeholder="Certificado (nº / lab.)" maxlength="150"></div>' +
-        '<div class="col-6 col-md-2"><input type="date" name="' + pref + '_validade" class="form-control form-control-sm" title="Válido até"></div>' +
-        '<div class="col col-md-3"><input type="url" name="' + pref + '_link" class="form-control form-control-sm" placeholder="Link do arquivo"></div>';
-    box.appendChild(row);
-    row.querySelector('input[type=text]').focus();
+    // reaproveita a linha em branco (sem código nem id) antes de criar outra
+    let row = null;
+    box.querySelectorAll('.linha-padrao').forEach(function (r) {
+        if (row) return;
+        const cod = r.querySelector('[name$="_codigo"]'), pid = r.querySelector('[name$="_id"]');
+        if (cod && !cod.value.trim() && pid && !pid.value) row = r;
+    });
+    if (!row) {
+        row = document.createElement('div');
+        row.className = 'row g-1 mb-1 align-items-center linha-padrao';
+        const chave = 'new_' + pref + '_' + id + '_' + Date.now() + Math.floor(Math.random() * 1000);
+        row.innerHTML = '<input type="hidden" name="' + pref + '_id" value=""><input type="hidden" name="' + pref + '_key" value="' + chave + '">' +
+            '<div class="col-6 col-md-2"><input type="text" name="' + pref + '_codigo" class="form-control form-control-sm font-monospace" placeholder="Código" maxlength="255"></div>' +
+            '<div class="col-6 col-md-3"><input type="text" name="' + pref + '_descricao" class="form-control form-control-sm" placeholder="Descrição"></div>' +
+            '<div class="col-6 col-md-2"><input type="text" name="' + pref + '_certref" class="form-control form-control-sm" placeholder="Certificado (nº / lab.)" maxlength="150"></div>' +
+            '<div class="col-6 col-md-2"><input type="date" name="' + pref + '_validade" class="form-control form-control-sm" title="Válido até"></div>' +
+            '<div class="col col-md-3"><div class="input-group input-group-sm"><input type="url" name="' + pref + '_link" class="form-control" placeholder="Link do arquivo">' +
+            '<label class="btn btn-outline-secondary px-2 mb-0" title="Anexar arquivo do padrão (PDF/imagem)"><i class="bi bi-paperclip"></i><input type="file" name="arquivo_' + chave + '" class="d-none" onchange="histArquivoEscolhido(this)"></label></div></div>';
+        box.appendChild(row);
+    }
+    const set = function (n, val) { const el = row.querySelector('[name="' + pref + '_' + n + '"]'); if (el && val !== undefined) el.value = val; };
+    set('codigo', v.codigo || ''); set('descricao', v.descricao || ''); set('certref', v.certref || '');
+    set('validade', v.validade || ''); set('link', v.link || '');
+    const foco = row.querySelector('input[type=text]'); if (foco && !v.codigo) foco.focus();
+}
+function histArquivoEscolhido(inp) {
+    const lab = inp.closest('label');
+    const nome = inp.files && inp.files[0] ? inp.files[0].name : '';
+    lab.classList.toggle('btn-success', !!nome); lab.classList.toggle('btn-outline-secondary', !nome);
+    lab.title = nome ? 'Arquivo: ' + nome : 'Anexar arquivo do padrão (PDF/imagem)';
+}
+var _histImportCache = {};
+function histAbrirImportar(id) {
+    const box = document.getElementById('importar_' + id);
+    box.style.display = '';
+    const sel = document.getElementById('importar_sel_' + id);
+    fetch(box.dataset.url, {headers: {'X-Requested-With': 'XMLHttpRequest'}}).then(function (r) { return r.json(); }).then(function (j) {
+        _histImportCache[id] = j.historicos;
+        sel.innerHTML = '<option value="">' + (j.historicos.length ? 'Selecione o certificado de origem...' : 'Nenhum certificado com padrões cadastrados') + '</option>' +
+            j.historicos.map(function (h, i) {
+                return '<option value="' + i + '">' + (h.mesmo_fornecedor ? '★ ' : '') + h.tag + ' · ' + h.certificado + ' · ' + h.data + ' · ' + (h.fornecedor || 's/ fornecedor') + ' (' + h.padroes.length + ')</option>';
+            }).join('');
+    }).catch(function () { sel.innerHTML = '<option value="">Erro ao carregar</option>'; });
+}
+function histPrevImportar(id) {
+    const sel = document.getElementById('importar_sel_' + id), prev = document.getElementById('importar_prev_' + id);
+    const h = (_histImportCache[id] || [])[sel.value];
+    prev.textContent = h ? h.padroes.map(function (p) { return p.codigo + (p.descricao ? ' – ' + p.descricao : '') + (p.validade ? ' (até ' + p.validade.split('-').reverse().join('/') + ')' : ''); }).join(' | ') : '';
+}
+function histAplicarImportar(id) {
+    const sel = document.getElementById('importar_sel_' + id);
+    const h = (_histImportCache[id] || [])[sel.value];
+    if (!h) return;
+    h.padroes.forEach(function (p) { histAddLinha(id, p.tipo === 'AUXILIAR' ? 'aux' : 'padrao', p); });
+    document.getElementById('importar_' + id).style.display = 'none';
 }
 </script>

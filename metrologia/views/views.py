@@ -1857,8 +1857,40 @@ def aplicar_padroes_historico(request, hist):
                          validade=validade, link=link[:500], tipo=tipo)
             if pk.isdigit():
                 ArquivoPadrao.objects.filter(historico=hist, pk=int(pk)).update(**dados)
+                obj = ArquivoPadrao.objects.filter(historico=hist, pk=int(pk)).first()
             else:
-                ArquivoPadrao.objects.create(historico=hist, **dados)
+                obj = ArquivoPadrao.objects.create(historico=hist, **dados)
+            arq = request.FILES.get(f"arquivo_{col('key', i)}") if col('key', i) else None
+            if obj is not None and arq is not None:
+                obj.arquivo.save(arq.name, arq, save=True)   # novo anexo substitui o atual
+
+
+@login_required
+def padroes_importaveis_view(request):
+    """Registros de calibração que já têm padrões/auxiliares, para copiar para outro certificado.
+    Mesmo fornecedor primeiro; depois os mais recentes."""
+    from django.http import JsonResponse
+    atual = request.GET.get('historico', '')
+    qs = (HistoricoCalibracao.objects.filter(padroes_arquivo__isnull=False)
+          .exclude(pk=int(atual) if atual.isdigit() else 0)
+          .select_related('instrumento').prefetch_related('padroes_arquivo').distinct()
+          .order_by('-data_calibracao', '-id')[:150])
+    fornecedor = ''
+    if atual.isdigit():
+        fornecedor = (HistoricoCalibracao.objects.filter(pk=int(atual)).values_list('fornecedor', flat=True).first() or '').strip().lower()
+    itens = []
+    for h in qs:
+        pads = [{'tipo': p.tipo, 'codigo': p.nome, 'descricao': p.descricao or '', 'certref': p.certificado_ref,
+                 'validade': p.validade.isoformat() if p.validade else '', 'link': p.link}
+                for p in h.padroes_arquivo.all()]
+        itens.append({
+            'id': h.id, 'tag': h.instrumento.tag if h.instrumento_id else '', 'certificado': h.numero_certificado,
+            'data': h.data_calibracao.strftime('%d/%m/%Y') if h.data_calibracao else '',
+            'fornecedor': h.fornecedor or '', 'mesmo_fornecedor': bool(fornecedor) and (h.fornecedor or '').strip().lower() == fornecedor,
+            'padroes': pads,
+        })
+    itens.sort(key=lambda i: not i['mesmo_fornecedor'])
+    return JsonResponse({'historicos': itens[:40]})
 
 
 def garantir_resultados_faixa(hist):

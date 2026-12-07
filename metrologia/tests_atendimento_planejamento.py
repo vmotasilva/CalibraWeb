@@ -279,6 +279,32 @@ class AssociarCertificadoTests(TestCase):
         self.assertEqual((pd.nome, pd.link, pd.descricao, pd.certificado_ref, str(pd.validade)),
                          ("I02AC548", "https://drive.google.com/x", "TRANSDUTOR DE TORQUE", "GK258A26 (TRESCAL)", "2027-04-30"))
         self.assertEqual([(x.nome, str(x.validade)) for x in h.lista_auxiliares], [("P-159/26", "2027-01-31")])
+        self.assertFalse(h.lista_padroes[0].arquivo)
+        r = self.client.get(reverse("metrologia:padroes_importaveis"))
+        self.assertEqual(r.status_code, 200)
+        itens = r.json()["historicos"]
+        self.assertEqual(len(itens), 1)
+        self.assertEqual({p["codigo"] for p in itens[0]["padroes"]}, {"I02AC548", "P-159/26"})
+        self.assertEqual(self.client.get(reverse("metrologia:padroes_importaveis") + f"?historico={h.id}").json()["historicos"], [])
+
+    def test_arquivo_do_padrao_e_anexado(self):
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from metrologia.models import HistoricoCalibracao
+        self._preparar()
+        self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            self.client.post(
+                reverse("metrologia:atendimento_associar_certificado", args=[self.atends["RC-01"].id]),
+                {"numero_certificado": "C-5", "resultado": "APROVADO_SEM_CORRECAO", "criterio_resultado": "FAIXA_TRABALHO",
+                 "padrao_id": [""], "padrao_key": ["new_padrao_1"], "padrao_codigo": ["PD-9"], "padrao_descricao": [""],
+                 "padrao_certref": [""], "padrao_validade": [""], "padrao_link": [""],
+                 "arquivo_new_padrao_1": SimpleUploadedFile("pd.pdf", b"%PDF-1.4 pd", content_type="application/pdf")})
+            h = HistoricoCalibracao.objects.get()
+            pd = h.lista_padroes[0]
+            self.assertEqual(pd.nome, "PD-9")
+            self.assertEqual(pd.arquivo.read(), b"%PDF-1.4 pd")
 
     def test_pdf_do_certificado_e_gravado_ao_associar(self):
         import tempfile
