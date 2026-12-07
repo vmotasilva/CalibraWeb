@@ -187,6 +187,13 @@ class HistoricoEAcompanhamentoTests(BaseCotacaoServico):
         self.assertTrue(hb.aguardando_certificado)
         self.assertNotIn(self.a.id, {i for i, v in acompanhamento_instrumentos().items()
                                      if v["codigo"] == "AGUARDANDO_CERTIFICADO"})
+        # certificado registrado com correção: "Concluído + Com ocorrência"
+        self.assertEqual(acompanhamento_instrumentos()[self.a.id]["codigo"], "CONCLUIDO_OCORRENCIA")
+        # aprovado sem correção, quando o certificado é registrado: "Concluído"
+        hb.numero_certificado = "CERT-78"
+        hb.resultado = "APROVADO_SEM_CORRECAO"
+        hb.save()
+        self.assertEqual(acompanhamento_instrumentos()[self.b.id]["codigo"], "CONCLUIDO")
 
     def test_flag_limpa_ao_preencher_certificado(self):
         from metrologia.models import HistoricoCalibracao
