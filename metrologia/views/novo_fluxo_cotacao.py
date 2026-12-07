@@ -1693,16 +1693,54 @@ def _descricao_ocorrencia_desconsiderar(atendimento, justificativa):
             f"Instrumento removido da cotação: {justificativa}")
 
 
+def _historico_do_atendimento(atendimento, criar=False):
+    """Último histórico do item do atendimento; com criar=True gera o registro 'aguardando certificado'
+    quando a calibração já foi realizada e ainda não há histórico. Devolve (historico, erro)."""
+    from django.db.models import Q
+    from metrologia.models import HistoricoCalibracao
+    item = atendimento.item_cotacao
+    historico = (HistoricoCalibracao.objects
+                 .filter(Q(item_cotacao=item) | Q(atendimento__item_cotacao=item))
+                 .order_by('-data_calibracao', '-id').first())
+    if historico is None and criar:
+        data_cal = atendimento.data_realizada or atendimento.data_retorno
+        if not data_cal:
+            return None, "registre a data de realização/retorno antes de associar o certificado."
+        historico = registrar_historico_item(
+            item, data_cal, atendimento=atendimento, origem='ao associar o certificado da cotação')
+    return historico, None
+
+
+@login_required
+@require_GET
+def atendimento_certificado_form(request, pk):
+    """Fragmento HTML do modal 'Registro de Calibração' para associar o certificado a partir da cotação."""
+    from metrologia.views.views import garantir_resultados_faixa
+    atendimento = get_object_or_404(
+        AtendimentoSolicitacao.objects.select_related('item_cotacao__instrumento', 'item_cotacao__cotacao_fornecedor'),
+        pk=pk)
+    item = atendimento.item_cotacao
+    if item.tipo_servico != 'CALIBRACAO' or atendimento.desconsiderado:
+        return JsonResponse({'error': 'Este atendimento não aceita certificado de calibração.'}, status=400)
+    historico, erro = _historico_do_atendimento(atendimento, criar=True)
+    if historico is None:
+        return JsonResponse({'error': erro or 'Não foi possível preparar o registro de calibração.'}, status=400)
+    if not historico.aguardando_certificado:
+        return JsonResponse({'error': f'O certificado desta calibração já foi associado ({historico.numero_certificado}).'}, status=400)
+    garantir_resultados_faixa(historico)
+    return render(request, 'metrologia/novo_fluxo/_certificado_modal_conteudo.html', {
+        'item': historico, 'atendimento': atendimento, 'instrumento': item.instrumento,
+        'exigir_certificado': True,
+    })
+
+
 @login_required
 @require_POST
 def atendimento_associar_certificado(request, pk):
-    """Associa o certificado ao instrumento (N° e resultado) e conclui a calibração dele.
-
-    Serve para o registro que aguarda o certificado e também para atendimentos já realizados
-    (calibração no local realizada / retorno do laboratório) que ainda não têm registro.
-    """
-    from django.db.models import Q
+    """Associa o certificado ao instrumento (registro completo, com erro/incerteza por faixa)
+    e conclui a calibração dele. O resultado geral é derivado do cálculo das faixas."""
     from metrologia.models import HistoricoCalibracao
+    from metrologia.views.views import aplicar_edicao_historico_modal
 
     atendimento = get_object_or_404(
         AtendimentoSolicitacao.objects.select_related(
@@ -1713,43 +1751,43 @@ def atendimento_associar_certificado(request, pk):
     tag = item.instrumento.tag
 
     numero = (request.POST.get('numero_certificado') or '').strip()
-    resultado = request.POST.get('resultado') or ''
     if item.tipo_servico != 'CALIBRACAO' or atendimento.desconsiderado:
         messages.error(request, f"{tag}: este atendimento não aceita certificado de calibração.")
         return voltar
     if not numero or numero.upper() == 'S/N':
         messages.error(request, f"{tag}: informe o N° do certificado.")
         return voltar
-    if resultado not in dict(HistoricoCalibracao.RESULTADO_CHOICES):
-        messages.error(request, f"{tag}: informe o resultado da calibração.")
-        return voltar
 
-    historico = (HistoricoCalibracao.objects
-                 .filter(Q(item_cotacao=item) | Q(atendimento__item_cotacao=item))
-                 .order_by('-data_calibracao', '-id').first())
+    historico, erro = _historico_do_atendimento(atendimento, criar=True)
     if historico is None:
-        data_cal = atendimento.data_realizada or atendimento.data_retorno
-        if not data_cal:
-            messages.error(request, f"{tag}: registre a data de realização/retorno antes de associar o certificado.")
-            return voltar
-        historico = registrar_historico_item(
-            item, data_cal, atendimento=atendimento, origem='ao associar o certificado da cotação')
-    elif not historico.aguardando_certificado:
+        messages.error(request, f"{tag}: {erro}")
+        return voltar
+    if not historico.aguardando_certificado:
         messages.warning(request, f"{tag}: o certificado desta calibração já foi associado ({historico.numero_certificado}).")
         return voltar
 
-    historico.numero_certificado = numero
-    historico.resultado = resultado
-    historico.aguardando_certificado = False
-    historico.data_aprovacao = timezone.localdate()
-    base = (historico.observacoes or '').split(' PENDENTE:')[0].strip()
-    historico.observacoes = (
-        f"{base} Certificado {numero} associado por {request.user.get_full_name() or request.user.username} "
-        f"em {timezone.localdate():%d/%m/%Y}.").strip()
-    historico.save()
+    with transaction.atomic():
+        aplicar_edicao_historico_modal(request, historico)
+        historico.refresh_from_db()
+        sem_faixas = not historico.resultados_faixa.exists()
+        if sem_faixas:
+            resultado = request.POST.get('resultado') or ''
+            if resultado not in dict(HistoricoCalibracao.RESULTADO_CHOICES):
+                transaction.set_rollback(True)
+                messages.error(request, f"{tag}: informe o resultado da calibração.")
+                return voltar
+            historico.resultado = resultado
+        historico.numero_certificado = numero
+        historico.aguardando_certificado = False
+        historico.data_aprovacao = timezone.localdate()
+        base = (historico.observacoes or '').split(' PENDENTE:')[0].strip()
+        historico.observacoes = (
+            f"{base} Certificado {numero} associado por {request.user.get_full_name() or request.user.username} "
+            f"em {timezone.localdate():%d/%m/%Y}.").strip()
+        historico.save()
 
-    atendimento.status = 'CONCLUIDA'
-    atendimento.save(update_fields=['status', 'atualizado_em'])
+        atendimento.status = 'CONCLUIDA'
+        atendimento.save(update_fields=['status', 'atualizado_em'])
     atendimento.solicitacao.atualizar_status_automatico()
     messages.success(request, f"{tag}: certificado {numero} associado; calibração concluída.")
     return voltar

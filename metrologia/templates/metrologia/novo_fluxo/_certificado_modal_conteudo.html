@@ -1,0 +1,3 @@
+{# Conteúdo (corpo) do modal de associar certificado, carregado via fetch. #}
+<div class="mb-2 small text-muted">Ao salvar, a calibração de <strong class="font-monospace text-dark">{{ instrumento.tag }}</strong> é concluída e o resultado é calculado pelas faixas.</div>
+{% include 'metrologia/_historico_modal_corpo.html' with item=item exigir_certificado=exigir_certificado %}

@@ -88,36 +88,30 @@
 </div>
 
 <div class="modal fade" id="modalCertificado" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <form method="post" id="formCertificado" class="modal-content">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <form method="post" id="formCertificado" enctype="multipart/form-data" class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
             {% csrf_token %}
-            <div class="modal-header bg-success text-white">
-                <h5 class="modal-title"><i class="bi bi-file-earmark-medical me-2"></i>Associar certificado</h5>
+            <div class="modal-header bg-primary text-white py-2 px-3">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-file-earmark-check-fill fs-5"></i>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0">Registro de Calibração</h5>
+                        <small class="text-white-50" id="certTag"></small>
+                    </div>
+                </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
-            <div class="modal-body">
-                <p class="small mb-3">Instrumento: <strong id="certTag" class="font-monospace"></strong>. Ao salvar, a calibração dele é concluída.</p>
-                <div class="mb-3">
-                    <label class="form-label fw-bold small" for="certNumero">N° do certificado <span class="text-danger">*</span></label>
-                    <input type="text" name="numero_certificado" id="certNumero" class="form-control" maxlength="100" required autocomplete="off">
-                </div>
-                <div>
-                    <label class="form-label fw-bold small" for="certResultado">Resultado <span class="text-danger">*</span></label>
-                    <select name="resultado" id="certResultado" class="form-select" required>
-                        <option value="">Selecione...</option>
-                        <option value="APROVADO_SEM_CORRECAO">Aprovado sem correção</option>
-                        <option value="APROVADO_COM_CORRECAO">Aprovado com correção</option>
-                        <option value="REPROVADO">Reprovado</option>
-                    </select>
-                </div>
+            <div class="modal-body p-3 bg-light" id="certCorpo">
+                <div class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
-                <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-check2-circle"></i> Associar e concluir</button>
+            <div class="modal-footer bg-white py-2 px-3">
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" id="certSalvar" disabled><i class="bi bi-check2-circle me-1"></i> Associar e concluir</button>
             </div>
         </form>
     </div>
 </div>
+{% include 'metrologia/_historico_calculo_script.html' %}
 
 <script>
 function _abrirModal(id) {
@@ -152,12 +146,19 @@ function alterarTipoDesconsideracao(atendimentoId, tag, tipo, justificativa) {
 }
 
 function abrirAssociarCertificado(atendimentoId, tag) {
-    document.getElementById('formCertificado').action =
-        "{% url 'metrologia:atendimento_associar_certificado' 0 %}".replace('/0/', '/' + atendimentoId + '/');
+    const base = "{% url 'metrologia:atendimento_associar_certificado' 0 %}";
+    const baseForm = "{% url 'metrologia:atendimento_certificado_form' 0 %}";
+    const corpo = document.getElementById('certCorpo');
+    const salvar = document.getElementById('certSalvar');
+    document.getElementById('formCertificado').action = base.replace('/0/', '/' + atendimentoId + '/');
     document.getElementById('certTag').textContent = tag;
-    document.getElementById('certNumero').value = '';
-    document.getElementById('certResultado').value = '';
+    corpo.innerHTML = '<div class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</div>';
+    salvar.disabled = true;
     _abrirModal('modalCertificado');
+    fetch(baseForm.replace('/0/', '/' + atendimentoId + '/'), {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then(r => r.ok ? r.text() : r.json().then(j => Promise.reject(new Error(j.error || 'Erro ao carregar o registro.'))))
+        .then(html => { corpo.innerHTML = html; salvar.disabled = false; })
+        .catch(e => { corpo.innerHTML = '<div class="alert alert-danger mb-0">' + e.message + '</div>'; });
 }
 
 function abrirOcorrenciaAtendimento(instrumentoId, tag, atendimentoId) {

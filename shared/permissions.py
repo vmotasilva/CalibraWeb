@@ -738,6 +738,7 @@ NAV_STRUCTURE = [
                             "metrologia:solicitacao_compras_link",
                             "metrologia:cotacao_fornecedor_ativacao",
                             "metrologia:atendimento_associar_certificado",
+                            "metrologia:atendimento_certificado_form",
                             "metrologia:atendimento_detail",
                         ],
                         "perm": "core.nav_metrologia_solicitacoes_cotacao",

@@ -1,0 +1,130 @@
+{# Corpo compacto do modal "Registro de Calibração" (dados gerais + faixas). Variáveis: item (HistoricoCalibracao), sem_resultado_manual (opcional). #}
+<div class="card border-0 shadow-sm rounded-3 mb-2">
+    <div class="card-body p-2 px-3">
+        <h6 class="fw-bold text-dark border-bottom pb-1 mb-2 small"><i class="bi bi-info-circle text-primary me-1"></i> Informações Gerais</h6>
+        <div class="row g-2">
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-0 fw-bold">Data da Calibração <span class="text-danger">*</span></label>
+                <input type="date" name="data_calibracao" class="form-control form-control-sm" value="{{ item.data_calibracao|date:'Y-m-d' }}" required>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-0 fw-bold">Próxima Calibração</label>
+                <input type="date" name="proxima_calibracao" class="form-control form-control-sm" value="{{ item.proxima_calibracao|date:'Y-m-d' }}">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-0 fw-bold">Nº do Certificado{% if exigir_certificado %} <span class="text-danger">*</span>{% endif %}</label>
+                <input type="text" name="numero_certificado" class="form-control form-control-sm font-monospace" maxlength="100" value="{% if item.numero_certificado and item.numero_certificado != 'S/N' or not exigir_certificado %}{{ item.numero_certificado|default:'' }}{% endif %}" placeholder="Ex: CERT-12345" {% if exigir_certificado %}required autocomplete="off"{% endif %}>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-0 fw-bold">Tipo de Calibração</label>
+                <select name="tipo_calibracao" class="form-select form-select-sm">
+                    <option value="EXTERNA" {% if item.tipo_calibracao == 'EXTERNA' %}selected{% endif %}>Externa (Fornecedor)</option>
+                    <option value="INTERNA" {% if item.tipo_calibracao == 'INTERNA' %}selected{% endif %}>Interna (Empresa)</option>
+                    <option value="IN_LOCO" {% if item.tipo_calibracao == 'IN_LOCO' %}selected{% endif %}>In Loco</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-0 fw-bold">Laboratório / Fornecedor</label>
+                <input type="text" name="fornecedor" class="form-control form-control-sm" value="{{ item.fornecedor|default:'' }}" placeholder="Ex: TRESCAL, RBC...">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-0 fw-bold">Responsável Técnico</label>
+                <input type="text" name="responsavel" class="form-control form-control-sm" value="{{ item.responsavel|default:'' }}" placeholder="Nome do técnico">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label small text-muted mb-0 fw-bold">PDF do Certificado</label>
+                <input type="file" name="certificado" accept="application/pdf" class="form-control form-control-sm">
+            </div>
+            <div class="col-12 col-md-5">
+                <label class="form-label small text-muted mb-0 fw-bold"><i class="bi bi-link-45deg text-primary"></i> Link do Certificado (Drive, Dropbox, etc.)</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-globe2 text-muted"></i></span>
+                    <input type="url" name="link_certificado" id="input_link_cert_{{ item.id }}" class="form-control" value="{{ item.link_certificado|default:'' }}" placeholder="https://drive.google.com/... ou https://...">
+                    <button type="button" class="btn btn-outline-primary fw-semibold" onclick="const url = document.getElementById('input_link_cert_{{ item.id }}').value.trim(); if(url){ window.open(url.startsWith('http') ? url : 'https://' + url, '_blank'); } else { alert('Por favor, digite um link primeiro.'); }" title="Abrir link em nova aba">
+                        <i class="bi bi-box-arrow-up-right"></i> Acessar
+                    </button>
+                </div>
+            </div>
+            <div class="col-12 col-md-4 d-flex align-items-end pb-1">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" name="tem_selo_rbc" id="tem_selo_rbc_{{ item.id }}" {% if item.tem_selo_rbc %}checked{% endif %}>
+                    <label class="form-check-label small fw-bold text-dark" for="tem_selo_rbc_{{ item.id }}">Possui Selo RBC Acreditado?</label>
+                </div>
+            </div>
+            <div class="col-12">
+                <label class="form-label small text-muted mb-0 fw-bold">Observações</label>
+                <textarea name="observacoes" class="form-control form-control-sm" rows="1" placeholder="Observações pertinentes à calibração...">{{ item.observacoes|default:'' }}</textarea>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm rounded-3">
+    <div class="card-body p-2 px-3">
+        <div class="d-flex justify-content-between align-items-center border-bottom pb-1 mb-2">
+            <h6 class="fw-bold text-dark mb-0 small"><i class="bi bi-table text-info me-1"></i> Faixas de Medição & Resultados</h6>
+            <small class="text-muted"><i class="bi bi-info-circle"></i> Preencha o <strong>Erro</strong> e <strong>Incerteza</strong> de cada faixa.</small>
+        </div>
+        <div class="table-responsive" style="max-height: 32vh; overflow-y: auto;">
+            <table class="table table-sm table-bordered table-hover mb-0 text-center align-middle" style="font-size: 0.8rem;">
+                <thead class="table-light" style="position: sticky; top: 0; z-index: 1;">
+                    <tr>
+                        <th class="text-start">Faixa <small class="fw-normal text-muted">(Mín - Máx)</small></th>
+                        <th style="width: 90px;">Tol</th>
+                        <th style="width: 130px;" class="bg-primary-subtle text-primary fw-bold">Erro (E)</th>
+                        <th style="width: 130px;" class="bg-primary-subtle text-primary fw-bold">Incerteza (U)</th>
+                        <th style="width: 90px;">EME (|E+U|)</th>
+                        <th style="width: 90px;">EMA</th>
+                        <th style="width: 110px;">Resultado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for rf in item.resultados_faixa.all %}
+                    <tr>
+                        <td class="text-start fw-bold text-nowrap">{{ rf.valor_minimo }} <small class="text-muted fw-normal">a</small> {{ rf.valor_maximo }} {{ rf.faixa.unidade.nome|default:"" }}</td>
+                        <td class="clickable-calculo" id="tol_cell_{{ rf.id }}" data-rfid="{{ rf.id }}" style="cursor: pointer;" title="Clique para calcular/atualizar EMA e EME">
+                            <span class="text-muted" id="tol_text_{{ rf.id }}">± {{ rf.tolerancia|default:rf.faixa.tolerancia_mais_menos|default:"-" }}</span>
+                        </td>
+                        <td class="p-1">
+                            <input type="number" step="0.0001" id="erro_faixa_{{ rf.id }}" name="erro_faixa_{{ rf.id }}" data-rfid="{{ rf.id }}" data-field="erro"
+                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.erro|stringformat:'.4f'|default:'' }}" placeholder="0.0000">
+                        </td>
+                        <td class="p-1">
+                            <input type="number" step="0.0001" min="0" id="incerteza_faixa_{{ rf.id }}" name="incerteza_faixa_{{ rf.id }}" data-rfid="{{ rf.id }}" data-field="incerteza"
+                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.incerteza|stringformat:'.4f'|default:'' }}" placeholder="0.0000">
+                        </td>
+                        <td class="fw-bold text-secondary clickable-calculo" id="eme_display_{{ rf.id }}" data-rfid="{{ rf.id }}"
+                            data-tol="{{ rf.tolerancia|default:rf.faixa.tolerancia_mais_menos|default:'' }}" style="cursor: pointer;">{% if rf.eme %}{{ rf.eme|stringformat:'.4f' }}{% else %}-{% endif %}</td>
+                        <td class="text-muted clickable-calculo fw-bold font-monospace" id="ema_display_{{ rf.id }}" data-rfid="{{ rf.id }}" style="cursor: pointer;">{% if rf.ema %}{{ rf.ema|stringformat:'.4f' }}{% else %}-{% endif %}</td>
+                        <td>
+                            <span id="resultado_badge_{{ rf.id }}">
+                            {% if rf.resultado == 'APROVADO_SEM_CORRECAO' %}<span class="badge bg-success small">✓ Aprovado</span>
+                            {% elif rf.resultado == 'APROVADO_COM_CORRECAO' %}<span class="badge bg-warning text-dark small">⚠ Condicional</span>
+                            {% elif rf.resultado == 'REPROVADO' %}<span class="badge bg-danger small">✗ Reprovado</span>
+                            {% else %}<span class="badge bg-secondary small">-</span>{% endif %}
+                            </span>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="7" class="text-muted py-2">
+                            Nenhuma faixa associada ao instrumento.
+                            {% if exigir_certificado %}
+                            <div class="d-inline-flex align-items-center gap-2 ms-2">
+                                <label class="fw-bold text-dark mb-0" for="resultado_manual">Resultado <span class="text-danger">*</span></label>
+                                <select name="resultado" id="resultado_manual" class="form-select form-select-sm w-auto" required>
+                                    <option value="">Selecione...</option>
+                                    <option value="APROVADO_SEM_CORRECAO">Aprovado sem correção</option>
+                                    <option value="APROVADO_COM_CORRECAO">Aprovado com correção</option>
+                                    <option value="REPROVADO">Reprovado</option>
+                                </select>
+                            </div>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

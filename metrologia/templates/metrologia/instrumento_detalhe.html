@@ -1381,10 +1381,10 @@ function toggleEditOcorrencia(id) {
 <!-- Modais de Visualização e Edição Rápida do Registro de Histórico de Calibração -->
 {% for item in historicos %}
 <div class="modal fade" id="modalVisualizarHistorico{{ item.id }}" tabindex="-1" aria-labelledby="modalVisualizarHistoricoLabel{{ item.id }}" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" style="max-height: 90vh;">
-        <form method="post" action="{% url 'salvar_edicao_historico_modal' item.id %}" enctype="multipart/form-data" class="modal-content border-0 shadow-lg rounded-4 overflow-hidden d-flex flex-column" style="max-height: 88vh;">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <form method="post" action="{% url 'salvar_edicao_historico_modal' item.id %}" enctype="multipart/form-data" class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
             {% csrf_token %}
-            <div class="modal-header bg-primary text-white p-3 px-4 flex-shrink-0">
+            <div class="modal-header bg-primary text-white py-2 px-3">
                 <div class="d-flex align-items-center gap-2">
                     <i class="bi bi-file-earmark-check-fill fs-5"></i>
                     <div>
@@ -1394,345 +1394,43 @@ function toggleEditOcorrencia(id) {
                         <small class="text-white-50">{{ instrumento.tag }} - {{ instrumento.descricao }}</small>
                     </div>
                 </div>
+                <div class="ms-auto me-3 d-flex align-items-center gap-1">
+                    {% if item.aguardando_certificado %}<span class="badge bg-secondary" title="O resultado só é definido após receber o certificado">⏳ Aguardando certificado</span>{% elif item.resultado == 'APROVADO_SEM_CORRECAO' %}<span class="badge bg-success">Aprovado sem Correção</span>{% elif item.resultado == 'APROVADO_COM_CORRECAO' %}<span class="badge bg-warning text-dark">Aprovado com Correção</span>{% elif item.resultado == 'REPROVADO' %}<span class="badge bg-danger">Reprovado / Restrição</span>{% endif %}
+                    {% if item.certificado %}<a href="/metrologia/historico/{{ item.id }}/download/" download class="btn btn-sm btn-light py-0"><i class="bi bi-file-pdf"></i> PDF</a>{% endif %}
+                </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            
-            <div class="modal-body p-4 bg-light overflow-y-auto" style="overflow-y: auto; max-height: calc(88vh - 140px);">
-                    <!-- Card de Resumo do Status -->
-                    <div class="p-3 bg-white rounded-3 border mb-3 shadow-sm d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <div>
-                            <span class="text-muted small d-block">Resultado da Avaliação:</span>
-                            {% if item.aguardando_certificado %}<span class="badge bg-secondary" title="O resultado só é definido após receber o certificado">⏳ Aguardando certificado</span>{% elif item.resultado == 'APROVADO_SEM_CORRECAO' %}
-                                <span class="badge bg-success fs-6"><i class="bi bi-check-circle me-1"></i> Aprovado sem Correção</span>
-                            {% elif item.resultado == 'APROVADO_COM_CORRECAO' %}
-                                <span class="badge bg-warning text-dark fs-6"><i class="bi bi-exclamation-triangle me-1"></i> Aprovado com Correção</span>
-                            {% elif item.resultado == 'REPROVADO' %}
-                                <span class="badge bg-danger fs-6"><i class="bi bi-x-circle me-1"></i> Reprovado / Restrição</span>
-                            {% else %}
-                                <span class="badge bg-secondary fs-6">{{ item.get_resultado_display|default:item.resultado }}</span>
-                            {% endif %}
-                        </div>
-                        <div>
-                            <span class="text-muted small d-block text-end">Certificado / Documento:</span>
-                            <div class="d-flex align-items-center gap-1 justify-content-end flex-wrap">
-                                {% if item.certificado %}
-                                    <a href="/metrologia/historico/{{ item.id }}/download/" download class="btn btn-sm btn-outline-primary fw-semibold">
-                                        <i class="bi bi-file-pdf me-1"></i> Baixar PDF
-                                    </a>
-                                {% endif %}
-                                {% if item.link_certificado %}
-                                    <a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success fw-semibold" title="Abrir link do certificado">
-                                        <i class="bi bi-box-arrow-up-right me-1"></i> Acessar Link
-                                    </a>
-                                {% endif %}
-                                {% if not item.certificado and not item.link_certificado %}
-                                    <span class="badge bg-light text-muted border">Nenhum anexo ou link</span>
-                                {% endif %}
-                            </div>
-                        </div>
-                    </div>
 
-                    <!-- Grid de Informações Gerais (Editáveis) -->
-                    <div class="card border-0 shadow-sm rounded-3 mb-3">
-                        <div class="card-body p-3">
-                            <h6 class="fw-bold text-dark border-bottom pb-2 mb-3"><i class="bi bi-info-circle text-primary me-1"></i> Informações Gerais</h6>
-                            <div class="row g-2">
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label small text-muted mb-1 fw-bold">Data da Calibração <span class="text-danger">*</span></label>
-                                    <input type="date" name="data_calibracao" class="form-control form-control-sm rounded-3" value="{{ item.data_calibracao|date:'Y-m-d' }}" required>
-                                </div>
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label small text-muted mb-1 fw-bold">Próxima Calibração</label>
-                                    <input type="date" name="proxima_calibracao" class="form-control form-control-sm rounded-3" value="{{ item.proxima_calibracao|date:'Y-m-d' }}">
-                                </div>
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label small text-muted mb-1 fw-bold">Nº do Certificado</label>
-                                    <input type="text" name="numero_certificado" class="form-control form-control-sm rounded-3 font-monospace" value="{{ item.numero_certificado|default:'' }}" placeholder="Ex: CERT-12345">
-                                </div>
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label small text-muted mb-1 fw-bold">Tipo de Calibração</label>
-                                    <select name="tipo_calibracao" class="form-select form-select-sm rounded-3">
-                                        <option value="EXTERNA" {% if item.tipo_calibracao == 'EXTERNA' %}selected{% endif %}>Externa (Fornecedor)</option>
-                                        <option value="INTERNA" {% if item.tipo_calibracao == 'INTERNA' %}selected{% endif %}>Interna (Empresa)</option>
-                                        <option value="IN_LOCO" {% if item.tipo_calibracao == 'IN_LOCO' %}selected{% endif %}>In Loco</option>
-                                    </select>
-                                </div>
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label small text-muted mb-1 fw-bold">Laboratório / Fornecedor</label>
-                                    <input type="text" name="fornecedor" class="form-control form-control-sm rounded-3" value="{{ item.fornecedor|default:'' }}" placeholder="Ex: TRESCAL, RBC...">
-                                </div>
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label small text-muted mb-1 fw-bold">Responsável Técnico</label>
-                                    <input type="text" name="responsavel" class="form-control form-control-sm rounded-3" value="{{ item.responsavel|default:'' }}" placeholder="Nome do técnico">
-                                </div>
-                                <div class="col-12 col-md-6 pt-2">
-                                    <div class="form-check form-switch">
-                                        <input class="form-check-input" type="checkbox" name="tem_selo_rbc" id="tem_selo_rbc_{{ item.id }}" {% if item.tem_selo_rbc %}checked{% endif %}>
-                                        <label class="form-check-label small fw-bold text-dark" for="tem_selo_rbc_{{ item.id }}">Possui Selo RBC Acreditado?</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-md-6">
-                                    <label class="form-label small text-muted mb-1 fw-bold">Anexar/Trocar PDF do Certificado</label>
-                                    <input type="file" name="certificado" accept="application/pdf" class="form-control form-control-sm rounded-3">
-                                </div>
-                                <div class="col-12">
-                                    <label class="form-label small text-muted mb-1 fw-bold"><i class="bi bi-link-45deg text-primary"></i> Link Externo do Certificado / Nuvem (Drive, Dropbox, etc.)</label>
-                                    <div class="input-group input-group-sm">
-                                        <span class="input-group-text bg-white"><i class="bi bi-globe2 text-muted"></i></span>
-                                        <input type="url" name="link_certificado" id="input_link_cert_{{ item.id }}" class="form-control form-control-sm" value="{{ item.link_certificado|default:'' }}" placeholder="https://drive.google.com/... ou https://...">
-                                        <button type="button" class="btn btn-outline-primary btn-sm rounded-end-3 px-2.5 fw-semibold d-flex align-items-center gap-1" onclick="const url = document.getElementById('input_link_cert_{{ item.id }}').value.trim(); if(url){ window.open(url.startsWith('http') ? url : 'https://' + url, '_blank'); } else { alert('Por favor, digite um link primeiro.'); }" title="Abrir link do certificado em nova aba">
-                                            <i class="bi bi-box-arrow-up-right"></i>
-                                            <span>Acessar</span>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div class="col-12 mt-2">
-                                    <label class="form-label small text-muted mb-1 fw-bold">Observações</label>
-                                    <textarea name="observacoes" class="form-control form-control-sm rounded-3" rows="2" placeholder="Observações pertinentes à calibração...">{{ item.observacoes|default:'' }}</textarea>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+            <div class="modal-body p-3 bg-light">
+                {% include 'metrologia/_historico_modal_corpo.html' with item=item %}
+            </div>
 
-                    <!-- Tabela de Resultados por Faixa de Medição (Com campos de Erro e Incerteza) -->
-                    <div class="card border-0 shadow-sm rounded-3">
-                        <div class="card-body p-3">
-                            <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
-                                <h6 class="fw-bold text-dark mb-0"><i class="bi bi-table text-info me-1"></i> Faixas de Medição & Resultados</h6>
-                                <small class="text-muted"><i class="bi bi-info-circle"></i> Preencha o <strong>Erro</strong> e <strong>Incerteza</strong> de cada faixa.</small>
-                            </div>
-                            <div class="table-responsive">
-                                <table class="table table-sm table-bordered table-hover mb-0 text-center align-middle" style="font-size: 0.85rem;">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th class="text-start" style="min-width: 100px;">Faixa<br><small class="fw-normal text-muted">(Min - Máx)</small></th>
-                                            <th style="width: 100px;">Tolerância (Tol)</th>
-                                            <th style="width: 130px;" class="bg-primary-subtle text-primary fw-bold">Erro (E)</th>
-                                            <th style="width: 130px;" class="bg-primary-subtle text-primary fw-bold">Incerteza (U)</th>
-                                            <th style="width: 100px;">EME (|E+U|)</th>
-                                            <th style="width: 100px;">EMA</th>
-                                            <th style="width: 120px;">Resultado</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {% for rf in item.resultados_faixa.all %}
-                                        <tr>
-                                            <td class="text-start fw-bold" style="line-height: 1.2;">
-                                                {{ rf.valor_minimo }}<br>
-                                                <small class="text-muted fw-normal">a</small><br>
-                                                {{ rf.valor_maximo }} {{ rf.faixa.unidade.nome|default:"" }}
-                                            </td>
-                                            <td class="clickable-calculo" id="tol_cell_{{ rf.id }}" data-rfid="{{ rf.id }}" style="cursor: pointer;" title="Clique para calcular/atualizar EMA e EME">
-                                                <span class="text-muted" id="tol_text_{{ rf.id }}">± {{ rf.tolerancia|default:rf.faixa.tolerancia_mais_menos|default:"-" }}</span>
-                                            </td>
-                                            <td class="p-1">
-                                                <input type="number" step="0.0001"
-                                                    id="erro_faixa_{{ rf.id }}"
-                                                    name="erro_faixa_{{ rf.id }}"
-                                                    data-rfid="{{ rf.id }}"
-                                                    data-field="erro"
-                                                    class="form-control form-control-sm text-center fw-bold rounded-2 border-primary campo-eme"
-                                                    value="{{ rf.erro|stringformat:'.4f'|default:'' }}"
-                                                    placeholder="0.0000">
-                                            </td>
-                                            <td class="p-1">
-                                                <input type="number" step="0.0001" min="0"
-                                                    id="incerteza_faixa_{{ rf.id }}"
-                                                    name="incerteza_faixa_{{ rf.id }}"
-                                                    data-rfid="{{ rf.id }}"
-                                                    data-field="incerteza"
-                                                    class="form-control form-control-sm text-center fw-bold rounded-2 border-primary campo-eme"
-                                                    value="{{ rf.incerteza|stringformat:'.4f'|default:'' }}"
-                                                    placeholder="0.0000">
-                                            </td>
-                                            <td class="fw-bold text-secondary clickable-calculo" id="eme_display_{{ rf.id }}" data-rfid="{{ rf.id }}"
-                                                data-tol="{{ rf.tolerancia|default:rf.faixa.tolerancia_mais_menos|default:'' }}" style="cursor: pointer;" title="Clique para calcular/atualizar EMA e EME">
-                                                {% if rf.eme %}{{ rf.eme|stringformat:'.4f' }}{% else %}-{% endif %}
-                                            </td>
-                                            <td class="text-muted clickable-calculo fw-bold font-monospace" id="ema_display_{{ rf.id }}" data-rfid="{{ rf.id }}" style="cursor: pointer;" title="Clique para calcular/atualizar EMA e EME">
-                                                {% if rf.ema %}{{ rf.ema|stringformat:'.4f' }}{% else %}-{% endif %}
-                                            </td>
-                                            <td>
-                                                <span id="resultado_badge_{{ rf.id }}">
-                                                {% if rf.resultado == 'APROVADO_SEM_CORRECAO' %}
-                                                    <span class="badge bg-success small">✓ Aprovado</span>
-                                                {% elif rf.resultado == 'APROVADO_COM_CORRECAO' %}
-                                                    <span class="badge bg-warning text-dark small">⚠ Condicional</span>
-                                                {% elif rf.resultado == 'REPROVADO' %}
-                                                    <span class="badge bg-danger small">✗ Reprovado</span>
-                                                {% else %}
-                                                    <span class="badge bg-secondary small">-</span>
-                                                {% endif %}
-                                                </span>
-                                            </td>
-                                        </tr>
-                                        {% empty %}
-                                        <tr>
-                                            <td colspan="7" class="text-muted py-3">Nenhuma faixa associada ao instrumento.</td>
-                                        </tr>
-                                        {% endfor %}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
+            <div class="modal-footer bg-white py-2 px-3 d-flex justify-content-between">
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal">Fechar</button>
+                    {% if can_remover_historico %}
+                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold" onclick="if(confirm('Tem certeza que deseja remover este registro do histórico permanentemente? Esta ação não poderá ser desfeita.')) { document.getElementById('formExcluirHistoricoModal{{ item.id }}').submit(); }">
+                            <i class="bi bi-trash me-1"></i> Excluir Registro
+                        </button>
+                    {% endif %}
                 </div>
-
-                <!-- Rodapé do Modal com Botões de Ação -->
-                <div class="modal-footer bg-white p-3 px-4 d-flex justify-content-between flex-shrink-0">
-                    <div class="d-flex align-items-center gap-2">
-                        <button type="button" class="btn btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Fechar</button>
-                        {% if can_remover_historico %}
-                            <button type="button" class="btn btn-outline-danger rounded-pill px-3 fw-semibold" onclick="if(confirm('Tem certeza que deseja remover este registro do histórico permanentemente? Esta ação não poderá ser desfeita.')) { document.getElementById('formExcluirHistoricoModal{{ item.id }}').submit(); }">
-                                <i class="bi bi-trash me-1"></i> Excluir Registro
-                            </button>
-                        {% endif %}
-                    </div>
-                    <div class="d-flex gap-2">
-                        {% if can_editar_historico %}
-                            <a href="{% url 'editar_historico_calibracao' item.id %}" class="btn btn-outline-primary rounded-pill px-3 fw-semibold" title="Abrir em página completa com carimbo e padrões">
-                                <i class="bi bi-arrows-fullscreen me-1"></i> Edição Avançada
-                            </a>
-                            <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm">
-                                <i class="bi bi-check2-circle me-1"></i> Salvar Alterações
-                            </button>
-                        {% endif %}
-                    </div>
-                </div>
+                {% if can_editar_historico %}
+                    <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold shadow-sm">
+                        <i class="bi bi-check2-circle me-1"></i> Salvar Alterações
+                    </button>
+                {% endif %}
+            </div>
+        </form>
+        {% if can_remover_historico %}
+            <form id="formExcluirHistoricoModal{{ item.id }}" method="post" action="/metrologia/historico/{{ item.id }}/remover/" class="d-none">
+                {% csrf_token %}
             </form>
-            {% if can_remover_historico %}
-                <form id="formExcluirHistoricoModal{{ item.id }}" method="post" action="/metrologia/historico/{{ item.id }}/remover/" class="d-none">
-                    {% csrf_token %}
-                </form>
-            {% endif %}
-        </div>
+        {% endif %}
     </div>
 </div>
 {% endfor %}
 
-<script>
-(function () {
-    "use strict";
-
-    function extrairTolerancia(rfId) {
-        const emeCell = document.getElementById('eme_display_' + rfId);
-        let raw = emeCell ? (emeCell.dataset.tol || '') : '';
-        
-        if (!raw) {
-            const tolText = document.getElementById('tol_text_' + rfId);
-            if (tolText) raw = tolText.textContent || '';
-        }
-        
-        // Trata vírgula e caracteres como ±, espaços, etc.
-        raw = String(raw).replace('±', '').replace(/\s+/g, '').replace(',', '.');
-        const match = raw.match(/[-+]?\d*\.?\d+/);
-        if (match) {
-            return Math.abs(parseFloat(match[0]));
-        }
-        return NaN;
-    }
-
-    function calcularEme(rfId) {
-        if (!rfId) return;
-        const erroInput = document.getElementById('erro_faixa_' + rfId);
-        const incInput  = document.getElementById('incerteza_faixa_' + rfId);
-        const emeCell   = document.getElementById('eme_display_' + rfId);
-        const emaCell   = document.getElementById('ema_display_' + rfId);
-        const badgeCell = document.getElementById('resultado_badge_' + rfId);
-        if (!emeCell) return;
-
-        // Calcular EMA = Tol * 2 / 4
-        const tol = extrairTolerancia(rfId);
-        const ema = !isNaN(tol) ? (tol * 2 / 4) : NaN;
-
-        // Exibir EMA
-        if (emaCell) {
-            if (!isNaN(ema)) {
-                emaCell.textContent = ema.toFixed(4);
-                emaCell.classList.remove('text-muted');
-                emaCell.classList.add('text-primary');
-            } else {
-                emaCell.textContent = '-';
-            }
-        }
-
-        const erroStr = erroInput ? String(erroInput.value).replace(',', '.').trim() : '';
-        const incStr  = incInput ? String(incInput.value).replace(',', '.').trim() : '';
-
-        const erroVal = erroStr !== '' ? parseFloat(erroStr) : NaN;
-        const incVal  = incStr !== '' ? parseFloat(incStr) : NaN;
-
-        if (isNaN(erroVal) || isNaN(incVal)) {
-            emeCell.textContent = '-';
-            if (badgeCell) badgeCell.innerHTML = '<span class="badge bg-secondary small">-</span>';
-            return;
-        }
-
-        // EME = |E + U|
-        const eme = Math.abs(erroVal + incVal);
-        emeCell.textContent = eme.toFixed(4);
-
-        // Preview de resultado: EME vs EMA
-        if (!isNaN(ema) && badgeCell) {
-            if (eme > (ema * 3)) {
-                // EME > EMA*3 → REPROVADO
-                badgeCell.innerHTML = '<span class="badge bg-danger small">✗ Reprovado</span>';
-                emeCell.className = emeCell.className.replace(/text-\w+/g, '') + ' text-danger';
-            } else if (eme <= ema) {
-                // EME <= EMA → APROVADO SEM CORREÇÃO
-                badgeCell.innerHTML = '<span class="badge bg-success small">✓ Aprovado</span>';
-                emeCell.className = emeCell.className.replace(/text-\w+/g, '') + ' text-success';
-            } else {
-                // EMA < EME <= EMA*3 → APROVADO COM CORREÇÃO
-                badgeCell.innerHTML = '<span class="badge bg-warning text-dark small">⚠ Condicional</span>';
-                emeCell.className = emeCell.className.replace(/text-\w+/g, '') + ' text-warning';
-            }
-        }
-    }
-
-    // Recalcula todas as faixas da página/modais
-    function recalcularTodasFaixas() {
-        document.querySelectorAll('.campo-eme[data-field="erro"]').forEach(function (el) {
-            if (el.dataset.rfid) {
-                calcularEme(el.dataset.rfid);
-            }
-        });
-    }
-
-    // 1. Ao digitar no Erro ou Incerteza
-    document.addEventListener('input', function (e) {
-        if (e.target && e.target.classList.contains('campo-eme')) {
-            calcularEme(e.target.dataset.rfid);
-        }
-    });
-
-    // 2. Ao clicar na célula de Tolerância (Tol), EMA ou EME
-    document.addEventListener('click', function (e) {
-        const target = e.target.closest('.clickable-calculo');
-        if (target && target.dataset.rfid) {
-            calcularEme(target.dataset.rfid);
-            // Feedback visual sutil de clique
-            target.classList.add('table-primary');
-            setTimeout(function() {
-                target.classList.remove('table-primary');
-            }, 300);
-        }
-    });
-
-    // 3. Ao abrir qualquer modal de calibração
-    document.addEventListener('shown.bs.modal', function () {
-        recalcularTodasFaixas();
-    });
-
-    // 4. No carregamento inicial do DOM
-    document.addEventListener('DOMContentLoaded', function () {
-        recalcularTodasFaixas();
-    });
-
-    // Executa imediatamente para garantir
-    recalcularTodasFaixas();
-})();
-</script>
+{% include 'metrologia/_historico_calculo_script.html' %}
 
 {% include 'metrologia/_modal_editar_instrumento.html' with refresh_ids='instrumento-cabecalho,instrumento-lateral' %}
 

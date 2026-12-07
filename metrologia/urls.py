@@ -90,6 +90,7 @@ urlpatterns = [
     path('pendencias-cotacao/', views.pendencias_cotacao, name='pendencias_cotacao'),
     path('pendencias-cotacao/<int:pk>/tratar/', views.pendencia_tratar, name='pendencia_tratar'),
     path('atendimentos/<int:pk>/desconsiderar/', views.atendimento_desconsiderar, name='atendimento_desconsiderar'),
+    path('atendimentos/<int:pk>/certificado-form/', views.atendimento_certificado_form, name='atendimento_certificado_form'),
     path('atendimentos/<int:pk>/associar-certificado/', views.atendimento_associar_certificado, name='atendimento_associar_certificado'),
     path('certificados/receber-massa/', views.certificados_receber_massa, name='certificados_receber_massa'),
     path('api/atendimento/atualizar-cotacao/', views.atendimento_atualizar_cotacao, name='atendimento_atualizar_cotacao'),

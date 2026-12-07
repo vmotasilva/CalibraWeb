@@ -203,8 +203,11 @@ class AssociarCertificadoTests(TestCase):
         self._salvar("NO_LOCAL", ["RC-01", "RC-02"], {"data_realizada": "2026-11-17"})
         html = self.client.get(url).content.decode()
         self.assertEqual(html.count("abrirAssociarCertificado("), 2 + 1)
-        self.assertIn('name="numero_certificado"', html)
-        self.assertIn('name="resultado"', html)
+        self.assertIn('id="modalCertificado"', html)          # corpo do modal é carregado sob demanda
+        r = self.client.get(reverse("metrologia:atendimento_certificado_form", args=[self.atends["RC-01"].id]))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'name="numero_certificado"')
+        self.assertContains(r, "Faixas de Medição")
 
     def test_laboratorio_com_retorno_realizado_tem_o_botao(self):
         self._preparar()
