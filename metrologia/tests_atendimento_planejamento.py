@@ -280,6 +280,24 @@ class AssociarCertificadoTests(TestCase):
                          ("I02AC548", "https://drive.google.com/x", "TRANSDUTOR DE TORQUE", "GK258A26 (TRESCAL)", "2027-04-30"))
         self.assertEqual([(x.nome, str(x.validade)) for x in h.lista_auxiliares], [("P-159/26", "2027-01-31")])
 
+    def test_pdf_do_certificado_e_gravado_ao_associar(self):
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from metrologia.models import HistoricoCalibracao
+        self._preparar()
+        self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            r = self.client.post(
+                reverse("metrologia:atendimento_associar_certificado", args=[self.atends["RC-01"].id]),
+                {"numero_certificado": "C-9", "resultado": "APROVADO_SEM_CORRECAO", "tem_selo_rbc": "on",
+                 "criterio_resultado": "FAIXA_TRABALHO",
+                 "certificado": SimpleUploadedFile("cert.pdf", b"%PDF-1.4 teste", content_type="application/pdf")})
+            self.assertEqual(r.status_code, 302)
+            h = HistoricoCalibracao.objects.get()
+            self.assertTrue(h.certificado)
+            self.assertEqual(h.certificado.read(), b"%PDF-1.4 teste")
+
     def test_realizado_sem_registro_cria_o_historico_ao_associar(self):
         from metrologia.models import HistoricoCalibracao
         self._preparar()
