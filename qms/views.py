@@ -495,8 +495,17 @@ def anexar_certificado_historico_view(request, historico_id):
     if request.method == 'POST':
         if 'certificado' in request.FILES:
             historico.certificado = request.FILES['certificado']
+            # novo anexo substitui o atual e zera o carimbo anterior (precisa carimbar de novo)
+            historico.certificado_carimbado = None
+            historico.certificado_validado = False
             historico.save()
             messages.success(request, 'Certificado anexado com sucesso.')
+        else:
+            messages.error(request, 'Selecione o arquivo PDF do certificado.')
+        nxt = request.POST.get('next') or ''
+        from django.utils.http import url_has_allowed_host_and_scheme
+        if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+            return redirect(nxt)
         return redirect('visualizar_historico_calibracao', historico_id=historico_id)
     
     # Get measurement ranges for this instrument
@@ -786,11 +795,10 @@ def aplicar_carimbo_certificado_view(request, historico_id):
             logger.info(f"🔄 Saving stamped PDF to model...")
             # Save to model
             filename = f"certificado_carimbado_{historico_id}.pdf"
-            historico.certificado_carimbado.save(
-                filename,
-                ContentFile(stamped_buffer.read()),
-                save=True
-            )
+            dados_carimbados = stamped_buffer.read()
+            historico.certificado_carimbado.save(filename, ContentFile(dados_carimbados), save=True)
+            # a versão carimbada passa a ser o anexo atual do registro
+            historico.certificado.save(f"certificado_{historico_id}.pdf", ContentFile(dados_carimbados), save=True)
             logger.info(f"✅ File saved to field: {historico.certificado_carimbado.name}")
             
             historico.certificado_validado = True

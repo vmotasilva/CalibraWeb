@@ -317,6 +317,25 @@ class AssociarCertificadoTests(TestCase):
             self.assertEqual(r.context["tipo"], "original")
             self.assertContains(r, "get_certificado_bytes" if False else f"/metrologia/historico/{h.id}/certificado-bytes/")
             self.assertContains(r, "Carimbo de validação")
+            # carimbar: a versão carimbada substitui o anexo atual; novo anexo zera o carimbo
+            from io import BytesIO
+            from reportlab.pdfgen import canvas
+            buf = BytesIO(); c = canvas.Canvas(buf); c.drawString(50, 750, "cert"); c.save()
+            h.certificado.save("c.pdf", __import__("django.core.files.base", fromlist=["ContentFile"]).ContentFile(buf.getvalue()))
+            antes = h.certificado.name
+            self.client.post(reverse("aplicar_carimbo_certificado", args=[h.id]),
+                             {"resultado": "APROVADO_SEM_CORRECAO", "data_validacao": "2026-12-07", "nome_validador": "X",
+                              "carimbo_x": "100", "carimbo_y": "100", "carimbo_page": "1",
+                              "carimbo_pdf_width": "595", "carimbo_pdf_height": "842"})
+            h.refresh_from_db()
+            self.assertTrue(h.certificado_validado and h.certificado_carimbado)
+            self.assertNotEqual(h.certificado.name, antes)
+            self.assertEqual(h.certificado.read(), h.certificado_carimbado.read())
+            self.client.post(reverse("anexar_certificado_historico", args=[h.id]),
+                             {"certificado": SimpleUploadedFile("n.pdf", buf.getvalue(), content_type="application/pdf")})
+            h.refresh_from_db()
+            self.assertFalse(h.certificado_validado)
+            self.assertFalse(h.certificado_carimbado)
             # na tela da cotação aparece o link de visualização
             html = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
             self.assertIn(reverse("visualizar_certificado", args=[h.id]), html)

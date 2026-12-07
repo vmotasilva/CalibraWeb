@@ -968,7 +968,7 @@ def visualizar_certificado_view(request, historico_id):
         return redirect('detalhe_instrumento', instrumento_id=historico.instrumento_id or 1)
     tipo = request.GET.get('tipo')
     if tipo not in ('original', 'carimbado'):
-        tipo = 'carimbado' if historico.certificado_carimbado else 'original'
+        tipo = 'original'   # o anexo atual já é a versão carimbada quando houver carimbo
     if tipo == 'carimbado' and not historico.certificado_carimbado:
         tipo = 'original'
     if tipo == 'original' and not historico.certificado:
@@ -1795,6 +1795,8 @@ def aplicar_edicao_historico_modal(request, hist):
         hist.link_certificado = post.get('link_certificado', '').strip() or None
     if 'certificado' in request.FILES:
         hist.certificado = request.FILES['certificado']
+        hist.certificado_carimbado = None      # novo anexo substitui o atual e zera o carimbo
+        hist.certificado_validado = False
     hist.save()
 
     aplicar_padroes_historico(request, hist)
