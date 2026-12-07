@@ -184,21 +184,103 @@ def contagens_por_categoria(incluir_inativos=False, so_ultima=True):
     return total
 
 
-def pendencias_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
+def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
     """
-    Pendências de uma categoria (id, ou ``None`` = instrumentos sem categoria), agrupadas por
-    instrumento: ``[{'tag', 'descricao', 'itens': [{'tipo', 'rotulo', 'pk', 'registro', 'campo'}]}]``.
+    Lista simples das pendências de uma categoria (id, ``None`` = sem categoria). Cada item:
+    ``tag``, ``instrumento`` (descrição), ``certificado``/``data`` (vazios nas pendências de
+    cadastro), ``tipo``/``rotulo``/``ordem_tipo``, ``pk``, ``campo`` e ``registro``.
     """
-    grupos = {}
-    for tipo, (rotulo, nivel, campo) in TIPOS.items():
+    itens = []
+    for n, (tipo, (rotulo, nivel, campo)) in enumerate(TIPOS.items()):
         qs = _filtrar(queryset(tipo, incluir_inativos, so_ultima), nivel, categoria)
         for o in qs:
             tag, desc, _ = descrever(tipo, o)
-            inst = o if nivel == 'instrumento' else (o.historico.instrumento if nivel == 'resultado' else o.instrumento)
-            g = grupos.setdefault(tag, {'tag': tag, 'descricao': inst.descricao, 'itens': []})
-            g['itens'].append({'tipo': tipo, 'rotulo': rotulo, 'pk': o.pk, 'campo': campo,
-                               'registro': '' if nivel == 'instrumento' else desc})
+            hist = o if nivel == 'calibracao' else (o.historico if nivel == 'resultado' else None)
+            inst = o if nivel == 'instrumento' else (hist.instrumento if hist else o.instrumento)
+            itens.append({
+                'tag': tag, 'instrumento': inst.descricao,
+                'certificado': hist.numero_certificado if hist else '',
+                'data': hist.data_calibracao if hist else None,
+                'tipo': tipo, 'rotulo': rotulo, 'ordem_tipo': n, 'pk': o.pk, 'campo': campo,
+                'registro': '' if nivel == 'instrumento' else desc})
+    return itens
+
+
+def pendencias_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
+    """Pendências de uma categoria agrupadas por instrumento (``[{'tag','descricao','itens'}]``)."""
+    grupos = {}
+    for i in itens_da_categoria(categoria, incluir_inativos, so_ultima):
+        g = grupos.setdefault(i['tag'], {'tag': i['tag'], 'descricao': i['instrumento'], 'itens': []})
+        g['itens'].append(i)
     return [grupos[t] for t in sorted(grupos)]
+
+
+# Camadas de agrupamento que o usuário pode empilhar, na ordem em que escolher
+CAMADAS = {'tag': 'Tag', 'certificado': 'Nº de certificado', 'tipo': 'Tipo de pendência'}
+
+
+def ordem_valida(texto):
+    """'tag,tipo' -> ['tag', 'tipo'] (só camadas conhecidas, sem repetir, na ordem dada)."""
+    saida = []
+    for parte in (texto or '').split(','):
+        parte = parte.strip()
+        if parte in CAMADAS and parte not in saida:
+            saida.append(parte)
+    return saida
+
+
+def _chave_camada(camada, i):
+    if camada == 'tag':
+        return (i['tag'],)
+    if camada == 'tipo':
+        return (i['ordem_tipo'],)
+    # certificado: mais recente primeiro; pendências de cadastro (sem certificado) por último
+    if not i['certificado'] and not i['data']:
+        return (1, 0, '')
+    return (0, -(i['data'].toordinal() if i['data'] else 0), i['certificado'])
+
+
+def _titulo_camada(camada, i):
+    if camada == 'tag':
+        return f"{i['tag']} — {i['instrumento']}"
+    if camada == 'tipo':
+        return i['rotulo']
+    if not i['certificado'] and not i['data']:
+        return 'Sem certificado (cadastro do instrumento / faixa)'
+    quando = f" — {i['data']:%d/%m/%Y}" if i['data'] else ''
+    return f"Certificado {i['certificado']}{quando}"
+
+
+def agrupar(itens, ordem):
+    """
+    Monta a lista de linhas para exibir, com cabeçalhos aninhados nas camadas de ``ordem``
+    (a 1ª camada é o degrau mais externo). Devolve
+    ``[{'tipo_linha': 'cabecalho', 'nivel', 'titulo', 'qtd'} | {'tipo_linha': 'item', 'nivel', 'item'}]``.
+    Dentro do último degrau os itens saem por tag, certificado e tipo.
+    """
+    restantes = [c for c in ('tag', 'certificado', 'tipo') if c not in ordem]
+    sequencia = list(ordem) + restantes
+
+    def chave(i):
+        return tuple(_chave_camada(c, i) for c in sequencia)
+
+    ordenados = sorted(itens, key=chave)
+    contagem = {}
+    for i in ordenados:
+        for n in range(1, len(ordem) + 1):
+            k = tuple(chave(i)[:n])
+            contagem[k] = contagem.get(k, 0) + 1
+
+    linhas, anterior = [], None
+    for i in ordenados:
+        c = chave(i)
+        for n, camada in enumerate(ordem):
+            if anterior is None or c[:n + 1] != anterior[:n + 1]:
+                linhas.append({'tipo_linha': 'cabecalho', 'nivel': n, 'camada': camada,
+                               'titulo': _titulo_camada(camada, i), 'qtd': contagem[tuple(c[:n + 1])]})
+        linhas.append({'tipo_linha': 'item', 'nivel': len(ordem), 'item': i})
+        anterior = c
+    return linhas
 
 
 # ---------------------------------------------------------------------------------------------

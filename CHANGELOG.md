@@ -12,6 +12,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 Alterações que ainda não foram lançadas em uma versão oficial.
 
 ### ✨ Adicionado (Metrologia — pendências de preenchimento da planilha FOR.139)
+- **Camadas de agrupamento** na visão por categoria: o usuário escolhe Tag, Nº de certificado e/ou Tipo de pendência, na ordem em que clicar (1º = degrau mais externo); clicar de novo tira a camada e "Limpar" volta à lista simples. A escolha vai na URL e é mantida ao salvar.
 - **Aplicação por unidade de medida** (`AplicacaoUnidade`): equipamento com mais de uma unidade (ex.: termohigrômetro °C e %, luxímetro lux/dB/m·s⁻¹) passa a ter uma aplicação para cada unidade. A planilha FOR.139 usa a da unidade de cada linha, a importação da Tecnolens grava uma por unidade (em vez de só a última) e a tela de pendências pede uma por unidade. Instrumento de uma unidade continua com a aplicação geral.
 - **Restrição/Reprovação por unidade** na planilha: reprovar todas as faixas de °C é "Reprovado" para °C mesmo que as de % tenham passado (antes a conta misturava as unidades).
 - **Visão por categoria** na tela de pendências: escolhe-se a categoria do instrumento e todas as pendências dos instrumentos dela aparecem agrupadas por instrumento, para preencher na mesma tela.

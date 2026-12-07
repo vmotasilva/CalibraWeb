@@ -106,8 +106,11 @@ def _visao_categoria(request, inativos, so_ultima, qs_url):
     """Escolhe-se a categoria e todas as pendências dos seus instrumentos viram uma lista."""
     fonte = request.POST if request.method == 'POST' else request.GET
     cat = fonte.get('categoria', '')
+    # camadas de agrupamento: sem o parâmetro = só por tag; "ordem=" vazio = lista sem degraus
+    ordem = svc.ordem_valida(fonte.get('ordem')) if 'ordem' in fonte else ['tag']
+    ordem_qs = 'ordem=' + ','.join(ordem)
     categoria_id = None if cat == 'sem' else (int(cat) if cat.isdigit() else False)
-    url = f"{reverse('metrologia:pendencias_preenchimento')}?visao=categoria&{qs_url}"
+    url = f"{reverse('metrologia:pendencias_preenchimento')}?visao=categoria&{qs_url}&{ordem_qs}"
 
     if request.method == 'POST' and categoria_id is not False:
         gravados, erros = 0, []
@@ -141,8 +144,21 @@ def _visao_categoria(request, inativos, so_ultima, qs_url):
     ctx = {'visao': 'categoria', 'categorias': categorias, 'categoria': cat, 'inativos': inativos,
            'so_ultima': so_ultima, 'qs_url': qs_url, 'total': sum(por_cat.values()),
            'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES}
+    ctx.update({'ordem': ordem, 'ordem_qs': ordem_qs, 'camadas': _botoes_camadas(ordem)})
     if categoria_id is not False:
-        grupos = svc.pendencias_da_categoria(categoria_id, inativos, so_ultima)
-        ctx.update({'grupos': grupos, 'qtd_itens': sum(len(g['itens']) for g in grupos),
+        itens = svc.itens_da_categoria(categoria_id, inativos, so_ultima)
+        ctx.update({'linhas': svc.agrupar(itens, ordem), 'qtd_itens': len(itens),
+                    'qtd_instrumentos': len({i['tag'] for i in itens}),
                     'nome_categoria': next((c['nome'] for c in categorias if str(c['id']) == cat), '')})
     return render(request, 'metrologia/pendencias_preenchimento.html', ctx)
+
+
+def _botoes_camadas(ordem):
+    """Botões das camadas: clicar acrescenta ao fim da ordem; clicar de novo remove."""
+    botoes = []
+    for chave, rotulo in svc.CAMADAS.items():
+        nova = [c for c in ordem if c != chave] if chave in ordem else ordem + [chave]
+        botoes.append({'chave': chave, 'rotulo': rotulo,
+                       'posicao': ordem.index(chave) + 1 if chave in ordem else 0,
+                       'qs': 'ordem=' + ','.join(nova)})
+    return botoes
