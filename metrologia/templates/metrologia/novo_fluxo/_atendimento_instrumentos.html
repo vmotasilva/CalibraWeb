@@ -48,7 +48,10 @@
                     {% with h=historicos_por_item|dict_get:a.item_cotacao_id %}
                         {% if h and not h.aguardando_certificado %}
                             <button type="button" class="badge bg-success align-middle border-0" title="Certificado {{ h.numero_certificado }} · {{ h.get_resultado_display }} — clique para ver/editar o que foi preenchido"
-                                    onclick="abrirAssociarCertificado({{ a.id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}', true)"><i class="bi bi-patch-check"></i> {{ h.numero_certificado }}</button>{% if h.certificado or h.certificado_carimbado %}
+                                    onclick="abrirAssociarCertificado({{ a.id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}', true)"><i class="bi bi-patch-check"></i> {{ h.numero_certificado }}</button>
+                            {% if h.resultado == 'REPROVADO' %}<span class="badge bg-danger align-middle" title="Calibração reprovada: requer ação e ocorrência de tratativa"><i class="bi bi-x-octagon"></i> Reprovado</span>
+                            {% elif h.resultado == 'APROVADO_COM_CORRECAO' %}<span class="badge bg-warning text-dark align-middle" title="Aprovado com correção"><i class="bi bi-exclamation-triangle"></i> Com correção</span>
+                            {% else %}<span class="badge bg-success-subtle text-success border align-middle" title="Aprovado sem correção"><i class="bi bi-check2"></i> Aprovado</span>{% endif %}{% if h.certificado or h.certificado_carimbado %}
                             <a href="{% url 'visualizar_certificado' h.id %}?voltar={{ request.get_full_path|urlencode }}" class="btn btn-sm btn-outline-primary py-0 px-1" title="Visualizar certificado{% if h.certificado_carimbado %} (carimbado){% endif %} e aplicar carimbo"><i class="bi bi-file-earmark-pdf"></i>{% if h.certificado_carimbado %}<i class="bi bi-patch-check-fill text-success"></i>{% endif %}</a>
                             {% endif %}
                         {% elif h or tipo == 'NO_LOCAL' and a.data_realizada or tipo == 'NO_LABORATORIO' and a.data_retorno %}
@@ -59,10 +62,12 @@
                         {% endif %}
                     {% endwith %}
                     {% endif %}
-                    <button type="button" class="btn btn-sm btn-outline-warning" title="Abrir ocorrência para {{ a.item_solicitacao.instrumento.tag }}"
-                            onclick="abrirOcorrenciaAtendimento({{ a.item_solicitacao.instrumento_id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}', {{ a.id }})">
+                    {% with hr=historicos_por_item|dict_get:a.item_cotacao_id %}
+                    <button type="button" class="btn btn-sm {% if hr and hr.resultado == 'REPROVADO' and not hr.aguardando_certificado and not a.desconsiderado %}btn-warning fw-bold{% else %}btn-outline-warning{% endif %}" title="{% if hr and hr.resultado == 'REPROVADO' and not hr.aguardando_certificado %}Calibração REPROVADA: registre a ocorrência de tratativa{% else %}Abrir ocorrência para {{ a.item_solicitacao.instrumento.tag }}{% endif %}"
+                            onclick="abrirOcorrenciaAtendimento({{ a.item_solicitacao.instrumento_id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}', {{ a.id }}{% if hr and hr.resultado == 'REPROVADO' and not hr.aguardando_certificado %}, '{{ hr.numero_certificado|escapejs }}'{% endif %})">
                         <i class="bi bi-exclamation-triangle"></i> Ocorrência
                     </button>
+                    {% endwith %}
                     <div class="form-check form-switch d-inline-block ms-2 align-middle mb-0" title="Desconsiderar este instrumento (exige justificativa)">
                         <input class="form-check-input" type="checkbox" role="switch" id="desc{{ a.id }}" {% if a.desconsiderado %}checked{% endif %}
                                onchange="alternarDesconsiderar(this, {{ a.id }}, '{{ a.item_solicitacao.instrumento.tag|escapejs }}')">

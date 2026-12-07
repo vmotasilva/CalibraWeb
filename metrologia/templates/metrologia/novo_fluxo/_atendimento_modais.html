@@ -49,7 +49,7 @@
                 <div class="alert alert-warning py-2 small">Instrumento: <strong id="ocAtTag" class="font-monospace"></strong></div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Tipo da ocorrência</label>
-                    <select name="tipo" class="form-select form-select-sm" required>
+                    <select name="tipo" id="ocAtTipo" class="form-select form-select-sm" required>
                         <option value="">Selecione...</option>
                         <option value="CALIBRACAO">Calibração</option>
                         <option value="VERIFICACAO">Verificação</option>
@@ -162,10 +162,12 @@ function abrirAssociarCertificado(atendimentoId, tag, editar) {
         .catch(e => { corpo.innerHTML = '<div class="alert alert-danger mb-0">' + e.message + '</div>'; });
 }
 
-function abrirOcorrenciaAtendimento(instrumentoId, tag, atendimentoId) {
+function abrirOcorrenciaAtendimento(instrumentoId, tag, atendimentoId, certReprovado) {
     document.getElementById('ocAtInstrumentoId').value = instrumentoId;
     document.getElementById('ocAtTag').textContent = tag;
-    document.getElementById('ocAtDescricao').value = 'Solicitação {{ solicitacao.numero|escapejs }} · Atendimento #' + atendimentoId + ': ';
+    document.getElementById('ocAtDescricao').value = 'Solicitação {{ solicitacao.numero|escapejs }} · Atendimento #' + atendimentoId + ': ' +
+        (certReprovado ? 'Calibração REPROVADA (certificado ' + certReprovado + '). Ação/tratativa: ' : '');
+    document.getElementById('ocAtTipo').value = certReprovado ? 'CALIBRACAO' : '';
     _abrirModal('modalOcorrenciaAtendimento');
 }
 

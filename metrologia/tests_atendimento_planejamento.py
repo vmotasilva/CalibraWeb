@@ -315,8 +315,16 @@ class AssociarCertificadoTests(TestCase):
             r = self.client.get(reverse("visualizar_certificado", args=[h.id]))
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.context["tipo"], "original")
+            html0 = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
+            self.assertNotIn("Calibração REPROVADA: registre a ocorrência", html0)
             self.assertContains(r, "get_certificado_bytes" if False else f"/metrologia/historico/{h.id}/certificado-bytes/")
             self.assertContains(r, "Carimbo de validação")
+            # reprovado: badge e botão de ocorrência em destaque na cotação
+            HistoricoCalibracao.objects.filter(pk=h.pk).update(resultado="REPROVADO")
+            html1 = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
+            self.assertIn("Reprovado</span>", html1)
+            self.assertIn("Calibração REPROVADA: registre a ocorrência", html1)
+            HistoricoCalibracao.objects.filter(pk=h.pk).update(resultado="APROVADO_SEM_CORRECAO")
             # carimbar: a versão carimbada substitui o anexo atual; novo anexo zera o carimbo
             from io import BytesIO
             from reportlab.pdfgen import canvas
