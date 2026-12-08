@@ -356,8 +356,9 @@ def modulo_laboratorio_view(request):
     return render(request, "laboratorio/modulo_laboratorio.html", context)
 
 
-def _filtrar_ocorrencias(request):
+def _filtrar_ocorrencias(request, params=None):
     """Aplica os filtros da listagem (querystring) e devolve (queryset, filtros, semana_inicio)."""
+    params = request.GET if params is None else params
     ocorrencias = OcorrenciaLaboratorio.objects.select_related(
         "categoria",
         "responsavel",
@@ -365,14 +366,14 @@ def _filtrar_ocorrencias(request):
         "maquina",
     )
     filtros = {
-        "q": (request.GET.get("q") or "").strip(),
-        "categoria": request.GET.get("categoria") or "",
-        "responsavel": request.GET.get("responsavel") or "",
-        "semana": request.GET.get("semana") or "",
-        "impacto": request.GET.get("impacto") or "",
-        "status": request.GET.get("status") or "",
-        "inicio": request.GET.get("inicio") or "",
-        "fim": request.GET.get("fim") or "",
+        "q": (params.get("q") or "").strip(),
+        "categoria": params.get("categoria") or "",
+        "responsavel": params.get("responsavel") or "",
+        "semana": params.get("semana") or "",
+        "impacto": params.get("impacto") or "",
+        "status": params.get("status") or "",
+        "inicio": params.get("inicio") or "",
+        "fim": params.get("fim") or "",
     }
 
     semana_inicio = _parse_week(filtros["semana"])
@@ -444,7 +445,22 @@ def ocorrencias_export_xlsx(request):
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
-    ocorrencias, _filtros, _semana = _filtrar_ocorrencias(request)
+    # O periodo da exportacao substitui os filtros de data da listagem (inicio/fim/semana).
+    params = request.GET.copy()
+    for chave in ("inicio", "fim", "semana"):
+        params.pop(chave, None)
+    ocorrencias, _filtros, _semana = _filtrar_ocorrencias(request, params)
+
+    # Periodo: traz tudo que esteve "ativo" em algum momento dele, ou seja, aberto dentro do periodo,
+    # encerrado dentro do periodo ou aberto antes e ainda sem encerramento/encerrado depois.
+    periodo_inicio = _parse_date(request.GET.get("periodo_inicio"))
+    periodo_fim = _parse_date(request.GET.get("periodo_fim"))
+    if periodo_inicio:
+        ocorrencias = ocorrencias.filter(
+            Q(data_encerramento__isnull=True) | Q(data_encerramento__date__gte=periodo_inicio)
+        )
+    if periodo_fim:
+        ocorrencias = ocorrencias.filter(data_abertura__date__lte=periodo_fim)
     ocorrencias = ocorrencias.order_by("-data_abertura")
 
     wb = Workbook()
