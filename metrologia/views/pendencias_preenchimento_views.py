@@ -95,9 +95,11 @@ def pendencias_preenchimento_view(request):
         pagina = Paginator(qs, POR_PAGINA).get_page(request.GET.get('page'))
         ctx.update({
             'rotulo': rotulo, 'campo': campo, 'pagina': pagina,
-            'linhas': [dict(zip(('codigo', 'descricao', 'atual'), svc.descrever(tipo, o)), pk=o.pk)
+            'linhas': [dict(zip(('codigo', 'descricao', 'atual'), svc.descrever(tipo, o)), pk=o.pk,
+                            sugestoes=svc.sugestoes_anexo(o) if tipo == 'anexo_padrao' else [])
                        for o in pagina],
             'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES,
+            'codigos': svc.codigos_conhecidos(),
         })
     return render(request, 'metrologia/pendencias_preenchimento.html', ctx)
 
@@ -143,7 +145,8 @@ def _visao_categoria(request, inativos, so_ultima, qs_url):
         categorias.append({'id': 'sem', 'nome': 'Sem categoria', 'qtd': por_cat[None]})
     ctx = {'visao': 'categoria', 'categorias': categorias, 'categoria': cat, 'inativos': inativos,
            'so_ultima': so_ultima, 'qs_url': qs_url, 'total': sum(por_cat.values()),
-           'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES}
+           'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES,
+           'codigos': svc.codigos_conhecidos()}
     ctx.update({'ordem': ordem, 'ordem_qs': ordem_qs, 'camadas': _botoes_camadas(ordem)})
     if categoria_id is not False:
         itens = svc.itens_da_categoria(categoria_id, inativos, so_ultima)

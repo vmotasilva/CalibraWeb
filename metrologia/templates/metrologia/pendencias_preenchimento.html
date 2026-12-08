@@ -69,6 +69,7 @@
             <input type="hidden" name="ordem" value="{{ ordem|join:',' }}">
             {% if inativos %}<input type="hidden" name="inativos" value="1">{% endif %}
             {% if not so_ultima %}<input type="hidden" name="todas" value="1">{% endif %}
+            <datalist id="lista-codigos">{% for c in codigos %}<option value="{{ c }}">{% endfor %}</datalist>
             <table class="table table-sm align-middle mb-3">
                 <tbody>
                 {% for l in linhas %}
@@ -87,7 +88,8 @@
                         <select name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-select form-select-sm"><option value="">—</option>
                             {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
                         {% else %}
-                        <input name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-control form-control-sm" {% if l.item.campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif l.item.campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
+                        {% if l.item.sugestoes %}<datalist id="sug-c{{ l.item.pk }}">{% for u, r in l.item.sugestoes %}<option value="{{ u }}">{{ r }}</option>{% endfor %}</datalist>{% endif %}
+                        <input name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-control form-control-sm" {% if l.item.tipo == 'padroes_utilizados' %}list="lista-codigos" placeholder="Código; outro; aux:código"{% elif l.item.sugestoes %}list="sug-c{{ l.item.pk }}" placeholder="Reutilize um link já usado ou cole outro"{% endif %} {% if l.item.campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif l.item.campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
                         {% endif %}
                     </td>
                 </tr>
@@ -132,6 +134,7 @@
             <input type="hidden" name="page" value="{{ pagina.number }}">
             {% if inativos %}<input type="hidden" name="inativos" value="1">{% endif %}
             {% if not so_ultima %}<input type="hidden" name="todas" value="1">{% endif %}
+            <datalist id="lista-codigos">{% for c in codigos %}<option value="{{ c }}">{% endfor %}</datalist>
             <div class="table-responsive">
                 <table class="table table-sm align-middle">
                     <thead><tr><th style="width:110px">Código</th><th>Registro</th><th style="width:320px">{{ rotulo }}</th></tr></thead>
@@ -145,7 +148,8 @@
                             <select name="v_{{ l.pk }}" class="form-select form-select-sm"><option value="">—</option>
                                 {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
                             {% else %}
-                            <input name="v_{{ l.pk }}" class="form-control form-control-sm" {% if campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
+                            {% if l.sugestoes %}<datalist id="sug-{{ l.pk }}">{% for u, r in l.sugestoes %}<option value="{{ u }}">{{ r }}</option>{% endfor %}</datalist>{% endif %}
+                            <input name="v_{{ l.pk }}" class="form-control form-control-sm" {% if tipo == 'padroes_utilizados' %}list="lista-codigos" placeholder="Código; outro; aux:código"{% elif l.sugestoes %}list="sug-{{ l.pk }}" placeholder="Reutilize um link já usado ou cole outro"{% endif %} {% if campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
                             {% endif %}
                         </td>
                     </tr>

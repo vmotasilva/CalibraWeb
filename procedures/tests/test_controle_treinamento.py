@@ -314,10 +314,76 @@ class ControleTreinamentoTests(TestCase):
         bd = openpyxl.load_workbook(io.BytesIO(saida))['Banco de Dados']
         self.assertNotIn(11111111111, {bd.cell(r, 1).value for r in range(2, 10)})
 
-    def test_tipo_do_colaborador_segue_o_centro_de_custo_do_cadastro(self):
+    def _gerar_com_tipos(self, tpl, tipos):
+        pl = svc.Planilha(tpl)
+        m = svc.mapeamento_vazio()
+        m['fixos'] = {'estado_unidade': 'BA - Bahia', 'empresa': 'Tecnolens - BA', 'vinculo': 'CLT', 'metodologia': 'Tradicional'}
+        m['tipos'] = tipos
+        svc.sugerir_mapeamento(pl, m)
+        saida, res = svc.gerar_controle(tpl, m, date(2026, 6, 1), date(2026, 6, 30))
+        return openpyxl.load_workbook(io.BytesIO(saida)), res
+
+    def test_tipo_so_aceita_administrativo_ou_produtivo(self):
+        # centro de custo "INDUSTRIAL" sem regra: nunca vai cru para a coluna Tipo (o Dashboard conta só os dois valores)
         tpl = self._template_com(banco={2: {'A': 32998869831, 'B': 'MARIA', 'H': 'INDUSTRIAL'}})
-        wb, _ = self._gerar(tpl)
-        self.assertEqual(wb['Controle de Treinamento']['N4'].value, 'INDUSTRIAL')
+        wb, res = self._gerar_com_tipos(tpl, {'pessoas': {}, 'centros': {}})
+        ws = wb['Controle de Treinamento']
+        valores = {ws.cell(r, 14).value for r in range(4, 7)}
+        self.assertTrue(valores <= {'Administrativo', 'Produtivo', None})
+        self.assertNotIn('INDUSTRIAL', valores)
+        # Maria: sem regra para INDUSTRIAL, mas o cadastro de Pessoas traz o grupo "Administrativo"
+        self.assertEqual(ws['N4'].value, 'Administrativo')
+        # João externo (sem centro, sem grupo): fica pendente e a célula em branco
+        self.assertIsNone(ws['N5'].value)
+        self.assertIn('JOAO EXTERNO', [x['nome'] for x in res['pendencias']['tipos']['pendentes'] if x['tipo'] == 'pessoa'])
+
+    def test_tipo_por_centro_de_custo_e_por_pessoa(self):
+        tpl = self._template_com(banco={2: {'A': 32998869831, 'B': 'MARIA', 'H': 'INDUSTRIAL'}})
+        wb, res = self._gerar_com_tipos(tpl, {'pessoas': {}, 'centros': {'industrial': 'Produtivo'}})
+        self.assertEqual(wb['Controle de Treinamento']['N4'].value, 'Produtivo')      # regra do centro vence o grupo do cadastro
+        pessoas = {x['nome']: x for x in res['pendencias']['tipos']['pessoas']}
+        self.assertEqual((pessoas['MARIA DA SILVA']['tipo'], pessoas['MARIA DA SILVA']['origem']), ('Produtivo', 'centro'))
+        # exceção para a pessoa vence a regra do centro
+        wb, res = self._gerar_com_tipos(tpl, {'pessoas': {f'c:{self.colab.id}': 'Administrativo'}, 'centros': {'industrial': 'Produtivo'}})
+        self.assertEqual(wb['Controle de Treinamento']['N4'].value, 'Administrativo')
+        pessoas = {x['nome']: x for x in res['pendencias']['tipos']['pessoas']}
+        self.assertEqual(pessoas['MARIA DA SILVA']['origem'], 'pessoa')
+        # valor inválido salvo na configuração é ignorado (não vai para a planilha)
+        wb, _ = self._gerar_com_tipos(tpl, {'pessoas': {f'c:{self.colab.id}': 'INDUSTRIAL'}, 'centros': {}})
+        self.assertEqual(wb['Controle de Treinamento']['N4'].value, 'Administrativo')   # cai no grupo do cadastro
+
+    def test_pendencia_de_tipo_agrupa_por_centro_de_custo(self):
+        setor = Setor.objects.create(nome='Fabrica')
+        for i in range(3):
+            c = Colaborador.objects.create(nome_completo=f'OPERADOR {i}', matricula=f'70{i}', cpf=None, grupo='Operacao', setor=setor, is_active=True)
+            RegistroTreinamento.objects.create(colaborador=c, procedimento=self.proc, tipo='PROCEDIMENTO', data_treinamento=date(2026, 6, 10))
+        pl, m = self._mapa_base()
+        t = svc.preparar(pl, m, date(2026, 6, 1), date(2026, 6, 30))['pendencias']['tipos']
+        grupo = [x for x in t['pendentes'] if x['tipo'] == 'centro' and x['centro'] == 'Fabrica']
+        self.assertEqual((len(grupo), grupo[0]['pessoas'], grupo[0]['qtd']), (1, 3, 3))   # uma pendência para as 3 pessoas
+        m['tipos']['centros'][svc._norm('Fabrica')] = 'Produtivo'
+        pend = svc.preparar(pl, m, date(2026, 6, 1), date(2026, 6, 30))['pendencias']
+        self.assertFalse([x for x in pend['tipos']['pendentes'] if x.get('centro') == 'Fabrica'])
+        self.assertEqual(pend['total'], len(pend['fixos']) + len(pend['registros']) + len(pend['cpf']) + len(pend['banco'])
+                         + len(pend['listas']) + len(pend['tipos']['pendentes']))
+
+    def test_resolver_tipo_por_centro_e_por_pessoa(self):
+        self._enviar_template(self._template_com())
+        t = lambda: TemplateDocumentoTreinamento.objects.get(funcao='CONTROLE_TREINAMENTO').mapeamento_campos['tipos']
+        r = self._resolver(acao='tipo', alvo='centro', centro='ADMINISTRAÇAO DE VENDAS', valor='Administrativo')
+        self.assertEqual(r.json()['ok'], True)
+        self.assertEqual(t()['centros'], {'administracao de vendas': 'Administrativo'})
+        self._resolver(acao='tipo', alvo='pessoa', chave=f'c:{self.colab.id}', valor='Produtivo')
+        self.assertEqual(t()['pessoas'], {f'c:{self.colab.id}': 'Produtivo'})
+        pessoas = {x['nome']: x for x in self._previa()['pendencias']['tipos']['pessoas']}
+        self.assertEqual((pessoas['MARIA DA SILVA']['tipo'], pessoas['MARIA DA SILVA']['origem']), ('Produtivo', 'pessoa'))
+        # valor vazio remove a definição (volta à regra)
+        self._resolver(acao='tipo', alvo='pessoa', chave=f'c:{self.colab.id}', valor='')
+        self.assertEqual(t()['pessoas'], {})
+        # validações
+        self.assertEqual(self._resolver(acao='tipo', alvo='centro', centro='X', valor='Industrial').status_code, 400)
+        self.assertEqual(self._resolver(acao='tipo', alvo='pessoa', chave='zzz', valor='Produtivo').status_code, 400)
+        self.assertEqual(self._resolver(acao='tipo', alvo='centro', centro='', valor='Produtivo').status_code, 400)
 
     def test_grafia_segue_listas_e_validacoes_do_arquivo(self):
         RegistroTreinamento.objects.create(colaborador=self.colab, procedimento=self.proc, tipo='PROCEDIMENTO',
@@ -566,7 +632,8 @@ class ControleTreinamentoTests(TestCase):
         self.assertIn('estado_unidade', [f['campo'] for f in pend['fixos']])
         grupos = {g['grupo']: g for g in pend['registros']}
         self.assertIn('carga_horaria', grupos['Alinhamento <A&B>']['faltando'])   # reunião sem carga horária no Calibra
-        self.assertEqual(pend['total'], len(pend['fixos']) + len(pend['registros']) + len(pend['cpf']) + len(pend['banco']) + len(pend['listas']))
+        self.assertEqual(pend['total'], len(pend['fixos']) + len(pend['registros']) + len(pend['cpf']) + len(pend['banco']) + len(pend['listas'])
+                         + len(pend['tipos']['pendentes']))
 
     def test_resolver_registros_grava_no_calibra_e_lembra_o_padrao(self):
         self._enviar_template(self._template_com())

@@ -498,6 +498,7 @@ def controle_resolver_view(request):
       registros    -> campos em branco dos registros de treinamento do Calibra (por procedimento/reunião)
       cpf          -> CPF no cadastro de Pessoas (com validação, permissão e histórico)
       complemento  -> dados do Banco de Dados que o Calibra não tem (gênero etc.), por colaborador
+      tipo         -> Administrativo/Produtivo da coluna "Tipo", por centro de custo ou por pessoa
       lista        -> grafia fora da lista: de-para ou "aceitar" (passa a constar na aba Listas)
     """
     try:
@@ -581,6 +582,32 @@ def controle_resolver_view(request):
         if not limpos:
             return JsonResponse({'erro': 'Informe ao menos um valor.'}, status=400)
         mapa['complementos'].setdefault(chave, {}).update(limpos)
+        resp = {'ok': True}
+
+    elif acao == 'tipo':
+        # Tipo do colaborador (Administrativo/Produtivo): por centro de custo (regra) ou por pessoa (exceção)
+        valor = str(c.get('valor') or '').strip()
+        if valor and valor not in svc.TIPOS_COLABORADOR:
+            return JsonResponse({'erro': 'O tipo deve ser ' + ' ou '.join(svc.TIPOS_COLABORADOR) + '.'}, status=400)
+        tipos = mapa.setdefault('tipos', {})
+        tipos.setdefault('pessoas', {})
+        tipos.setdefault('centros', {})
+        if c.get('alvo') == 'centro':
+            centro = svc._norm(c.get('centro'))
+            if not centro:
+                return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+            destino, chave = tipos['centros'], centro
+        elif c.get('alvo') == 'pessoa':
+            chave = str(c.get('chave') or '')
+            if not re.match(r'^[cen]:.{1,150}$', chave):
+                return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+            destino = tipos['pessoas']
+        else:
+            return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
+        if valor:
+            destino[chave] = valor
+        else:
+            destino.pop(chave, None)          # volta a valer a regra do centro de custo / cadastro
         resp = {'ok': True}
 
     elif acao == 'regra_area':
