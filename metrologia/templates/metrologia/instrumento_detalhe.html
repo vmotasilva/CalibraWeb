@@ -13,6 +13,8 @@
     .value-detail { font-size: 0.95rem; margin-bottom: 8px; line-height: 1.25; }
     .faixas-scroll { max-height: 9.5rem; overflow-y: auto; }
     .faixas-scroll thead th { position: sticky; top: 0; z-index: 1; }
+    .js-anexo-row.anexo-drop { outline: 2px dashed #0d6efd; outline-offset: -2px; background: #e7f1ff !important; }
+    .js-anexo-row.anexo-drop > td { background: transparent !important; }
     @media (min-width: 992px) {
         .detalhe-sticky { position: sticky; top: 76px; }
         /* A lista (certificados, cotações...) rola internamente; a página fica fixa */
@@ -301,7 +303,7 @@
                             </thead>
                             <tbody>
                                 {% for item in historicos %}
-                                <tr>
+                                <tr class="js-anexo-row">
                                     <td class="fw-bold">{{ item.data_calibracao|date:"d/m/Y" }}</td>
                                     <td>
                                         {% if item.link_certificado %}
@@ -327,7 +329,17 @@
                                             <span class="badge bg-secondary">-</span>
                                         {% endif %}
                                     </td>
-                                    <td class="text-end">
+                                    <td class="text-end text-nowrap">
+                                        {% if can_anexar_certificado %}
+                                        <form method="post" action="{% url 'anexar_certificado_historico' item.id %}" enctype="multipart/form-data" class="d-inline js-anexo-form" data-tem-cert="{% if item.certificado %}1{% else %}0{% endif %}">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                            <input type="file" name="certificado" accept="application/pdf" class="d-none js-anexo-input">
+                                            <button type="button" class="btn btn-sm {% if item.certificado %}btn-outline-secondary{% else %}btn-outline-primary{% endif %} js-anexo-btn" title="{% if item.certificado %}Substituir PDF (ou arraste o arquivo sobre a linha){% else %}Anexar PDF do certificado (ou arraste o arquivo sobre a linha){% endif %}">
+                                                <i class="bi bi-paperclip"></i>{% if not item.certificado %} Anexar PDF{% endif %}
+                                            </button>
+                                        </form>
+                                        {% endif %}
                                         <button type="button" class="btn btn-sm btn-info text-white fw-semibold px-3 rounded-pill shadow-2xs" data-bs-toggle="modal" data-bs-target="#modalVisualizarHistorico{{ item.id }}" title="Visualizar e editar registro">
                                             <i class="bi bi-eye me-1"></i> Visualizar
                                         </button>
@@ -367,8 +379,18 @@
                             </div>
 
                             <!-- Rodapé do Card: Ações em Largura Total -->
-                            <div class="card-footer bg-white border-top py-2">
-                                <button type="button" class="btn btn-sm btn-info text-white fw-semibold w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#modalVisualizarHistorico{{ item.id }}">
+                            <div class="card-footer bg-white border-top py-2 d-flex gap-2">
+                                {% if can_anexar_certificado %}
+                                        <form method="post" action="{% url 'anexar_certificado_historico' item.id %}" enctype="multipart/form-data" class="d-inline js-anexo-form" data-tem-cert="{% if item.certificado %}1{% else %}0{% endif %}">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                            <input type="file" name="certificado" accept="application/pdf" class="d-none js-anexo-input">
+                                            <button type="button" class="btn btn-sm {% if item.certificado %}btn-outline-secondary{% else %}btn-outline-primary{% endif %} js-anexo-btn" title="{% if item.certificado %}Substituir PDF (ou arraste o arquivo sobre a linha){% else %}Anexar PDF do certificado (ou arraste o arquivo sobre a linha){% endif %}">
+                                                <i class="bi bi-paperclip"></i>{% if not item.certificado %} Anexar PDF{% endif %}
+                                            </button>
+                                        </form>
+                                        {% endif %}
+                                <button type="button" class="btn btn-sm btn-info text-white fw-semibold flex-grow-1 rounded-pill" data-bs-toggle="modal" data-bs-target="#modalVisualizarHistorico{{ item.id }}">
                                     <i class="bi bi-eye me-1"></i> Visualizar Registro
                                 </button>
                             </div>
@@ -1399,6 +1421,37 @@ function toggleEditOcorrencia(id) {
 </div>
 {% endfor %}
 
+<script>
+// Anexo rápido de certificado: botão de clipe ou arrastar o PDF sobre a linha; envia automaticamente.
+(function () {
+    function enviar(form, file) {
+        var input = form.querySelector('.js-anexo-input');
+        if (!file) return;
+        if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { alert('Envie um arquivo PDF.'); input.value = ''; return; }
+        if (form.dataset.temCert === '1' && !confirm('Já existe um certificado anexado. Substituir por "' + file.name + '"? O carimbo atual será removido.')) { input.value = ''; return; }
+        form.querySelector('.js-anexo-btn').disabled = true;
+        form.submit();
+    }
+    document.querySelectorAll('.js-anexo-form').forEach(function (form) {
+        var input = form.querySelector('.js-anexo-input');
+        form.querySelector('.js-anexo-btn').addEventListener('click', function () { input.click(); });
+        input.addEventListener('change', function () { enviar(form, input.files[0]); });
+    });
+    document.querySelectorAll('.js-anexo-row').forEach(function (row) {
+        var form = row.querySelector('.js-anexo-form');
+        if (!form) return;
+        ['dragenter', 'dragover'].forEach(function (ev) { row.addEventListener(ev, function (e) { e.preventDefault(); row.classList.add('anexo-drop'); }); });
+        ['dragleave', 'drop'].forEach(function (ev) { row.addEventListener(ev, function (e) { e.preventDefault(); row.classList.remove('anexo-drop'); }); });
+        row.addEventListener('drop', function (e) {
+            var f = e.dataTransfer.files && e.dataTransfer.files[0];
+            if (!f) return;
+            var dt = new DataTransfer(); dt.items.add(f);
+            form.querySelector('.js-anexo-input').files = dt.files;
+            enviar(form, f);
+        });
+    });
+})();
+</script>
 {% include 'metrologia/_historico_calculo_script.html' %}
 
 {% include 'metrologia/_modal_editar_instrumento.html' with refresh_ids='instrumento-cabecalho,instrumento-lateral' %}
