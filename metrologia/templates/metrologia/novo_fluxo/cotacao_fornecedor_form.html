@@ -132,7 +132,7 @@
                                                    value="{{ item.id }}"
                                                    class="form-check-input">
                                         </td>
-                                        <td><strong>{{ item.instrumento.tag }}</strong></td>
+                                        <td><strong><a href="{% url 'detalhe_instrumento' item.instrumento.id %}">{{ item.instrumento.tag }}</a></strong></td>
                                         <td>{{ item.instrumento.descricao }}</td>
                                         <td class="text-center">
                                             <input type="checkbox" 
