@@ -9,6 +9,7 @@ from django.utils import timezone
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 from shared import planilha as pd
 import os
 
@@ -24,6 +25,23 @@ from procedures.forms.lista_presenca_forms import (
 )
 from procedures.utils.name_matching import tentar_linkar_colaborador
 from rh.models import Colaborador
+
+
+def _q_sem_evidencia():
+    from django.db.models import Q
+    return Q(arquivo_assinado__isnull=True) | Q(arquivo_assinado='')
+
+
+def _aplicar_evidencia(qs, evidencia, atraso):
+    """Filtra por evidência (arquivo assinado): 'sem' / 'com'; 'atraso' = sem evidência há mais de N dias."""
+    if atraso in ('7', '15', '30'):
+        limite = timezone.localdate() - timedelta(days=int(atraso))
+        return qs.filter(_q_sem_evidencia(), data_sessao__lt=limite)
+    if evidencia == 'sem':
+        return qs.filter(_q_sem_evidencia())
+    if evidencia == 'com':
+        return qs.exclude(_q_sem_evidencia())
+    return qs
 
 
 @login_required
@@ -67,6 +85,17 @@ def lista_presenca_list_view(request):
             ).values('lista_presenca_id'))  # Buscar por participante
         )
     
+    # Contadores de pendência de evidência (sobre o conjunto filtrado, antes do filtro de evidência)
+    hoje = timezone.localdate()
+    pend = listas.filter(_q_sem_evidencia())
+    contadores_evidencia = {
+        'sem': pend.count(),
+        'atraso7': pend.filter(data_sessao__lt=hoje - timedelta(days=7)).count(),
+        'atraso30': pend.filter(data_sessao__lt=hoje - timedelta(days=30)).count(),
+    }
+    evidencia = request.GET.get('evidencia') or ''
+    atraso = request.GET.get('atraso') or ''
+    listas = _aplicar_evidencia(listas, evidencia, atraso)
     listas = listas.order_by('-data_sessao', '-codigo')
 
     # Totais sobre o conjunto filtrado completo (antes da paginação)
@@ -119,6 +148,10 @@ def lista_presenca_list_view(request):
         lista.total_participantes = lista.total_colaboradores + lista.total_externos
         lista.participantes_nomes = sorted(nomes_por_lista.get(lista.pk, {}).values(), key=str.casefold)
         lista.procedimentos_lista = procs_por_lista.get(lista.pk, [])
+        if not lista.arquivo_assinado and lista.data_sessao:
+            lista.dias_sem_evidencia = max((hoje - lista.data_sessao).days, 0)
+        else:
+            lista.dias_sem_evidencia = None
 
     # Buscar instrutores para o filtro
     instrutores = Colaborador.objects.filter(
@@ -129,7 +162,9 @@ def lista_presenca_list_view(request):
     context = {
         'listas': listas,
         'page_obj': page_obj,
-        'query_string': __import__('urllib.parse', fromlist=['urlencode']).urlencode({k: v for k, v in request.GET.items() if k != 'page' and v}),
+        'contadores_evidencia': contadores_evidencia,
+        'query_sem_evidencia': urlencode({k: v for k, v in request.GET.items() if k not in ('page', 'evidencia', 'atraso') and v}),
+        'query_string': urlencode({k: v for k, v in request.GET.items() if k != 'page' and v}),
         'instrutores': instrutores,
         'total_listas': total_listas,
         'total_registros': total_registros,
@@ -138,6 +173,8 @@ def lista_presenca_list_view(request):
             'data_fim': data_fim or '',
             'instrutor': instrutor_id or '',
             'busca': busca or '',
+            'evidencia': evidencia,
+            'atraso': atraso,
         }
     }
     return render(request, 'procedures/lista_presenca_list.html', context)
@@ -2390,6 +2427,7 @@ def lista_presenca_export_view(request):
                 Q(colaborador__nome_completo__icontains=busca) | Q(colaborador_nome__icontains=busca) |
                 Q(participante_externo__nome_completo__icontains=busca)).values('lista_presenca_id'))
         )
+    listas = _aplicar_evidencia(listas, request.GET.get('evidencia'), request.GET.get('atraso'))
     listas = listas.annotate(
         n_colab=Count('registros__colaborador', filter=Q(registros__colaborador__isnull=False), distinct=True),
         n_ext=Count('registros__participante_externo', filter=Q(registros__participante_externo__isnull=False), distinct=True),
@@ -2417,13 +2455,13 @@ def lista_presenca_export_view(request):
     ws = wb.active
     ws.title = "Listas de Presença"
     cabecalho(ws, ['Código', 'Título', 'Data Sessão', 'Instrutor', 'Local', 'Carga Horária',
-                   'Participantes', 'Registros', 'Observações'], [15, 40, 12, 25, 22, 12, 13, 10, 40])
+                   'Participantes', 'Registros', 'Evidência anexada', 'Observações'], [15, 40, 12, 25, 22, 12, 13, 10, 12, 40])
     for l in listas:
         ws.append([
             l.codigo, l.titulo, l.data_sessao,
             (l.instrutor.nome_completo if l.instrutor else l.instrutor_nome) or '—',
             l.local or '—', float(l.carga_horaria) if l.carga_horaria else None,
-            l.n_colab + l.n_ext, l.n_reg, l.observacoes or '',
+            l.n_colab + l.n_ext, l.n_reg, 'Sim' if l.arquivo_assinado else 'Não', l.observacoes or '',
         ])
         ws.cell(ws.max_row, 3).number_format = 'DD/MM/YYYY'
         for c in ws[ws.max_row]:
