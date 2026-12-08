@@ -356,9 +356,9 @@ def modulo_laboratorio_view(request):
     return render(request, "laboratorio/modulo_laboratorio.html", context)
 
 
-@login_required
-def ocorrencias_list(request):
-    total_registros = OcorrenciaLaboratorio.objects.count()
+def _filtrar_ocorrencias(request, params=None):
+    """Aplica os filtros da listagem (querystring) e devolve (queryset, filtros, semana_inicio)."""
+    params = request.GET if params is None else params
     ocorrencias = OcorrenciaLaboratorio.objects.select_related(
         "categoria",
         "responsavel",
@@ -366,14 +366,14 @@ def ocorrencias_list(request):
         "maquina",
     )
     filtros = {
-        "q": (request.GET.get("q") or "").strip(),
-        "categoria": request.GET.get("categoria") or "",
-        "responsavel": request.GET.get("responsavel") or "",
-        "semana": request.GET.get("semana") or "",
-        "impacto": request.GET.get("impacto") or "",
-        "status": request.GET.get("status") or "",
-        "inicio": request.GET.get("inicio") or "",
-        "fim": request.GET.get("fim") or "",
+        "q": (params.get("q") or "").strip(),
+        "categoria": params.get("categoria") or "",
+        "responsavel": params.get("responsavel") or "",
+        "semana": params.get("semana") or "",
+        "impacto": params.get("impacto") or "",
+        "status": params.get("status") or "",
+        "inicio": params.get("inicio") or "",
+        "fim": params.get("fim") or "",
     }
 
     semana_inicio = _parse_week(filtros["semana"])
@@ -413,6 +413,13 @@ def ocorrencias_list(request):
     if fim:
         ocorrencias = ocorrencias.filter(data_abertura__date__lte=fim)
 
+    return ocorrencias, filtros, semana_inicio
+
+
+@login_required
+def ocorrencias_list(request):
+    total_registros = OcorrenciaLaboratorio.objects.count()
+    ocorrencias, filtros, semana_inicio = _filtrar_ocorrencias(request)
     total_filtrados = ocorrencias.count()
 
     from django.contrib.auth import get_user_model
@@ -429,6 +436,100 @@ def ocorrencias_list(request):
         "total_registros": total_registros,
     }
     return render(request, "laboratorio/ocorrencias_list.html", context)
+
+
+@login_required
+def ocorrencias_export_xlsx(request):
+    """Exporta para Excel as ocorrencias, respeitando os filtros aplicados na listagem."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    # O periodo da exportacao substitui os filtros de data da listagem (inicio/fim/semana).
+    params = request.GET.copy()
+    for chave in ("inicio", "fim", "semana"):
+        params.pop(chave, None)
+    ocorrencias, _filtros, _semana = _filtrar_ocorrencias(request, params)
+
+    # Periodo: traz tudo que esteve "ativo" em algum momento dele, ou seja, aberto dentro do periodo,
+    # encerrado dentro do periodo ou aberto antes e ainda sem encerramento/encerrado depois.
+    periodo_inicio = _parse_date(request.GET.get("periodo_inicio"))
+    periodo_fim = _parse_date(request.GET.get("periodo_fim"))
+    if periodo_inicio:
+        ocorrencias = ocorrencias.filter(
+            Q(data_encerramento__isnull=True) | Q(data_encerramento__date__gte=periodo_inicio)
+        )
+    if periodo_fim:
+        ocorrencias = ocorrencias.filter(data_abertura__date__lte=periodo_fim)
+    ocorrencias = ocorrencias.order_by("-data_abertura")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Ocorrencias"
+    cabecalho = [
+        "ID", "Categoria", "Assunto", "Detalhamento", "Consequencias", "Impacto", "Status",
+        "Responsavel", "Colaborador", "Maquina", "Abertura", "Encerramento", "Duracao",
+        "Horas de indisponibilidade", "Perda de producao", "Unidade da perda",
+        "Impacto financeiro", "Observacoes do encerramento", "Criado por",
+    ]
+    ws.append(cabecalho)
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="1F3864")
+        cell.alignment = Alignment(vertical="center", wrap_text=True)
+
+    def _nome(usuario):
+        return (usuario.get_full_name() or usuario.username) if usuario else ""
+
+    def _dt(valor):
+        return timezone.localtime(valor).replace(tzinfo=None) if valor else None
+
+    impacto_nome = dict(CategoriaLaboratorio.IMPACTO_CHOICES)
+    for o in ocorrencias:
+        ws.append([
+            o.pk,
+            o.categoria.nome if o.categoria else "",
+            o.assunto,
+            o.detalhamento,
+            o.consequencias,
+            impacto_nome.get(o.impacto, o.impacto),
+            o.status,
+            _nome(o.responsavel),
+            str(o.colaborador) if o.colaborador else "",
+            str(o.maquina) if o.maquina else "",
+            _dt(o.data_abertura),
+            _dt(o.data_encerramento),
+            o.duracao_formatada,
+            o.horas_indisponibilidade,
+            o.perda_producao,
+            o.unidade_perda_producao,
+            o.impacto_financeiro,
+            o.observacoes_encerramento,
+            _nome(o.criado_por),
+        ])
+
+    for col in (11, 12):
+        for row in ws.iter_rows(min_row=2, min_col=col, max_col=col):
+            row[0].number_format = "DD/MM/YYYY HH:MM"
+    for row in ws.iter_rows(min_row=2, min_col=17, max_col=17):
+        row[0].number_format = '#,##0.00'
+
+    larguras = {1: 8, 2: 24, 3: 30, 4: 50, 5: 40, 6: 10, 7: 12, 8: 28, 9: 28, 10: 18, 11: 18, 12: 18,
+                13: 14, 14: 16, 15: 14, 16: 14, 17: 16, 18: 40, 19: 24}
+    for idx in range(1, len(cabecalho) + 1):
+        ws.column_dimensions[get_column_letter(idx)].width = larguras.get(idx, 16)
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    nome = f"ocorrencias_laboratorio_{timezone.localdate().strftime('%Y%m%d')}.xlsx"
+    resp = HttpResponse(
+        buffer.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = f'attachment; filename="{nome}"'
+    return resp
 
 
 @login_required

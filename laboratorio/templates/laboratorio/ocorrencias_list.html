@@ -21,6 +21,9 @@
                     </li>
                 </ul>
             </div>
+            <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#exportarModal" title="Exportar para Excel">
+                <i class="bi bi-file-earmark-excel"></i> Exportar Excel
+            </button>
             <a href="{% url 'laboratorio:ocorrencia_create' %}" class="btn btn-primary">
                 <i class="bi bi-plus-circle"></i> Nova ocorrencia
             </a>
@@ -176,6 +179,44 @@
                 </table>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- Modal Exportar -->
+<div class="modal fade" id="exportarModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="get" action="{% url 'laboratorio:ocorrencias_export_xlsx' %}" class="modal-content shadow-lg" style="border-radius: 14px;">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-excel me-2"></i>Exportar para Excel</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-6">
+                        <label for="exp-inicio" class="form-label small fw-bold text-muted">Período - de</label>
+                        <input type="date" id="exp-inicio" name="periodo_inicio" class="form-control" value="{{ filtros.inicio }}">
+                    </div>
+                    <div class="col-6">
+                        <label for="exp-fim" class="form-label small fw-bold text-muted">Período - até</label>
+                        <input type="date" id="exp-fim" name="periodo_fim" class="form-control" value="{{ filtros.fim }}">
+                    </div>
+                </div>
+                <p class="small text-muted mt-3 mb-0">
+                    Inclui as ocorrências abertas no período, encerradas no período e as que estavam em aberto durante o período
+                    (abertas antes e ainda não encerradas ou encerradas depois). Deixe em branco para exportar tudo.
+                    A busca e os filtros de categoria, responsável, impacto e status da tela também são aplicados.
+                </p>
+                {% if filtros.q %}<input type="hidden" name="q" value="{{ filtros.q }}">{% endif %}
+                {% if filtros.categoria %}<input type="hidden" name="categoria" value="{{ filtros.categoria }}">{% endif %}
+                {% if filtros.responsavel %}<input type="hidden" name="responsavel" value="{{ filtros.responsavel }}">{% endif %}
+                {% if filtros.impacto %}<input type="hidden" name="impacto" value="{{ filtros.impacto }}">{% endif %}
+                {% if filtros.status %}<input type="hidden" name="status" value="{{ filtros.status }}">{% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-success" data-bs-dismiss="modal"><i class="bi bi-download"></i> Exportar</button>
+            </div>
+        </form>
     </div>
 </div>
 {% endblock content %}

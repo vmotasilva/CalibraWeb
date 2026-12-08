@@ -24,6 +24,11 @@ from procedures.forms.lista_presenca_forms import (
     ListaPresencaForm, RegistroTreinamentoFormSet, ImportacaoTreinamentoForm, ParticipanteExternoForm
 )
 from procedures.utils.name_matching import tentar_linkar_colaborador
+from procedures.importacao_treinamentos import (
+    CAMPOS_EDITAVEIS, COL_LINHA, TIPOS_VALIDOS, Indices, aplicar_correcoes, criar_procedimentos_novos,
+    df_para_registros, linha_excel, norm_codigo_proc, norm_cpf as norm_cpf_compartilhado, procedimentos_pendentes, registros_para_df,
+    resumo_problemas, validar_dataframe,
+)
 from rh.models import Colaborador
 
 
@@ -655,6 +660,177 @@ def _gerar_pdf_com_template_mapeado(lista):
             raise ValueError(f"Não foi possível preencher o template PDF: {e2}")
 
 
+IMPORT_STAGING_KEY = 'import_treinamentos_staging'
+
+
+def _finalizar_importacao(request, resultados, next_candidate=''):
+    """Mensagens, relatório de erros (CSV) e resposta (JSON/redirect) depois de processar a importação."""
+    import logging
+    logger = logging.getLogger(__name__)
+    from django.http import JsonResponse
+    from django.utils.html import format_html
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    if resultados['criados'] > 0:
+        messages.success(request, f"✅ {resultados['criados']} registros criados com sucesso!")
+    if resultados['atualizados'] > 0:
+        messages.info(request, f"ℹ️ {resultados['atualizados']} registros atualizados.")
+    if resultados['listas_criadas'] > 0:
+        messages.info(request, f"📋 {resultados['listas_criadas']} listas de presença criadas automaticamente.")
+    if resultados.get('participantes_externos_criados', 0) > 0:
+        messages.info(request, f"📌 {resultados['participantes_externos_criados']} participantes externos criados automaticamente.")
+    if resultados.get('skipped', 0) > 0:
+        messages.info(request, f"ℹ️ {resultados['skipped']} registros já existiam e foram sincronizados (idempotente).")
+
+    download_link = None
+    if resultados['erros'] > 0:
+        messages.warning(request, f"⚠️ {resultados['erros']} erros encontrados.")
+        for erro in resultados['mensagens_erro'][:5]:
+            messages.error(request, erro)
+        if len(resultados['mensagens_erro']) > 5:
+            messages.error(request, f"... e mais {len(resultados['mensagens_erro']) - 5} erros.")
+        try:
+            from django.core.cache import cache
+            cache_key = f"import_erros_user_{request.user.id}" if request.user and request.user.is_authenticated else None
+            if cache_key:
+                cache.set(cache_key, resultados['mensagens_erro'], timeout=3600)
+                logger.info(f"[IMPORT] Erros salvos em cache: {cache_key}")
+            request.session['ultimo_relatorio_erros'] = resultados['mensagens_erro']
+            request.session.modified = True
+        except Exception:
+            logger.exception('Não foi possível salvar relatório de erros (cache/session).')
+        download_link = reverse('procedures:lista_presenca_erros_download')
+        messages.info(request, format_html('Baixe o relatório completo de erros: <a href="{}" class="alert-link">Download CSV</a>', download_link))
+
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+        data = {
+            'criados': resultados['criados'],
+            'atualizados': resultados['atualizados'],
+            'erros': resultados['erros'],
+            'listas_criadas': resultados['listas_criadas'],
+            'mensagens_erro': resultados['mensagens_erro'],
+        }
+        if download_link:
+            data['download_url'] = download_link
+        return JsonResponse(data)
+
+    if next_candidate and url_has_allowed_host_and_scheme(next_candidate, allowed_hosts={request.get_host()}):
+        next_url = next_candidate
+    else:
+        next_url = reverse('procedures:lista_presenca_list')
+    if resultados['criados'] == 0 and resultados['atualizados'] == 0:
+        messages.error(request, 'Nenhum registro foi importado. Verifique os erros acima.')
+    return redirect(next_url)
+
+
+@login_required
+def lista_presenca_importar_revisar_view(request):
+    """Tela de revisão: mostra os problemas da planilha e deixa o usuário corrigi-los antes de importar.
+
+    A planilha fica guardada na sessão (``IMPORT_STAGING_KEY``); nada é gravado até a confirmação.
+    """
+    from django.core.exceptions import PermissionDenied
+    from shared.permissions import has_view_access
+    if not (has_view_access(request.user, 'procedures:lista_presenca_importar')
+            or has_view_access(request.user, 'procedures:treinamentos_importar')):
+        raise PermissionDenied
+
+    staged = request.session.get(IMPORT_STAGING_KEY)
+    if not staged:
+        messages.info(request, 'Não há importação pendente de revisão. Envie o arquivo novamente.')
+        return redirect('procedures:lista_presenca_importar')
+
+    registros = staged['registros']
+    externo = staged.get('externo', False)
+    novos = staged.setdefault('novos_procs', {})  # chave -> {'codigo','nome','revisao'}: cadastros aprovados
+    indices = Indices()
+
+    if request.method == 'POST':
+        acao = request.POST.get('acao', 'importar')
+        if acao == 'cancelar':
+            request.session.pop(IMPORT_STAGING_KEY, None)
+            messages.info(request, 'Importação cancelada. Nenhum registro foi gravado.')
+            return redirect('procedures:lista_presenca_importar')
+
+        correcoes, ignorar, decisoes = {}, set(), {}
+        for chave, valor in request.POST.items():
+            campo, sep, suf = chave.rpartition('__')
+            if not sep:
+                continue
+            if campo in ('acao_proc', 'proc_nome', 'proc_rev'):
+                decisoes.setdefault(suf, {})[{'acao_proc': 'acao', 'proc_nome': 'nome', 'proc_rev': 'revisao'}[campo]] = valor.strip()
+            elif suf.isdigit():
+                linha = int(suf)
+                if campo == 'ignorar':
+                    ignorar.add(linha)
+                elif campo == 'matricula_ok':
+                    correcoes.setdefault(linha, {})['matricula_ok'] = valor
+                elif campo == 'externo_visto':
+                    correcoes.setdefault(linha, {}).setdefault('externo', '')  # desmarcado = não posta 'externo'
+                elif campo == 'externo':
+                    correcoes.setdefault(linha, {})['externo'] = valor
+                elif campo in CAMPOS_EDITAVEIS:
+                    correcoes.setdefault(linha, {})[campo] = valor
+
+        # Decisões sobre procedimentos não cadastrados (valem para todas as linhas do mesmo código)
+        for g in procedimentos_pendentes(registros_para_df(registros), indices, decisoes):
+            d = decisoes.get(g['chave'], {})
+            if g['acao'] == 'cadastrar':
+                novos[g['chave']] = {'codigo': g['codigo'], 'nome': g['nome'], 'revisao': g['revisao']}
+            else:
+                novos.pop(g['chave'], None)
+                if g['acao'] == 'sem_procedimento':
+                    for linha in g['linhas']:
+                        c = correcoes.setdefault(linha, {})
+                        c['tipo'] = 'OUTRO'
+                        if not (c.get('titulo_treinamento') or '').strip():
+                            c['titulo_treinamento'] = g['titulo'] or g['nome'] or g['codigo']
+        registros = aplicar_correcoes(registros, correcoes, ignorar)
+
+        df = registros_para_df(registros)
+        problemas = validar_dataframe(df, externo, indices, novos)
+        if problemas and acao == 'importar_validas':
+            descartar = {p['linha'] for p in problemas}
+            registros = [r for r in registros if r.get(COL_LINHA) not in descartar]
+            df = registros_para_df(registros)
+            problemas = []
+
+        if problemas:
+            staged['registros'] = registros
+            staged['decisoes'] = decisoes
+            request.session[IMPORT_STAGING_KEY] = staged
+            request.session.modified = True
+            messages.warning(request, f'Ainda há {len(problemas)} linha(s) com problema. Corrija ou ignore-as para continuar.')
+        else:
+            request.session.pop(IMPORT_STAGING_KEY, None)
+            if not registros:
+                messages.warning(request, 'Nenhuma linha restou para importar.')
+                return redirect('procedures:lista_presenca_importar')
+            usados = {norm_codigo_proc(r.get('codigo_documento')) for r in registros}
+            aprovados = {k: v for k, v in novos.items() if k in usados}
+            cadastrados = criar_procedimentos_novos(aprovados)
+            if cadastrados:
+                messages.success(request, f'📚 {cadastrados} procedimento(s) cadastrado(s) a partir da planilha.')
+            resultados = processar_importacao(df, staged.get('criar_listas', True), staged.get('sobrescrever', False),
+                                              request.user, externo)
+            return _finalizar_importacao(request, resultados, staged.get('next', ''))
+    else:
+        problemas = validar_dataframe(registros_para_df(registros), externo, indices, novos)
+        decisoes = staged.get('decisoes', {})
+
+    pendentes = procedimentos_pendentes(registros_para_df(registros), indices, decisoes)
+    return render(request, 'procedures/lista_presenca_importar_revisao.html', {
+        'problemas': problemas,
+        'pendentes': pendentes,
+        'resumo': resumo_problemas(problemas),
+        'total': len(registros),
+        'validas': len(registros) - len(problemas),
+        'tipos': TIPOS_VALIDOS,
+        'nome_arquivo': staged.get('nome_arquivo', ''),
+        'codigos_procedimento': list(Procedimento.objects.order_by('codigo').values_list('codigo', flat=True)),
+    })
+
+
 @login_required
 def lista_presenca_importar_view(request):
     """Importa treinamentos em massa via Excel com estrutura completa de 28 colunas."""
@@ -699,80 +875,30 @@ def lista_presenca_importar_view(request):
                     context = {'form': form}
                     return render(request, 'procedures/lista_presenca_importar.html', context)
                 
-                # Processar importação
-                resultados = processar_importacao(df, criar_listas, sobrescrever, request.user, criar_participante_externo)
-                
-                # Mostrar resultados
-                if resultados['criados'] > 0:
-                    messages.success(request, f"✅ {resultados['criados']} registros criados com sucesso!")
-                if resultados['atualizados'] > 0:
-                    messages.info(request, f"ℹ️ {resultados['atualizados']} registros atualizados.")
-                if resultados['listas_criadas'] > 0:
-                    messages.info(request, f"📋 {resultados['listas_criadas']} listas de presença criadas automaticamente.")
-                if resultados.get('participantes_externos_criados', 0) > 0:
-                    messages.info(request, f"📌 {resultados['participantes_externos_criados']} participantes externos criados automaticamente.")
-                if resultados.get('skipped', 0) > 0:
-                    messages.info(request, f"ℹ️ {resultados['skipped']} registros já existiam e foram sincronizados (idempotente).")
-
-                # Salvar relatório de erros em cache (por usuário) com fallback para sessão e adicionar link para download
-                download_link = None
-                if resultados['erros'] > 0:
-                    messages.warning(request, f"⚠️ {resultados['erros']} erros encontrados.")
-                    # Mostrar primeiros 5 erros
-                    for erro in resultados['mensagens_erro'][:5]:
-                        messages.error(request, erro)
-                    if len(resultados['mensagens_erro']) > 5:
-                        messages.error(request, f"... e mais {len(resultados['mensagens_erro']) - 5} erros.")
-                    try:
-                        from django.core.cache import cache
-                        cache_key = f"import_erros_user_{request.user.id}" if request.user and request.user.is_authenticated else None
-                        if cache_key:
-                            cache.set(cache_key, resultados['mensagens_erro'], timeout=3600)
-                            import logging
-                            logger = logging.getLogger(__name__)
-                            logger.info(f"[IMPORT] Erros salvos em cache: {cache_key}")
-                        # Fallback para sessão (compatibilidade)
-                        request.session['ultimo_relatorio_erros'] = resultados['mensagens_erro']
-                        request.session.modified = True
-                    except Exception:
-                        logger.exception('Não foi possível salvar relatório de erros (cache/session).')
-
-                    # Preparar link para download do relatório completo
-                    from django.urls import reverse
-                    download_link = reverse('procedures:lista_presenca_erros_download')
-                    from django.utils.html import format_html
-                    messages.info(request, format_html('Baixe o relatório completo de erros: <a href="{}" class="alert-link">Download CSV</a>', download_link))
-
-                # Se a requisição for AJAX, retornar JSON com os resultados
-                if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                    from django.http import JsonResponse
-                    data = {
-                        'criados': resultados['criados'],
-                        'atualizados': resultados['atualizados'],
-                        'erros': resultados['erros'],
-                        'listas_criadas': resultados['listas_criadas'],
-                        'mensagens_erro': resultados['mensagens_erro'],
+                # Pré-validação: havendo problemas, nada é gravado — o usuário revisa e corrige antes de importar
+                problemas = validar_dataframe(df, criar_participante_externo)
+                if problemas:
+                    from django.utils.http import url_has_allowed_host_and_scheme
+                    candidate_next = request.POST.get('next') or ''
+                    request.session[IMPORT_STAGING_KEY] = {
+                        'registros': df_para_registros(df),
+                        'criar_listas': criar_listas,
+                        'sobrescrever': sobrescrever,
+                        'externo': criar_participante_externo,
+                        'nome_arquivo': getattr(arquivo, 'name', ''),
+                        'next': candidate_next if candidate_next and url_has_allowed_host_and_scheme(candidate_next, allowed_hosts={request.get_host()}) else '',
                     }
-                    if download_link:
-                        data['download_url'] = download_link
-                    return JsonResponse(data)
-    
-                # Redirecionar apenas se houve sucesso — validar se 'next' é seguro
-                from django.urls import reverse
-                from django.utils.http import url_has_allowed_host_and_scheme
+                    request.session.modified = True
+                    url_revisao = reverse('procedures:lista_presenca_importar_revisar')
+                    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                        from django.http import JsonResponse
+                        return JsonResponse({'needs_review': True, 'review_url': url_revisao, 'erros': len(problemas),
+                                             'criados': 0, 'atualizados': 0, 'listas_criadas': 0,
+                                             'mensagens_erro': []})
+                    return redirect(url_revisao)
 
-                candidate_next = request.POST.get('next') or ''
-                if candidate_next and url_has_allowed_host_and_scheme(candidate_next, allowed_hosts={request.get_host()}):
-                    next_url = candidate_next
-                else:
-                    next_url = reverse('procedures:lista_presenca_list')
-
-                if resultados['criados'] > 0 or resultados['atualizados'] > 0:
-                    return redirect(next_url)
-                else:
-                    # Se nenhum registro foi criado/atualizado, mostrar mensagem e permanecer na página de origem
-                    messages.error(request, 'Nenhum registro foi importado. Verifique os erros acima.')
-                    return redirect(next_url)
+                resultados = processar_importacao(df, criar_listas, sobrescrever, request.user, criar_participante_externo)
+                return _finalizar_importacao(request, resultados, request.POST.get('next') or '')
             except pd.errors.EmptyDataError:
                 if request.headers.get('x-requested-with') == 'XMLHttpRequest':
                     from django.http import JsonResponse
@@ -1169,6 +1295,7 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
     cache_colaboradores = {}
     cache_procedimentos = {}
     cache_listas = {}
+    cache_externos = {}  # participantes externos já resolvidos nesta importação
     
     # Pré-carregar TODOS os colaboradores e procedimentos que serão usados
     import logging
@@ -1184,10 +1311,7 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
     def norm_matricula_key(s):
         return norm_matricula(s).upper()
 
-    def norm_cpf(s):
-        if s is None:
-            return ''
-        return ''.join(ch for ch in str(s) if ch.isdigit())
+    norm_cpf = norm_cpf_compartilhado
 
     def norm_codigo_proc(s):
         if s is None:
@@ -1259,109 +1383,119 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
     registros_para_atualizar = []
     
     for index, row in df.iterrows():
+        linha_xl = linha_excel(index, row)  # linha original do Excel (preservada após correções/descartes)
         try:
             erros_linha = []  # coletar vários erros dessa linha
             participante_externo = None
+            # Linha marcada na revisão como participante externo (não é colaborador): ignora matrícula/nome do sistema
+            externo_forcado = row.get('__externo') is True
             # Buscar colaborador pela matrícula (campo obrigatório)
-            if 'matricula' not in row or pd.isna(row['matricula']):
+            if not externo_forcado and ('matricula' not in row or pd.isna(row['matricula'])):
                 resultados['erros'] += 1
-                msg = f"Linha {index + 2}: Matrícula ausente"
+                msg = f"Linha {linha_xl}: Matrícula ausente"
                 resultados['mensagens_erro'].append(msg)
 
                 continue
                 
-            matricula_raw = str(row['matricula']).strip()
+            matricula_raw = '' if externo_forcado else str(row['matricula']).strip()
             matricula_str = matricula_raw
             colaborador = None
-            # Tentativas de match: matricula (normalizada), matricula sem zeros, cpf, nome similar
-            mkey = norm_matricula_key(matricula_str)
-            if mkey in todos_colaboradores:
-                colaborador = todos_colaboradores[mkey]
-                match_method = 'matricula'
-            else:
-                mkey_nozeros = mkey.lstrip('0')
-                if mkey_nozeros and mkey_nozeros in todos_colaboradores:
-                    colaborador = todos_colaboradores[mkey_nozeros]
-                    match_method = 'matricula_nozeros'
+            if not externo_forcado:
+                # Tentativas de match: matricula (normalizada), matricula sem zeros, cpf, nome similar
+                mkey = norm_matricula_key(matricula_str)
+                if mkey in todos_colaboradores:
+                    colaborador = todos_colaboradores[mkey]
+                    match_method = 'matricula'
                 else:
-                    # Tentar CPF
-                    cpf_val = str(row.get('cpf_colaborador', '') or '')
-                    cpf_key = norm_cpf(cpf_val)
-                    if cpf_key and cpf_key in colaboradores_por_cpf:
-                        colaborador = colaboradores_por_cpf[cpf_key]
-                        match_method = 'cpf'
+                    mkey_nozeros = mkey.lstrip('0')
+                    if mkey_nozeros and mkey_nozeros in todos_colaboradores:
+                        colaborador = todos_colaboradores[mkey_nozeros]
+                        match_method = 'matricula_nozeros'
                     else:
-                        # Tentar nome similar
-                        nome_val = str(row.get('nome_colaborador', '') or '')
-                        if nome_val:
-                            possivel = tentar_linkar_colaborador(nome_val)
-                            if possivel:
-                                colaborador = possivel
-                                match_method = f'nome_similar ({possivel.id})'
+                        # Tentar CPF
+                        cpf_key = norm_cpf(row.get('cpf_colaborador'))
+                        if cpf_key and cpf_key in colaboradores_por_cpf:
+                            colaborador = colaboradores_por_cpf[cpf_key]
+                            match_method = 'cpf'
+                        else:
+                            # Tentar nome similar
+                            nome_val = str(row.get('nome_colaborador', '') or '')
+                            if nome_val:
+                                possivel = tentar_linkar_colaborador(nome_val)
+                                if possivel:
+                                    colaborador = possivel
+                                    match_method = f'nome_similar ({possivel.id})'
             if not colaborador:
-                # Se modo tolerante, criar participante externo
-                if criar_participante_externo:
-                    nome_ext = str(row.get('nome_colaborador') or row.get('colaborador_nome') or '').strip()
-                    cpf_ext = str(row.get('cpf_colaborador') or '').strip() or None
-                    empresa_ext = str(row.get('empresa') or '').strip() or None
-                    participante_externo = ParticipanteExterno.objects.create(
-                        nome_completo=nome_ext or f"Participante Externo Linha {index + 2}",
-                        cpf=cpf_ext,
-                        empresa=empresa_ext
-                    )
-                    resultados['participantes_externos_criados'] = resultados.get('participantes_externos_criados', 0) + 1
+                # Participante externo: modo tolerante (global) ou linha marcada na revisão
+                if criar_participante_externo or externo_forcado:
+                    def _txt(v):
+                        if pd.isna(v):
+                            return ''
+                        if isinstance(v, float) and v.is_integer():
+                            v = int(v)
+                        return str(v).strip()
+                    nome_ext = _txt(row.get('nome_colaborador')) or _txt(row.get('colaborador_nome'))
+                    if nome_ext.isdigit():  # "0" na planilha = sem nome
+                        nome_ext = ''
+                    cpf_ext = norm_cpf(row.get('cpf_colaborador')) or None  # só dígitos, com zeros à esquerda
+                    empresa_ext = _txt(row.get('empresa')) or None
+                    if empresa_ext and empresa_ext.isdigit():
+                        empresa_ext = None
+                    if not nome_ext and cpf_ext:
+                        nome_ext = f'Participante externo (CPF {cpf_ext})'
+                    chave_ext = norm_cpf(cpf_ext) or nome_ext.upper() or f'linha{linha_xl}'
+                    participante_externo = cache_externos.get(chave_ext)
+                    if participante_externo is None:
+                        # reaproveita quem já existe (mesmo CPF ou mesmo nome) em vez de duplicar a cada linha
+                        existente = None
+                        if cpf_ext:
+                            existente = ParticipanteExterno.objects.filter(cpf=cpf_ext).first()
+                        if existente is None and nome_ext:
+                            existente = ParticipanteExterno.objects.filter(nome_completo__iexact=nome_ext).first()
+                        if existente is None:
+                            existente = ParticipanteExterno.objects.create(
+                                nome_completo=nome_ext or f"Participante Externo Linha {linha_xl}",
+                                cpf=cpf_ext,
+                                empresa=empresa_ext
+                            )
+                            resultados['participantes_externos_criados'] = resultados.get('participantes_externos_criados', 0) + 1
+                        participante_externo = cache_externos[chave_ext] = existente
                     match_method = 'created_externo'
                 else:
                     resultados['erros'] += 1
-                    msg = f"Linha {index + 2}: Colaborador com matrícula '{matricula_str}' não encontrado no sistema"
+                    msg = f"Linha {linha_xl}: Colaborador com matrícula '{matricula_str}' não encontrado no sistema"
                     resultados['mensagens_erro'].append(msg)
                     continue
 
-            # Determinar tipo de treinamento
-            tipo = row.get('tipo', 'PROCEDIMENTO')
-            if pd.isna(tipo) or not tipo:
-                tipo = 'PROCEDIMENTO'
-            tipo = tipo.upper()
-            
-            # Validar tipo
+            # Determinar tipo de treinamento. Nem todo treinamento/reunião envolve um procedimento:
+            # sem codigo_documento ele é importado como treinamento avulso (exige apenas o título).
+            tipo = row.get('tipo', '')
+            tipo = '' if pd.isna(tipo) or not tipo else str(tipo).strip().upper()
+            tem_codigo = 'codigo_documento' in row and pd.notna(row['codigo_documento']) and str(row['codigo_documento']).strip() != ''
+
             tipos_validos = ['PROCEDIMENTO', 'ALINHAMENTO', 'REUNIAO', 'CAPACITACAO', 'OUTRO']
             if tipo not in tipos_validos:
-                tipo = 'PROCEDIMENTO'
-            
-            # Buscar procedimento (obrigatório apenas se tipo=PROCEDIMENTO)
+                # valor desconhecido (ex.: a área INDUSTRIAL/EHS na coluna tipo): decide pela presença do código
+                tipo = 'PROCEDIMENTO' if tem_codigo else 'OUTRO'
+            elif tipo == 'PROCEDIMENTO' and not tem_codigo:
+                tipo = 'OUTRO'
+
+            # Buscar procedimento (somente quando o tipo é PROCEDIMENTO e há código)
             procedimento = None
             if tipo == 'PROCEDIMENTO':
-                if 'codigo_documento' in row and pd.notna(row['codigo_documento']):
-                    codigo_proc = str(row['codigo_documento']).strip()
-                    codigo_key = norm_codigo_proc(codigo_proc)
-                    procedimento = None
-                    match_proc_method = None
-                    if codigo_key in todos_procedimentos:
-                        procedimento = todos_procedimentos[codigo_key]
-                        match_proc_method = 'codigo_norm'
-                    else:
-                        # Tentar sem pontos/formatos alternativos
-                        alt = codigo_key.replace('.', '').replace(' ', '')
-                        if alt in todos_procedimentos:
-                            procedimento = todos_procedimentos[alt]
-                            match_proc_method = 'codigo_alt'
-                    if not procedimento:
-                        resultados['erros'] += 1
-                        msg = f"Linha {index + 2}: Procedimento {row['codigo_documento']} não encontrado"
-                        resultados['mensagens_erro'].append(msg)
-
-                        continue
-                    else:
-                        pass
-
+                codigo_proc = str(row['codigo_documento']).strip()
+                codigo_key = norm_codigo_proc(codigo_proc)
+                if codigo_key in todos_procedimentos:
+                    procedimento = todos_procedimentos[codigo_key]
                 else:
+                    alt = codigo_key.replace('.', '').replace(' ', '')
+                    procedimento = todos_procedimentos.get(alt)
+                if not procedimento:
                     resultados['erros'] += 1
-                    msg = f"Linha {index + 2}: Tipo PROCEDIMENTO requer codigo_documento"
+                    msg = f"Linha {linha_xl}: Procedimento {row['codigo_documento']} não encontrado"
                     resultados['mensagens_erro'].append(msg)
-
-
                     continue
-            
+
             # Obter título do treinamento
             titulo_treinamento = row.get('titulo_treinamento', '')
             if pd.isna(titulo_treinamento):
@@ -1372,7 +1506,7 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
             # Se não tem procedimento, título é obrigatório
             if not procedimento and not titulo_treinamento:
                 resultados['erros'] += 1
-                msg = f"Linha {index + 2}: Treinamento sem procedimento requer titulo_treinamento"
+                msg = f"Linha {linha_xl}: Treinamento sem procedimento requer titulo_treinamento"
                 resultados['mensagens_erro'].append(msg)
 
                 continue
@@ -1380,7 +1514,7 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
             # Converter data de início (obrigatória)
             if 'data_inicio_treinamento' not in row or pd.isna(row['data_inicio_treinamento']):
                 resultados['erros'] += 1
-                msg = f"Linha {index + 2}: data_inicio_treinamento ausente"
+                msg = f"Linha {linha_xl}: data_inicio_treinamento ausente"
                 resultados['mensagens_erro'].append(msg)
                 continue
             
@@ -1405,7 +1539,7 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
                     raise ValueError("Data nula após conversão")
             except Exception as e:
                 resultados['erros'] += 1
-                msg = f"Linha {index + 2}: Erro ao converter data_inicio_treinamento ({str(e)}). Valor: {row['data_inicio_treinamento']}"
+                msg = f"Linha {linha_xl}: Erro ao converter data_inicio_treinamento ({str(e)}). Valor: {row['data_inicio_treinamento']}"
                 resultados['mensagens_erro'].append(msg)
                 continue
             
@@ -1680,7 +1814,7 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
                 
         except Exception as e:
             resultados['erros'] += 1
-            msg = f"Linha {index + 2}: {str(e)}"
+            msg = f"Linha {linha_xl}: {str(e)}"
             resultados['mensagens_erro'].append(msg)
         # Registrar erro da linha
             resultados['mensagens_erro'].append(msg)

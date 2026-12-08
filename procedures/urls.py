@@ -304,6 +304,7 @@ urlpatterns = [
     path('listas-presenca/<int:pk>/deletar/', lista_presenca_views.lista_presenca_delete_view, name='lista_presenca_delete'),
     path('listas-presenca/<int:pk>/pdf/', lista_presenca_views.lista_presenca_export_pdf_view, name='lista_presenca_export_pdf'),
     path('listas-presenca/importar/', lista_presenca_views.lista_presenca_importar_view, name='lista_presenca_importar'),
+    path('listas-presenca/importar/revisar/', lista_presenca_views.lista_presenca_importar_revisar_view, name='lista_presenca_importar_revisar'),
     path('listas-presenca/template/', lista_presenca_views.lista_presenca_download_template_view, name='lista_presenca_download_template'),
     path('listas-presenca/<int:pk>/upload-assinada/', lista_presenca_views.upload_lista_presenca_assinada, name='upload_lista_presenca_assinada'),
     path('listas-presenca/<int:pk>/remover-assinada/', lista_presenca_views.remover_lista_presenca_assinada, name='remover_lista_presenca_assinada'),

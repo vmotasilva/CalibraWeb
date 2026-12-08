@@ -43,6 +43,7 @@ urlpatterns = [
     path("", views.modulo_laboratorio_view, name="modulo"),
     path("hub/", laboratorio_hub_view, name="hub"),
     path("ocorrencias/", views.ocorrencias_list, name="ocorrencias_list"),
+    path("ocorrencias/exportar/", views.ocorrencias_export_xlsx, name="ocorrencias_export_xlsx"),
     path("ocorrencias/nova/", views.ocorrencia_create, name="ocorrencia_create"),
     path("ocorrencias/<int:pk>/", views.ocorrencia_detail, name="ocorrencia_detail"),
     path("ocorrencias/<int:pk>/anotacoes/", views.ocorrencia_notes, name="ocorrencia_notes"),

@@ -417,6 +417,11 @@
                     btnSubmit.disabled = false;
                     btnSubmit.innerHTML = originalText;
                 }
+                if (data.needs_review && data.review_url) {
+                    // Há problemas na planilha: leva o usuário à tela de revisão/correção (nada foi gravado)
+                    window.location.href = data.review_url;
+                    return;
+                }
                 const area = document.getElementById('importResultArea');
                 if (!area) return;
                 area.innerHTML = '';
