@@ -2403,8 +2403,8 @@ def lista_presenca_export_view(request):
     # Adicionar dados
     for lista in listas:
         # Contar participantes únicos e registros
-        participantes_unicos = lista.registrotreinamento_set.values('colaborador_id').distinct().count()
-        registros_count = lista.registrotreinamento_set.count()
+        participantes_unicos = lista.registros.values('colaborador_id').distinct().count()
+        registros_count = lista.registros.count()
         
         # Instrutor (preferir nome do BD, depois texto livre)
         instrutor_nome = lista.instrutor.nome_completo if lista.instrutor else lista.instrutor_nome or '—'
