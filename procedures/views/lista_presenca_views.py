@@ -25,7 +25,7 @@ from procedures.forms.lista_presenca_forms import (
 from procedures.utils.name_matching import tentar_linkar_colaborador
 from procedures.importacao_treinamentos import (
     CAMPOS_EDITAVEIS, COL_LINHA, TIPOS_VALIDOS, Indices, aplicar_correcoes, criar_procedimentos_novos,
-    df_para_registros, linha_excel, norm_codigo_proc, procedimentos_pendentes, registros_para_df,
+    df_para_registros, linha_excel, norm_codigo_proc, norm_cpf as norm_cpf_compartilhado, procedimentos_pendentes, registros_para_df,
     resumo_problemas, validar_dataframe,
 )
 from rh.models import Colaborador
@@ -728,6 +728,10 @@ def lista_presenca_importar_revisar_view(request):
                     ignorar.add(linha)
                 elif campo == 'matricula_ok':
                     correcoes.setdefault(linha, {})['matricula_ok'] = valor
+                elif campo == 'externo_visto':
+                    correcoes.setdefault(linha, {}).setdefault('externo', '')  # desmarcado = não posta 'externo'
+                elif campo == 'externo':
+                    correcoes.setdefault(linha, {})['externo'] = valor
                 elif campo in CAMPOS_EDITAVEIS:
                     correcoes.setdefault(linha, {})[campo] = valor
 
@@ -1254,6 +1258,7 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
     cache_colaboradores = {}
     cache_procedimentos = {}
     cache_listas = {}
+    cache_externos = {}  # participantes externos já resolvidos nesta importação
     
     # Pré-carregar TODOS os colaboradores e procedimentos que serão usados
     import logging
@@ -1269,10 +1274,7 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
     def norm_matricula_key(s):
         return norm_matricula(s).upper()
 
-    def norm_cpf(s):
-        if s is None:
-            return ''
-        return ''.join(ch for ch in str(s) if ch.isdigit())
+    norm_cpf = norm_cpf_compartilhado
 
     def norm_codigo_proc(s):
         if s is None:
@@ -1348,54 +1350,79 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
         try:
             erros_linha = []  # coletar vários erros dessa linha
             participante_externo = None
+            # Linha marcada na revisão como participante externo (não é colaborador): ignora matrícula/nome do sistema
+            externo_forcado = row.get('__externo') is True
             # Buscar colaborador pela matrícula (campo obrigatório)
-            if 'matricula' not in row or pd.isna(row['matricula']):
+            if not externo_forcado and ('matricula' not in row or pd.isna(row['matricula'])):
                 resultados['erros'] += 1
                 msg = f"Linha {linha_xl}: Matrícula ausente"
                 resultados['mensagens_erro'].append(msg)
 
                 continue
                 
-            matricula_raw = str(row['matricula']).strip()
+            matricula_raw = '' if externo_forcado else str(row['matricula']).strip()
             matricula_str = matricula_raw
             colaborador = None
-            # Tentativas de match: matricula (normalizada), matricula sem zeros, cpf, nome similar
-            mkey = norm_matricula_key(matricula_str)
-            if mkey in todos_colaboradores:
-                colaborador = todos_colaboradores[mkey]
-                match_method = 'matricula'
-            else:
-                mkey_nozeros = mkey.lstrip('0')
-                if mkey_nozeros and mkey_nozeros in todos_colaboradores:
-                    colaborador = todos_colaboradores[mkey_nozeros]
-                    match_method = 'matricula_nozeros'
+            if not externo_forcado:
+                # Tentativas de match: matricula (normalizada), matricula sem zeros, cpf, nome similar
+                mkey = norm_matricula_key(matricula_str)
+                if mkey in todos_colaboradores:
+                    colaborador = todos_colaboradores[mkey]
+                    match_method = 'matricula'
                 else:
-                    # Tentar CPF
-                    cpf_val = str(row.get('cpf_colaborador', '') or '')
-                    cpf_key = norm_cpf(cpf_val)
-                    if cpf_key and cpf_key in colaboradores_por_cpf:
-                        colaborador = colaboradores_por_cpf[cpf_key]
-                        match_method = 'cpf'
+                    mkey_nozeros = mkey.lstrip('0')
+                    if mkey_nozeros and mkey_nozeros in todos_colaboradores:
+                        colaborador = todos_colaboradores[mkey_nozeros]
+                        match_method = 'matricula_nozeros'
                     else:
-                        # Tentar nome similar
-                        nome_val = str(row.get('nome_colaborador', '') or '')
-                        if nome_val:
-                            possivel = tentar_linkar_colaborador(nome_val)
-                            if possivel:
-                                colaborador = possivel
-                                match_method = f'nome_similar ({possivel.id})'
+                        # Tentar CPF
+                        cpf_key = norm_cpf(row.get('cpf_colaborador'))
+                        if cpf_key and cpf_key in colaboradores_por_cpf:
+                            colaborador = colaboradores_por_cpf[cpf_key]
+                            match_method = 'cpf'
+                        else:
+                            # Tentar nome similar
+                            nome_val = str(row.get('nome_colaborador', '') or '')
+                            if nome_val:
+                                possivel = tentar_linkar_colaborador(nome_val)
+                                if possivel:
+                                    colaborador = possivel
+                                    match_method = f'nome_similar ({possivel.id})'
             if not colaborador:
-                # Se modo tolerante, criar participante externo
-                if criar_participante_externo:
-                    nome_ext = str(row.get('nome_colaborador') or row.get('colaborador_nome') or '').strip()
-                    cpf_ext = str(row.get('cpf_colaborador') or '').strip() or None
-                    empresa_ext = str(row.get('empresa') or '').strip() or None
-                    participante_externo = ParticipanteExterno.objects.create(
-                        nome_completo=nome_ext or f"Participante Externo Linha {linha_xl}",
-                        cpf=cpf_ext,
-                        empresa=empresa_ext
-                    )
-                    resultados['participantes_externos_criados'] = resultados.get('participantes_externos_criados', 0) + 1
+                # Participante externo: modo tolerante (global) ou linha marcada na revisão
+                if criar_participante_externo or externo_forcado:
+                    def _txt(v):
+                        if pd.isna(v):
+                            return ''
+                        if isinstance(v, float) and v.is_integer():
+                            v = int(v)
+                        return str(v).strip()
+                    nome_ext = _txt(row.get('nome_colaborador')) or _txt(row.get('colaborador_nome'))
+                    if nome_ext.isdigit():  # "0" na planilha = sem nome
+                        nome_ext = ''
+                    cpf_ext = norm_cpf(row.get('cpf_colaborador')) or None  # só dígitos, com zeros à esquerda
+                    empresa_ext = _txt(row.get('empresa')) or None
+                    if empresa_ext and empresa_ext.isdigit():
+                        empresa_ext = None
+                    if not nome_ext and cpf_ext:
+                        nome_ext = f'Participante externo (CPF {cpf_ext})'
+                    chave_ext = norm_cpf(cpf_ext) or nome_ext.upper() or f'linha{linha_xl}'
+                    participante_externo = cache_externos.get(chave_ext)
+                    if participante_externo is None:
+                        # reaproveita quem já existe (mesmo CPF ou mesmo nome) em vez de duplicar a cada linha
+                        existente = None
+                        if cpf_ext:
+                            existente = ParticipanteExterno.objects.filter(cpf=cpf_ext).first()
+                        if existente is None and nome_ext:
+                            existente = ParticipanteExterno.objects.filter(nome_completo__iexact=nome_ext).first()
+                        if existente is None:
+                            existente = ParticipanteExterno.objects.create(
+                                nome_completo=nome_ext or f"Participante Externo Linha {linha_xl}",
+                                cpf=cpf_ext,
+                                empresa=empresa_ext
+                            )
+                            resultados['participantes_externos_criados'] = resultados.get('participantes_externos_criados', 0) + 1
+                        participante_externo = cache_externos[chave_ext] = existente
                     match_method = 'created_externo'
                 else:
                     resultados['erros'] += 1

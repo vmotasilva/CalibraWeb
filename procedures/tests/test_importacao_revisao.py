@@ -9,7 +9,7 @@ from django.urls import reverse
 from procedures.importacao_treinamentos import (
     Indices, aplicar_correcoes, df_para_registros, procedimentos_pendentes, registros_para_df, validar_dataframe,
 )
-from procedures.models import Procedimento, RegistroTreinamento
+from procedures.models import ParticipanteExterno, Procedimento, RegistroTreinamento
 from rh.models import Colaborador
 from shared import planilha as pd
 
@@ -155,3 +155,69 @@ class ImportacaoRevisaoTests(TestCase):
     def test_revisao_sem_staging_redireciona(self):
         r = self.client.get(reverse('procedures:lista_presenca_importar_revisar'))
         self.assertRedirects(r, reverse('procedures:lista_presenca_importar'), fetch_redirect_response=False)
+
+
+class CpfEExternoTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_superuser('adm', 'a@a.com', 'x')
+        self.client.force_login(self.user)
+        self.maria = Colaborador.objects.create(matricula='1000', nome_completo='Maria Souza Lima', cpf='01234567890')
+        self.joao = Colaborador.objects.create(matricula='2000', nome_completo='Joao Pereira', cpf='98765432100')
+        self.base = {'tipo': 'REUNIAO', 'titulo_treinamento': 'Reunião', 'data_inicio_treinamento': '2026-03-10'}
+
+    def _p(self, **kw):
+        return validar_dataframe(pd.DataFrame([dict(self.base, **kw)]))
+
+    def test_cpf_localiza_colaborador_quando_matricula_e_nome_nao_ajudam(self):
+        # CPF numérico no Excel perde o zero à esquerda; nome inútil ("0")
+        p = self._p(matricula='0', nome_colaborador='0', cpf_colaborador=1234567890)[0]
+        self.assertEqual(p['valores']['matricula'], '1000')
+        self.assertTrue(p['proposta_matricula'])
+        self.assertEqual(p['sugestoes']['matricula']['origem'], 'CPF')
+
+    def test_cpf_tem_prioridade_sobre_nome(self):
+        p = self._p(matricula='999', nome_colaborador='Joao Pereira', cpf_colaborador='012.345.678-90')[0]
+        self.assertEqual(p['sugestoes']['matricula']['valor'], '1000')
+
+    def test_matricula_de_outra_pessoa_segundo_o_cpf_e_questionada(self):
+        p = self._p(matricula='1000', nome_colaborador='Maria Souza Lima', cpf_colaborador='98765432100')[0]
+        self.assertTrue(p['confirmavel_matricula'])
+        self.assertIn('CPF informado pertence a Joao Pereira', p['erros']['matricula'])
+
+    def test_cpf_confirma_a_pessoa_mesmo_com_nome_diferente(self):
+        self.assertEqual(self._p(matricula='1000', nome_colaborador='M. Lima', cpf_colaborador='01234567890'), [])
+
+    def test_sem_cpf_nem_nome_pode_ser_externo(self):
+        p = self._p(matricula='0', nome_colaborador='0')[0]
+        self.assertIn('sem CPF ou nome válido', p['erros']['matricula'])
+        self.assertTrue(p['pode_externo'])
+
+    def test_externo_marcado_na_revisao_e_importado_sem_duplicar(self):
+        linhas = [dict(self.base, matricula='0', nome_colaborador='Camila Carneiro', cpf_colaborador=None, empresa='ACME'),
+                  dict(self.base, matricula='0', nome_colaborador='Camila Carneiro', cpf_colaborador=None, empresa='ACME',
+                       data_inicio_treinamento='2026-04-10')]
+        self.client.post(reverse('procedures:lista_presenca_importar'), {'arquivo': _xlsx(linhas)})
+        r = self.client.get(reverse('procedures:lista_presenca_importar_revisar'))
+        self.assertContains(r, 'name="externo__2"')
+        r = self.client.post(reverse('procedures:lista_presenca_importar_revisar'), {
+            'acao': 'importar', 'externo_visto__2': '1', 'externo__2': '1', 'externo_visto__3': '1', 'externo__3': '1'})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(ParticipanteExterno.objects.filter(nome_completo='Camila Carneiro').count(), 1)
+        self.assertEqual(RegistroTreinamento.objects.filter(participante_externo__isnull=False).count(), 2)
+
+    def test_desmarcar_externo_volta_a_ser_pendencia(self):
+        linhas = [dict(self.base, matricula='0', nome_colaborador='Camila Carneiro')]
+        self.client.post(reverse('procedures:lista_presenca_importar'), {'arquivo': _xlsx(linhas)})
+        r = self.client.post(reverse('procedures:lista_presenca_importar_revisar'),
+                             {'acao': 'importar', 'externo_visto__2': '1'})  # checkbox desmarcado
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(ParticipanteExterno.objects.count(), 0)
+
+    def test_externo_sem_nome_usa_cpf_e_ignora_zeros(self):
+        linhas = [dict(self.base, matricula='0', nome_colaborador='0', cpf_colaborador=12239562579, empresa='0')]
+        self.client.post(reverse('procedures:lista_presenca_importar'), {'arquivo': _xlsx(linhas)})
+        self.client.post(reverse('procedures:lista_presenca_importar_revisar'),
+                         {'acao': 'importar', 'externo_visto__2': '1', 'externo__2': '1'})
+        e = ParticipanteExterno.objects.get()
+        self.assertEqual((e.cpf, e.empresa), ('12239562579', None))
+        self.assertIn('12239562579', e.nome_completo)

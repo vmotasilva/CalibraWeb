@@ -37,6 +37,10 @@
         </ul>
         <div class="card-body py-2">
             <span class="small text-muted me-2">Ações em massa:</span>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="btn-externos"
+                    title="Marca como participante externo as linhas cuja pessoa não foi encontrada entre os colaboradores (sem proposta de matrícula)">
+                Marcar como participante externo quem não é colaborador
+            </button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-ignorar-todas">Ignorar todas as linhas com problema</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-desfazer-ignorar">Reativar todas</button>
         </div>
@@ -112,12 +116,19 @@
                                    class="form-control form-control-sm {% if p.erros.matricula %}campo-erro{% endif %}">
                             {% if p.erros.matricula %}<div class="msg-erro">{{ p.erros.matricula }}</div>{% endif %}
                             {% if p.proposta_matricula %}
-                            <div class="sugestao text-success"><i class="bi bi-magic"></i> Proposta do sistema pelo nome: <strong>{{ p.sugestoes.matricula.rotulo }}</strong></div>
+                            <div class="sugestao text-success"><i class="bi bi-magic"></i> Proposta do sistema pelo {{ p.sugestoes.matricula.origem }}: <strong>{{ p.sugestoes.matricula.rotulo }}</strong></div>
                             {% elif p.sugestoes.matricula %}
                             <button type="button" class="btn btn-link btn-sm p-0 sugestao usar-sugestao text-start"
                                     data-campo="matricula" data-valor="{{ p.sugestoes.matricula.valor }}">
                                 Usar: {{ p.sugestoes.matricula.rotulo }}
                             </button>
+                            {% endif %}
+                            {% if p.pode_externo %}
+                            <div class="form-check sugestao mt-1">
+                                <input type="hidden" name="externo_visto__{{ p.linha }}" value="1">
+                                <input class="form-check-input campo-externo" type="checkbox" name="externo__{{ p.linha }}" value="1" id="ext{{ p.linha }}" {% if p.externo %}checked{% endif %}>
+                                <label class="form-check-label" for="ext{{ p.linha }}"><strong>Não é colaborador:</strong> registrar como participante externo</label>
+                            </div>
                             {% endif %}
                             {% if p.confirmavel_matricula %}
                             <div class="form-check sugestao mt-1">
@@ -213,6 +224,15 @@
             marcarIgnorada(tr);
         });
     }
+    const btnExt = document.getElementById('btn-externos');
+    if (btnExt) btnExt.addEventListener('click', () => {
+        linhas().forEach(tr => {
+            const cb = tr.querySelector('.campo-externo');
+            // só quem não tem colaborador correspondente nem proposta de matrícula do sistema
+            if (cb && !tr.querySelector('.usar-sugestao[data-campo="matricula"]') && !tr.querySelector('.text-success')) cb.checked = true;
+        });
+    });
+
     const btnIgn = document.getElementById('btn-ignorar-todas');
     if (btnIgn) btnIgn.addEventListener('click', () => ignorarTodas(true));
     const btnDes = document.getElementById('btn-desfazer-ignorar');

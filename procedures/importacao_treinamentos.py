@@ -33,6 +33,7 @@ CAMPOS_EDITAVEIS = {
 
 LIMITE_PROPOSTA_FORTE = 0.85   # acima disto o sistema já preenche a matrícula proposta
 LIMITE_PROPOSTA = 0.6          # acima disto o sistema sugere (botão "Usar")
+COL_EXTERNO = '__externo'  # linha marcada pelo usuário como participante externo (não é colaborador)
 COL_MATRICULA_OK = '__matricula_ok'  # usuário confirmou que a matrícula está certa apesar do nome divergente
 
 
@@ -58,8 +59,14 @@ def _norm_matricula(s):
     return '' if s is None else str(s).strip().upper()
 
 
-def _norm_cpf(s):
-    return '' if s is None else ''.join(ch for ch in str(s) if ch.isdigit())
+def norm_cpf(s):
+    """Só dígitos; CPF vindo como número no Excel perde zeros à esquerda, então completa até 11."""
+    if s is None or (isinstance(s, float) and s != s):
+        return ''
+    if isinstance(s, float) and s.is_integer():
+        s = int(s)
+    d = ''.join(ch for ch in str(s) if ch.isdigit())
+    return d.zfill(11) if 0 < len(d) < 11 and set(d) != {'0'} else ('' if set(d) <= {'0'} else d)
 
 
 def norm_codigo_proc(s):
@@ -99,7 +106,7 @@ class Indices:
             sem_zeros = mkey.lstrip('0')
             if sem_zeros and sem_zeros not in self.colab_matricula:
                 self.colab_matricula[sem_zeros] = c
-            cpf = _norm_cpf(getattr(c, 'cpf', None))
+            cpf = norm_cpf(getattr(c, 'cpf', None))
             if cpf:
                 self.colab_cpf[cpf] = c
             self.colaboradores.append((c, _norm_nome(c.nome_completo)))
@@ -118,7 +125,7 @@ class Indices:
         return self.colab_matricula.get(sem_zeros) if sem_zeros else None
 
     def por_cpf(self, cpf):
-        k = _norm_cpf(cpf)
+        k = norm_cpf(cpf)
         return self.colab_cpf.get(k) if k else None
 
     def melhor_por_nome(self, nome):
@@ -211,39 +218,54 @@ def validar_dataframe(df, criar_participante_externo=False, indices=None, proced
         confirmavel = False
         valor_matricula = None
 
-        # ---- colaborador: confronta matrícula x nome com o que existe no sistema
+        # ---- colaborador: confronta matrícula x CPF x nome com o que existe no sistema
         matricula = _texto(row.get('matricula'))
         nome = _texto(row.get('nome_colaborador'))
+        if nome.isdigit():  # "0" etc. não é nome de pessoa
+            nome = ''
+        cpf = row.get('cpf_colaborador')
+        por_cpf = indices.por_cpf(cpf)
         por_nome, score_nome = indices.melhor_por_nome(nome)
-        if not matricula:
-            erros['matricula'] = 'Matrícula ausente'
-            colaborador = None
-        else:
-            colaborador = indices.por_matricula(matricula)
-        if colaborador is not None:
-            if nome and not row.get(COL_MATRICULA_OK) and not nomes_compativeis(nome, colaborador.nome_completo):
-                erros['matricula'] = (f"A matrícula {matricula} pertence a {colaborador.nome_completo}, "
-                                      f"mas a planilha informa \"{nome}\"")
-                confirmavel = True
+        externo = row.get(COL_EXTERNO) is True  # participante externo: não se confronta com colaboradores
+        proposto = None  # (colaborador, score, origem)
+        if por_cpf is not None:
+            proposto = (por_cpf, 1.0, 'CPF')
+        elif por_nome is not None and score_nome >= LIMITE_PROPOSTA:
+            proposto = (por_nome, score_nome, 'nome')
+        if not externo:
+            if not matricula:
+                erros['matricula'] = 'Matrícula ausente'
                 colaborador = None
-        else:
-            colaborador = indices.por_cpf(row.get('cpf_colaborador'))
-            if colaborador is None and matricula and not criar_participante_externo:
+            else:
+                colaborador = indices.por_matricula(matricula)
+            if colaborador is not None:
+                if por_cpf is not None and por_cpf.pk != colaborador.pk and not row.get(COL_MATRICULA_OK):
+                    erros['matricula'] = (f"A matrícula {matricula} pertence a {colaborador.nome_completo}, "
+                                          f"mas o CPF informado pertence a {por_cpf.nome_completo}")
+                    confirmavel = True
+                elif por_cpf is None and nome and not row.get(COL_MATRICULA_OK) \
+                        and not nomes_compativeis(nome, colaborador.nome_completo):
+                    erros['matricula'] = (f"A matrícula {matricula} pertence a {colaborador.nome_completo}, "
+                                          f"mas a planilha informa \"{nome}\"")
+                    confirmavel = True
+            elif por_cpf is not None:
+                erros['matricula'] = f"Matrícula '{matricula or '—'}' não encontrada; o CPF informado pertence a {por_cpf.nome_completo}"
+            elif matricula and not criar_participante_externo:
                 erros['matricula'] = f"Matrícula '{matricula}' não encontrada no sistema"
-            elif colaborador is None and matricula and criar_participante_externo:
-                pass  # será criado como participante externo
-        if 'matricula' in erros and por_nome is not None and score_nome >= LIMITE_PROPOSTA \
-                and str(por_nome.matricula) != matricula:
-            sugestoes['matricula'] = {
-                'valor': str(por_nome.matricula),
-                'rotulo': f"{por_nome.nome_completo} (matrícula {por_nome.matricula})",
-                'forte': score_nome >= LIMITE_PROPOSTA_FORTE,
-            }
-            if score_nome >= LIMITE_PROPOSTA_FORTE and not confirmavel:
-                valor_matricula = str(por_nome.matricula)  # o sistema já propõe o ajuste preenchido
-                proposta_matricula = True
-        elif 'matricula' in erros and not confirmavel and nome:
-            erros['matricula'] += f' — nenhum colaborador parecido com "{nome}" encontrado'
+            if 'matricula' in erros and proposto and str(proposto[0].matricula) != matricula:
+                forte = proposto[1] >= LIMITE_PROPOSTA_FORTE
+                sugestoes['matricula'] = {
+                    'valor': str(proposto[0].matricula),
+                    'rotulo': f"{proposto[0].nome_completo} (matrícula {proposto[0].matricula})",
+                    'origem': 'CPF' if proposto[2] == 'CPF' else 'nome',
+                    'forte': forte,
+                }
+                if forte and not confirmavel:
+                    valor_matricula = str(proposto[0].matricula)  # o sistema já propõe o ajuste preenchido
+                    proposta_matricula = True
+            elif 'matricula' in erros and not confirmavel and not proposto:
+                erros['matricula'] += (f' — nenhum colaborador parecido com "{nome}" encontrado' if nome
+                                       else ' — sem CPF ou nome válido para localizar o colaborador')
 
         # ---- procedimento: opcional. Só se há código ele precisa existir (ou ser cadastrado)
         codigo = _texto(row.get('codigo_documento'))
@@ -285,6 +307,9 @@ def validar_dataframe(df, criar_participante_externo=False, indices=None, proced
                 'pos': pos, 'linha': linha_excel(pos, row), 'nome': nome, 'valores': valores,
                 'erros': erros, 'sugestoes': sugestoes,
                 'confirmavel_matricula': confirmavel, 'proposta_matricula': proposta_matricula,
+                'externo': externo,
+                # pode ser externo quando não há colaborador correspondente (matrícula ausente/inexistente)
+                'pode_externo': externo or ('matricula' in erros and not confirmavel),
             })
     return problemas
 
@@ -383,6 +408,9 @@ def aplicar_correcoes(registros, correcoes, ignorar):
             continue
         r = dict(r)
         for campo, valor in correcoes.get(linha, {}).items():
+            if campo == 'externo':
+                r[COL_EXTERNO] = bool(valor)
+                continue
             if campo == 'matricula_ok':
                 r[COL_MATRICULA_OK] = bool(valor)
                 continue
