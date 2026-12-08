@@ -166,4 +166,6 @@ class TestProcessarImportacao(TestCase):
         data = json.loads(resp.content.decode('utf-8'))
         self.assertIn('erros', data)
         self.assertGreaterEqual(data['erros'], 1)
-        self.assertIn('download_url', data)
+        # Com problemas na planilha nada é gravado: a view manda o usuário para a tela de revisão
+        self.assertTrue(data.get('needs_review'))
+        self.assertIn('review_url', data)

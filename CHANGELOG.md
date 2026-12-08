@@ -11,6 +11,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Treinamentos — revisão antes de importar)
+- A importação de treinamentos (Excel) agora valida a planilha **antes de gravar**. Havendo problemas, abre a tela *Revisar importação* (`listas-presenca/importar/revisar/`), onde o usuário corrige matrícula, tipo, código do procedimento, título e data, ignora linhas, aplica sugestões (ex.: tratar como `OUTRO` as linhas sem procedimento) e só então confirma. Também é possível importar apenas as linhas válidas ou cancelar sem gravar nada.
+- Mensagens de erro passam a citar a linha original do Excel mesmo após correções/descartes.
+
 ### ✨ Adicionado (Metrologia — pendências de preenchimento da planilha FOR.139)
 - **Camadas de agrupamento** na visão por categoria: o usuário escolhe Tag, Nº de certificado e/ou Tipo de pendência, na ordem em que clicar (1º = degrau mais externo); clicar de novo tira a camada e "Limpar" volta à lista simples. A escolha vai na URL e é mantida ao salvar.
 - **Aplicação por unidade de medida** (`AplicacaoUnidade`): equipamento com mais de uma unidade (ex.: termohigrômetro °C e %, luxímetro lux/dB/m·s⁻¹) passa a ter uma aplicação para cada unidade. A planilha FOR.139 usa a da unidade de cada linha, a importação da Tecnolens grava uma por unidade (em vez de só a última) e a tela de pendências pede uma por unidade. Instrumento de uma unidade continua com a aplicação geral.

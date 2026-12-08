@@ -1,0 +1,194 @@
+{% extends 'base.html' %}
+
+{% block title %}Revisar Importação de Treinamentos{% endblock %}
+
+{% block extra_css %}
+<style>
+    .revisao-tabela td, .revisao-tabela th { vertical-align: top; font-size: .85rem; }
+    .revisao-tabela .form-control-sm, .revisao-tabela .form-select-sm { min-width: 120px; }
+    .revisao-tabela td.col-titulo .form-control-sm { min-width: 220px; }
+    .campo-erro { border-color: #dc3545; background-color: #fff5f5; }
+    .msg-erro { color: #b02a37; font-size: .75rem; }
+    .linha-ignorada { opacity: .45; }
+    .sugestao { font-size: .75rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <h2><i class="bi bi-clipboard-check"></i> Revisar importação</h2>
+    <p class="text-muted mb-3">
+        Arquivo <strong>{{ nome_arquivo }}</strong>: {{ total }} linha(s), das quais
+        <strong class="text-success">{{ validas }} estão corretas</strong> e
+        <strong class="text-danger">{{ problemas|length }} precisam de atenção</strong>.
+        <strong>Nada foi gravado ainda.</strong> Corrija os campos abaixo, ignore as linhas que não deseja importar e confirme.
+    </p>
+
+    {% if resumo %}
+    <div class="card mb-3">
+        <div class="card-header bg-warning-subtle fw-semibold">Resumo dos problemas</div>
+        <ul class="list-group list-group-flush">
+            {% for r in resumo %}
+            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+                <span><span class="badge text-bg-secondary me-2">{{ r.campo }}</span>{{ r.mensagem }}</span>
+                <span class="badge text-bg-danger rounded-pill">{{ r.qtd }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        <div class="card-body py-2">
+            <span class="small text-muted me-2">Ações em massa:</span>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="btn-aplicar-outro"
+                    title="Para as linhas com título preenchido e sem procedimento válido, define o tipo como OUTRO">
+                Tratar como OUTRO as linhas sem procedimento (com título)
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-ignorar-todas">Ignorar todas as linhas com problema</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-desfazer-ignorar">Reativar todas</button>
+        </div>
+    </div>
+    {% endif %}
+
+    <form method="post" id="form-revisao">
+        {% csrf_token %}
+        <datalist id="lista-codigos">
+            {% for c in codigos_procedimento %}<option value="{{ c }}">{% endfor %}
+        </datalist>
+
+        <div class="table-responsive mb-3">
+            <table class="table table-sm table-bordered align-middle revisao-tabela">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:60px">Linha</th>
+                        <th>Colaborador</th>
+                        <th>Matrícula</th>
+                        <th>Tipo</th>
+                        <th>Código do procedimento</th>
+                        <th>Título do treinamento</th>
+                        <th>Data de início</th>
+                        <th style="width:90px" class="text-center">Ignorar</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for p in problemas %}
+                    <tr data-linha="{{ p.linha }}">
+                        <td class="fw-semibold">{{ p.linha }}</td>
+                        <td>{{ p.nome|default:"—" }}</td>
+
+                        <td>
+                            <input type="text" name="matricula__{{ p.linha }}" value="{{ p.valores.matricula }}"
+                                   class="form-control form-control-sm {% if p.erros.matricula %}campo-erro{% endif %}">
+                            {% if p.erros.matricula %}<div class="msg-erro">{{ p.erros.matricula }}</div>{% endif %}
+                            {% if p.sugestoes.matricula %}
+                            <button type="button" class="btn btn-link btn-sm p-0 sugestao usar-sugestao"
+                                    data-campo="matricula" data-valor="{{ p.sugestoes.matricula.valor }}">
+                                Usar: {{ p.sugestoes.matricula.rotulo }}
+                            </button>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            <select name="tipo__{{ p.linha }}" class="form-select form-select-sm campo-tipo">
+                                {% for t in tipos %}
+                                <option value="{{ t }}" {% if t == p.valores.tipo %}selected{% endif %}>{{ t }}</option>
+                                {% endfor %}
+                            </select>
+                            {% if p.sugestoes.tipo %}
+                            <button type="button" class="btn btn-link btn-sm p-0 sugestao usar-sugestao"
+                                    data-campo="tipo" data-valor="{{ p.sugestoes.tipo.valor }}">
+                                {{ p.sugestoes.tipo.rotulo }}
+                            </button>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            <input type="text" name="codigo_documento__{{ p.linha }}" value="{{ p.valores.codigo_documento }}"
+                                   list="lista-codigos"
+                                   class="form-control form-control-sm {% if p.erros.codigo_documento %}campo-erro{% endif %}">
+                            {% if p.erros.codigo_documento %}<div class="msg-erro">{{ p.erros.codigo_documento }}</div>{% endif %}
+                            {% if p.sugestoes.codigo_documento %}
+                            <button type="button" class="btn btn-link btn-sm p-0 sugestao usar-sugestao"
+                                    data-campo="codigo_documento" data-valor="{{ p.sugestoes.codigo_documento.valor }}">
+                                {{ p.sugestoes.codigo_documento.rotulo }}
+                            </button>
+                            {% endif %}
+                        </td>
+
+                        <td class="col-titulo">
+                            <input type="text" name="titulo_treinamento__{{ p.linha }}" value="{{ p.valores.titulo_treinamento }}"
+                                   class="form-control form-control-sm {% if p.erros.titulo_treinamento %}campo-erro{% endif %}">
+                            {% if p.erros.titulo_treinamento %}<div class="msg-erro">{{ p.erros.titulo_treinamento }}</div>{% endif %}
+                        </td>
+
+                        <td>
+                            <input type="date" name="data_inicio_treinamento__{{ p.linha }}" value="{{ p.valores.data_inicio_treinamento }}"
+                                   class="form-control form-control-sm {% if p.erros.data_inicio_treinamento %}campo-erro{% endif %}">
+                            {% if p.erros.data_inicio_treinamento %}<div class="msg-erro">{{ p.erros.data_inicio_treinamento }}</div>{% endif %}
+                        </td>
+
+                        <td class="text-center">
+                            <input type="checkbox" class="form-check-input campo-ignorar" name="ignorar__{{ p.linha }}" value="1">
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 justify-content-between mb-5">
+            <button type="submit" name="acao" value="cancelar" class="btn btn-secondary" formnovalidate>
+                <i class="bi bi-x-circle"></i> Cancelar importação
+            </button>
+            <div class="d-flex gap-2">
+                <button type="submit" name="acao" value="importar_validas" class="btn btn-outline-success"
+                        title="Descarta as linhas que continuarem com problema e importa o restante">
+                    Importar só as linhas válidas
+                </button>
+                <button type="submit" name="acao" value="importar" class="btn btn-success">
+                    <i class="bi bi-check2-circle"></i> Aplicar correções e importar
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    const linhas = () => document.querySelectorAll('tr[data-linha]');
+
+    function marcarIgnorada(tr) {
+        tr.classList.toggle('linha-ignorada', tr.querySelector('.campo-ignorar').checked);
+    }
+    document.querySelectorAll('.campo-ignorar').forEach(cb => {
+        cb.addEventListener('change', () => marcarIgnorada(cb.closest('tr')));
+    });
+
+    document.querySelectorAll('.usar-sugestao').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tr = btn.closest('tr');
+            const campo = tr.querySelector('[name^="' + btn.dataset.campo + '__"]');
+            if (campo) campo.value = btn.dataset.valor;
+        });
+    });
+
+    const btnOutro = document.getElementById('btn-aplicar-outro');
+    if (btnOutro) btnOutro.addEventListener('click', () => {
+        linhas().forEach(tr => {
+            const sug = tr.querySelector('.usar-sugestao[data-campo="tipo"]');
+            if (sug) tr.querySelector('.campo-tipo').value = sug.dataset.valor;
+        });
+    });
+
+    function ignorarTodas(valor) {
+        linhas().forEach(tr => {
+            tr.querySelector('.campo-ignorar').checked = valor;
+            marcarIgnorada(tr);
+        });
+    }
+    const btnIgn = document.getElementById('btn-ignorar-todas');
+    if (btnIgn) btnIgn.addEventListener('click', () => ignorarTodas(true));
+    const btnDes = document.getElementById('btn-desfazer-ignorar');
+    if (btnDes) btnDes.addEventListener('click', () => ignorarTodas(false));
+})();
+</script>
+{% endblock %}
