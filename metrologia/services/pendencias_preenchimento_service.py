@@ -137,6 +137,39 @@ def descrever(tipo, obj):
             f'{obj.valor_minimo.normalize():f} a {obj.valor_maximo.normalize():f}', '')
 
 
+def _com_anexo(nome, tipo):
+    """Padrões/auxiliares já cadastrados com esse código e algum anexo (arquivo ou link), mais recentes primeiro."""
+    return (ArquivoPadrao.objects.filter(nome__iexact=nome, tipo=tipo)
+            .filter(~Q(arquivo='') | ~Q(link=''))
+            .select_related('historico').order_by('-historico__data_calibracao', '-pk'))
+
+
+def _reaproveitar_anexo(novo):
+    """Se o código já foi usado em outro certificado, herda arquivo, link, certificado e validade."""
+    ref = _com_anexo(novo.nome, novo.tipo).first()
+    if ref:
+        novo.nome = ref.nome
+        novo.arquivo, novo.link = ref.arquivo, ref.link
+        novo.certificado_ref, novo.validade, novo.descricao = ref.certificado_ref, ref.validade, ref.descricao
+
+
+def sugestoes_anexo(padrao):
+    """Links já usados por outros registros do mesmo código: [(link, 'cert. X — dd/mm/aaaa')]."""
+    vistos, saida = set(), []
+    for r in _com_anexo(padrao.nome, padrao.tipo).exclude(pk=padrao.pk).exclude(link=''):
+        if r.link not in vistos:
+            vistos.add(r.link)
+            saida.append((r.link, f'cert. {r.historico.numero_certificado} — {r.historico.data_calibracao:%d/%m/%Y}'))
+    return saida[:8]
+
+
+def codigos_conhecidos():
+    """Códigos de padrões e auxiliares já cadastrados, para busca/autocompletar ('aux:' nos auxiliares)."""
+    padroes = ArquivoPadrao.objects.filter(tipo='PADRAO').values_list('nome', flat=True).distinct()
+    aux = ArquivoPadrao.objects.filter(tipo='AUXILIAR').values_list('nome', flat=True).distinct()
+    return sorted(set(padroes)) + ['aux:' + n for n in sorted(set(aux))]
+
+
 def _decimal(txt):
     try:
         return Decimal(txt.strip().replace(',', '.'))
@@ -155,9 +188,18 @@ def salvar(tipo, pk, valor):
         raise ErroPreenchimento('O link deve começar com http:// ou https://.')
     if tipo == 'padroes_utilizados':
         hist = HistoricoCalibracao.objects.get(pk=pk)
-        if len(valor) > ArquivoPadrao._meta.get_field('nome').max_length:
-            raise ErroPreenchimento('Código do padrão muito longo.')
-        ArquivoPadrao.objects.create(historico=hist, nome=valor, tipo='PADRAO')
+        # vários códigos separados por ';'. Prefixo "aux:" = equipamento auxiliar (opcional).
+        for parte in [p.strip() for p in valor.split(';') if p.strip()]:
+            tipo_arq = 'PADRAO'
+            if parte.lower().startswith('aux:'):
+                tipo_arq, parte = 'AUXILIAR', parte[4:].strip()
+            if not parte:
+                continue
+            if len(parte) > ArquivoPadrao._meta.get_field('nome').max_length:
+                raise ErroPreenchimento('Código do padrão muito longo.')
+            novo = ArquivoPadrao(historico=hist, nome=parte, tipo=tipo_arq)
+            _reaproveitar_anexo(novo)
+            novo.save()
     elif tipo == 'anexo_padrao':
         ArquivoPadrao.objects.filter(pk=pk).update(link=valor)
     elif tipo == 'anexo_certificado':
@@ -237,7 +279,8 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
                 'certificado': hist.numero_certificado if hist else '',
                 'data': hist.data_calibracao if hist else None,
                 'tipo': tipo, 'rotulo': rotulo, 'ordem_tipo': n, 'pk': o.pk, 'campo': campo,
-                'registro': '' if nivel == 'instrumento' else desc})
+                'registro': '' if nivel == 'instrumento' else desc,
+                'sugestoes': sugestoes_anexo(o) if tipo == 'anexo_padrao' else []})
     return itens
 
 
@@ -360,6 +403,7 @@ def exportar_xlsx(tipo=None, categoria=TODAS, incluir_inativos=False, so_ultima=
         'Não altere as colunas Tipo e ID: é por elas que o Calibra localiza o registro.',
         'Linhas deixadas em branco são ignoradas.',
         'Números: use vírgula ou ponto (ex.: 0,25). Link: começa com http:// ou https://.',
+        'Padrões utilizados: informe o código; vários separados por ";" e "aux:" antes do código para equipamento auxiliar. Código já usado em outro certificado herda o anexo.',
         'Resultado escolhido: "Maior Erro e Incerteza" ou "Faixa de Trabalho".'):
         nota.append([linha])
     nota.column_dimensions['A'].width = 100
