@@ -679,6 +679,20 @@ class PendenciasPreenchimentoTests(_Base):
         self.assertEqual(svc.linhas_do_instrumento(Instrumento.objects.get(pk=self.inst.pk))[0]['resultado_escolhido'],
                          'Faixa de Trabalho')
 
+    def test_padrao_reutilizado_herda_anexo_e_auxiliar_opcional(self):
+        from metrologia.models import ArquivoPadrao
+        outra = HistoricoCalibracao.objects.create(
+            instrumento=self.inst, data_calibracao=date(2025, 1, 5), numero_certificado='C0')
+        ArquivoPadrao.objects.create(historico=outra, nome='PAD-01', link='https://drive.test/p1')
+        self.assertIn(('https://drive.test/p1', 'cert. C0 — 05/01/2025'),
+                      self.pend.sugestoes_anexo(ArquivoPadrao(nome='pad-01', tipo='PADRAO')))
+        self.assertIn('PAD-01', self.pend.codigos_conhecidos())
+        self.pend.salvar('padroes_utilizados', self.h.pk, 'pad-01; aux:TERM-9')
+        p = self.h.padroes_arquivo.get(tipo='PADRAO')
+        self.assertEqual((p.nome, p.link), ('PAD-01', 'https://drive.test/p1'))  # herdou, sem pendência de anexo
+        self.assertEqual(self.h.padroes_arquivo.filter(tipo='AUXILIAR').count(), 1)
+        self.assertEqual(self.pend.contagens()['anexo_padrao'], 0)  # auxiliar sem anexo não é pendência
+
     def test_rbc_nao_exige_padroes(self):
         self.h.tem_selo_rbc = True
         self.h.save()
