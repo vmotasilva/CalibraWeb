@@ -135,7 +135,7 @@
                                 <tr>
                                     <td><input type="checkbox" class="checkbox-instrumento" value="{{ instrumento.id }}" onchange="atualizarContadorSelecionadosInst()"></td>
                                     <td>
-                                        <strong><a href="{% url 'detalhe_instrumento' instrumento.id %}" class="text-decoration-none">{{ instrumento.tag }}</a></strong>
+                                        <strong><a href="{% url 'detalhe_instrumento' instrumento.id %}">{{ instrumento.tag }}</a></strong>
                                         {% if not instrumento.ativo %}
                                         <br><span class="badge bg-danger">INATIVO</span>
                                         {% endif %}
@@ -219,7 +219,7 @@
                                 {% for faixa in faixas_instrumentos %}
                                 <tr>
                                     <td><input type="checkbox" class="checkbox-faixa" value="{{ faixa.id }}" onchange="atualizarContadorSelecionadas()"></td>
-                                    <td><strong><a href="{% url 'detalhe_instrumento' faixa.instrumento.id %}" class="text-decoration-none">{{ faixa.instrumento.tag }}</a></strong></td>
+                                    <td><strong><a href="{% url 'detalhe_instrumento' faixa.instrumento.id %}">{{ faixa.instrumento.tag }}</a></strong></td>
                                     <td>{{ faixa.unidade.nome }}</td>
                                     <td>{{ faixa.valor_minimo }}</td>
                                     <td>{{ faixa.valor_maximo }}</td>

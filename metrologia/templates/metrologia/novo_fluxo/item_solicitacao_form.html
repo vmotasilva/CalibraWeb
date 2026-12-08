@@ -27,7 +27,7 @@
                     </div>
                     <div class="col-md-3">
                         <p class="mb-2"><strong>Instrumento:</strong></p>
-                        <p class="mb-0"><a href="{% url 'detalhe_instrumento' item.instrumento.id %}" class="text-decoration-none">{{ item.instrumento.tag }}</a></p>
+                        <p class="mb-0"><a href="{% url 'detalhe_instrumento' item.instrumento.id %}">{{ item.instrumento.tag }}</a></p>
                     </div>
                     <div class="col-md-3">
                         <p class="mb-2"><strong>Categoria:</strong></p>
@@ -66,7 +66,7 @@
                         <div class="mb-3">
                             <label class="form-label"><strong>Instrumento</strong></label>
                             <div class="form-control-plaintext">
-                                <strong><a href="{% url 'detalhe_instrumento' item.instrumento.id %}" class="text-decoration-none">{{ item.instrumento.tag }}</a></strong> - {{ item.instrumento.descricao }}
+                                <strong><a href="{% url 'detalhe_instrumento' item.instrumento.id %}">{{ item.instrumento.tag }}</a></strong> - {{ item.instrumento.descricao }}
                             </div>
                         </div>
 

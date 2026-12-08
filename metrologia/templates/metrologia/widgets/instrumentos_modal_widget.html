@@ -109,7 +109,7 @@
                                                data-instrument-tag="{{ inst.tag }}"
                                                {% if inst.id|stringformat:"s" in selected_ids %}checked{% endif %}>
                                     </td>
-                                    <td><strong><a href="{% url 'detalhe_instrumento' inst.id %}" target="_blank" rel="noopener" class="text-decoration-none">{{ inst.tag }}</a></strong></td>
+                                    <td><strong><a href="{% url 'detalhe_instrumento' inst.id %}" target="_blank" rel="noopener">{{ inst.tag }}</a></strong></td>
                                     <td>{{ inst.descricao }}</td>
                                     <td>
                                         <span class="badge bg-secondary">{{ inst.categoria }}</span>
