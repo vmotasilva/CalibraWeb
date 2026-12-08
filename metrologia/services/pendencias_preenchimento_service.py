@@ -19,7 +19,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 from django.db.models import Count, Exists, Min, OuterRef, Q, Subquery
 
-from metrologia.models import AplicacaoUnidade, FaixaMedicao, HistoricoCalibracao, Instrumento, ResultadoFaixaCalibracao
+from metrologia.models import AplicacaoUnidade, ArquivoPadrao, FaixaMedicao, HistoricoCalibracao, Instrumento, ResultadoFaixaCalibracao
 
 # chave -> (rótulo, nível, tipo de campo)
 TIPOS = {
@@ -32,6 +32,11 @@ TIPOS = {
     'erro': ('Erro (absoluto) do certificado', 'resultado', 'numero'),
     'incerteza': ('Incerteza (absoluta) do certificado', 'resultado', 'numero'),
     'criterio_resultado': ('Resultado escolhido para análise do certificado', 'calibracao', 'escolha'),
+    # calibrações sem selo RBC: o certificado não traz a rastreabilidade, então os padrões
+    # usados e seus certificados precisam estar no Calibra
+    'padroes_utilizados': ('Padrões utilizados (calibração sem selo RBC)', 'calibracao', 'texto'),
+    'anexo_padrao': ('Anexo do certificado dos padrões (sem selo RBC)', 'padrao', 'url'),
+    'anexo_certificado': ('Anexo do certificado (sem arquivo nem link)', 'calibracao', 'url'),
 }
 
 
@@ -81,6 +86,19 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
                                             **{f'{campo}__isnull': True})
                 .select_related('instrumento', 'unidade').order_by('instrumento__tag', 'valor_minimo'))
     cal = _calibracoes(incluir_inativos, so_ultima)
+    if tipo == 'padroes_utilizados':
+        com_padrao = ArquivoPadrao.objects.filter(historico=OuterRef('pk'), tipo='PADRAO')
+        return (cal.filter(tem_selo_rbc=False).annotate(tem=Exists(com_padrao)).filter(tem=False)
+                .order_by('instrumento__tag', '-data_calibracao'))
+    if tipo == 'anexo_padrao':
+        return (ArquivoPadrao.objects.filter(historico__in=cal.filter(tem_selo_rbc=False), tipo='PADRAO')
+                .filter(Q(arquivo='') | Q(arquivo__isnull=True), Q(link='') | Q(link__isnull=True))
+                .select_related('historico__instrumento')
+                .order_by('historico__instrumento__tag', '-historico__data_calibracao', 'nome'))
+    if tipo == 'anexo_certificado':
+        return (cal.filter(Q(certificado='') | Q(certificado__isnull=True),
+                           Q(link_certificado='') | Q(link_certificado__isnull=True))
+                .order_by('instrumento__tag', '-data_calibracao'))
     if tipo == 'link_certificado':
         return cal.filter(Q(link_certificado__isnull=True) | Q(link_certificado='')).order_by(
             'instrumento__tag', '-data_calibracao')
@@ -110,6 +128,10 @@ def descrever(tipo, obj):
     if nivel == 'calibracao':
         return (obj.instrumento.tag,
                 f'Certificado {obj.numero_certificado} — {obj.data_calibracao:%d/%m/%Y}', '')
+    if nivel == 'padrao':
+        h = obj.historico
+        return (h.instrumento.tag, f'Padrão {obj.nome} — cert. {h.numero_certificado} '
+                f'({h.data_calibracao:%d/%m/%Y})', '')
     h = obj.historico
     return (h.instrumento.tag, f'Cert. {h.numero_certificado} ({h.data_calibracao:%d/%m/%Y}) — faixa '
             f'{obj.valor_minimo.normalize():f} a {obj.valor_maximo.normalize():f}', '')
@@ -128,7 +150,19 @@ def salvar(tipo, pk, valor):
     if not valor:
         return False
     nivel = TIPOS[tipo][1]
-    if nivel == 'instrumento':
+    if tipo in ('anexo_padrao', 'anexo_certificado') and (
+            not valor.lower().startswith(('http://', 'https://')) or len(valor) > 500):
+        raise ErroPreenchimento('O link deve começar com http:// ou https://.')
+    if tipo == 'padroes_utilizados':
+        hist = HistoricoCalibracao.objects.get(pk=pk)
+        if len(valor) > ArquivoPadrao._meta.get_field('nome').max_length:
+            raise ErroPreenchimento('Código do padrão muito longo.')
+        ArquivoPadrao.objects.create(historico=hist, nome=valor, tipo='PADRAO')
+    elif tipo == 'anexo_padrao':
+        ArquivoPadrao.objects.filter(pk=pk).update(link=valor)
+    elif tipo == 'anexo_certificado':
+        HistoricoCalibracao.objects.filter(pk=pk).update(link_certificado=valor)
+    elif nivel == 'instrumento':
         obj = Instrumento.objects.get(pk=pk)
         if tipo == 'documento_referencia':
             limite = Instrumento._meta.get_field('documento_referencia').max_length
@@ -172,7 +206,8 @@ def salvar(tipo, pk, valor):
 
 _CAMINHO_CATEGORIA = {'instrumento': 'categoria_id', 'faixa': 'instrumento__categoria_id',
                       'calibracao': 'instrumento__categoria_id',
-                      'resultado': 'historico__instrumento__categoria_id'}
+                      'resultado': 'historico__instrumento__categoria_id',
+                      'padrao': 'historico__instrumento__categoria_id'}
 
 
 def contagens_por_categoria(incluir_inativos=False, so_ultima=True):
@@ -195,7 +230,7 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
         qs = _filtrar(queryset(tipo, incluir_inativos, so_ultima), nivel, categoria)
         for o in qs:
             tag, desc, _ = descrever(tipo, o)
-            hist = o if nivel == 'calibracao' else (o.historico if nivel == 'resultado' else None)
+            hist = o if nivel == 'calibracao' else (o.historico if nivel in ('resultado', 'padrao') else None)
             inst = o if nivel == 'instrumento' else (hist.instrumento if hist else o.instrumento)
             itens.append({
                 'tag': tag, 'instrumento': inst.descricao,

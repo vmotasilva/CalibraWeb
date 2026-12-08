@@ -64,7 +64,7 @@
                         <div class="list-group-item">
                             <div class="d-flex justify-content-between align-items-start">
                                 <div class="flex-grow-1">
-                                    <h6 class="mb-1">{{ item.instrumento.tag }}</h6>
+                                    <h6 class="mb-1"><a href="{% url 'detalhe_instrumento' item.instrumento.id %}">{{ item.instrumento.tag }}</a></h6>
                                     <p class="mb-1">
                                         <strong>R$ {{ item.valor_total|floatformat:2 }}</strong>
                                         <small class="text-muted">({{ item.quantidade }}x @ R$ {{ item.valor_unitario|floatformat:2 }})</small>

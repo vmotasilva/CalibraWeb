@@ -30,7 +30,7 @@
                     <div class="mb-4">
                         <h6 class="text-muted">Necessidade</h6>
                         <p>
-                            <strong>{{ item_solicitacao.instrumento.tag }}</strong><br>
+                            <strong><a href="{% url 'detalhe_instrumento' item_solicitacao.instrumento_id %}">{{ item_solicitacao.instrumento.tag }}</a></strong><br>
                             {{ item_solicitacao.necessidade }}
                         </p>
                     </div>
