@@ -35,7 +35,7 @@
                         {% endif %}
                         {% if can_lista_export %}
                         <li>
-                            <a href="{% url 'procedures:lista_presenca_export' %}" class="dropdown-item" title="Exportar para Excel">
+                            <a href="#" class="dropdown-item" title="Exportar para Excel" data-bs-toggle="modal" data-bs-target="#modalExportar">
                                 <i class="bi bi-download me-2 text-info"></i> Exportar
                             </a>
                         </li>
@@ -318,6 +318,42 @@
             {% endif %}
         </div>
     {% endif %}
+</div>
+
+
+<!-- Modal de Exportação (período obrigatório) -->
+<div class="modal fade" id="modalExportar" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="get" action="{% url 'procedures:lista_presenca_export' %}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-download me-2"></i>Exportar para Excel</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted small mb-3">Escolha o período (máximo 12 meses). O arquivo terá as abas
+                    <strong>Listas de Presença</strong>, <strong>Controle de Treinamento</strong> (padrão FOR.092) e <strong>Participantes</strong>.</p>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">Data inicial</label>
+                        <input type="date" name="data_inicio" class="form-control" required value="{{ filtros.data_inicio }}">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">Data final</label>
+                        <input type="date" name="data_fim" class="form-control" required value="{{ filtros.data_fim }}">
+                    </div>
+                </div>
+                {% if filtros.busca or filtros.instrutor %}
+                <input type="hidden" name="busca" value="{{ filtros.busca }}">
+                <input type="hidden" name="instrutor" value="{{ filtros.instrutor }}">
+                <p class="small text-muted mt-3 mb-0">Os filtros de busca/instrutor atuais também serão aplicados às abas de listas e participantes.</p>
+                {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-download me-1"></i>Exportar</button>
+            </div>
+        </form>
+    </div>
 </div>
 
 <!-- Modal de Confirmação de Exclusão em Massa -->

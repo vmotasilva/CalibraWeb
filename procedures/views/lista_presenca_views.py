@@ -2350,116 +2350,155 @@ def api_procedimentos_busca_view(request):
 
 @login_required
 def lista_presenca_export_view(request):
-    """Exporta todas as listas de presença (com filtros aplicados) para Excel."""
-    from datetime import datetime
-    from django.db.models import Q
-    
-    # Aplicar os mesmos filtros da listagem
-    listas = ListaPresenca.objects.all()
-    
-    data_inicio = request.GET.get('data_inicio')
-    data_fim = request.GET.get('data_fim')
+    """
+    Exporta para Excel as listas de presença de um PERÍODO (obrigatório, para manter o arquivo leve).
+    Abas: 1) Listas de Presença  2) Controle de Treinamento (padrão FOR.092)  3) Participantes.
+    """
+    import calendar
+    from datetime import date, datetime as dt, time as dtime
+    from django.db.models import Count, Q
+    from django.contrib import messages
+    from rh.views.views import can_user_see_cpf
+    from procedures.services import controle_treinamento_service as svc
+
+    def _d(txt):
+        try:
+            return dt.strptime(txt, '%Y-%m-%d').date()
+        except (TypeError, ValueError):
+            return None
+
+    hoje = date.today()
+    ini = _d(request.GET.get('data_inicio')) or hoje.replace(day=1)
+    fim = _d(request.GET.get('data_fim')) or hoje.replace(day=calendar.monthrange(hoje.year, hoje.month)[1])
+    if fim < ini:
+        messages.error(request, 'Período inválido: a data final é anterior à inicial.')
+        return redirect('procedures:lista_presenca_list')
+    if (fim - ini).days > 366:
+        messages.error(request, 'Período máximo de exportação: 12 meses. Reduza o intervalo.')
+        return redirect('procedures:lista_presenca_list')
+
     instrutor_id = request.GET.get('instrutor')
     busca = request.GET.get('busca')
-    
-    if data_inicio:
-        listas = listas.filter(data_sessao__gte=data_inicio)
-    if data_fim:
-        listas = listas.filter(data_sessao__lte=data_fim)
+    listas = ListaPresenca.objects.select_related('instrutor').filter(data_sessao__gte=ini, data_sessao__lte=fim)
     if instrutor_id:
         listas = listas.filter(instrutor_id=instrutor_id)
     if busca:
         listas = listas.filter(
-            Q(codigo__icontains=busca) |
-            Q(titulo__icontains=busca) |
-            Q(local__icontains=busca) |
-            Q(instrutor_nome__icontains=busca)
+            Q(codigo__icontains=busca) | Q(titulo__icontains=busca) | Q(local__icontains=busca) |
+            Q(instrutor_nome__icontains=busca) |
+            Q(pk__in=RegistroTreinamento.objects.filter(
+                Q(colaborador__nome_completo__icontains=busca) | Q(colaborador_nome__icontains=busca) |
+                Q(participante_externo__nome_completo__icontains=busca)).values('lista_presenca_id'))
         )
-    
-    listas = listas.order_by('-data_sessao', '-codigo')
-    
-    # Criar workbook
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Listas de Presença"
-    
-    # Definir estilos
+    listas = listas.annotate(
+        n_colab=Count('registros__colaborador', filter=Q(registros__colaborador__isnull=False), distinct=True),
+        n_ext=Count('registros__participante_externo', filter=Q(registros__participante_externo__isnull=False), distinct=True),
+        n_reg=Count('registros', distinct=True),
+    ).order_by('-data_sessao', '-codigo')
+    listas = list(listas)
+
     header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
     header_font = Font(bold=True, color="FFFFFF")
-    border = Border(
-        left=Side(style='thin'),
-        right=Side(style='thin'),
-        top=Side(style='thin'),
-        bottom=Side(style='thin')
-    )
-    center_alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-    
-    # Adicionar cabeçalho
-    headers = ['Código', 'Título', 'Data Sessão', 'Instrutor', 'Local', 'Carga Horária', 'Participantes', 'Registros', 'Observações']
-    ws.append(headers)
-    
-    # Formatar cabeçalho
-    for cell in ws[1]:
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.alignment = center_alignment
-        cell.border = border
-    
-    # Definir largura das colunas
-    ws.column_dimensions['A'].width = 15
-    ws.column_dimensions['B'].width = 25
-    ws.column_dimensions['C'].width = 12
-    ws.column_dimensions['D'].width = 20
-    ws.column_dimensions['E'].width = 20
-    ws.column_dimensions['F'].width = 12
-    ws.column_dimensions['G'].width = 12
-    ws.column_dimensions['H'].width = 12
-    ws.column_dimensions['I'].width = 30
-    
-    # Adicionar dados
-    for lista in listas:
-        # Contar participantes únicos e registros
-        participantes_unicos = lista.registros.values('colaborador_id').distinct().count()
-        registros_count = lista.registros.count()
-        
-        # Instrutor (preferir nome do BD, depois texto livre)
-        instrutor_nome = lista.instrutor.nome_completo if lista.instrutor else lista.instrutor_nome or '—'
-        
-        row = [
-            lista.codigo,
-            lista.titulo,
-            lista.data_sessao.strftime('%d/%m/%Y') if lista.data_sessao else '—',
-            instrutor_nome,
-            lista.local or '—',
-            str(lista.carga_horaria) if lista.carga_horaria else '—',
-            participantes_unicos,
-            registros_count,
-            lista.observacoes or '—'
-        ]
-        ws.append(row)
-        
-        # Formatar linha
-        for cell in ws[ws.max_row]:
-            cell.border = border
-            cell.alignment = Alignment(vertical='top', wrap_text=True)
-    
-    # Adicionar linha de resumo
-    ws.append([''] * 9)  # Linha vazia
-    ws.append([f'Total de Listas: {listas.count()}'] + [''] * 8)
-    
-    # Freezar primeira linha (cabeçalho)
-    ws.freeze_panes = 'A2'
-    
-    # Gerar nome do arquivo
-    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    filename = f'listas_presenca_{timestamp}.xlsx'
-    
-    # Preparar resposta HTTP
-    response = HttpResponse(
-        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    )
+    border = Border(left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
+    center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    top = Alignment(vertical='top', wrap_text=True)
+
+    def cabecalho(ws, headers, larguras):
+        ws.append(headers)
+        for cell in ws[1]:
+            cell.fill, cell.font, cell.alignment, cell.border = header_fill, header_font, center, border
+        for n, w in enumerate(larguras, 1):
+            ws.column_dimensions[openpyxl.utils.get_column_letter(n)].width = w
+        ws.freeze_panes = 'A2'
+
+    wb = openpyxl.Workbook()
+
+    # ---- Aba 1: Listas de Presença
+    ws = wb.active
+    ws.title = "Listas de Presença"
+    cabecalho(ws, ['Código', 'Título', 'Data Sessão', 'Instrutor', 'Local', 'Carga Horária',
+                   'Participantes', 'Registros', 'Observações'], [15, 40, 12, 25, 22, 12, 13, 10, 40])
+    for l in listas:
+        ws.append([
+            l.codigo, l.titulo, l.data_sessao,
+            (l.instrutor.nome_completo if l.instrutor else l.instrutor_nome) or '—',
+            l.local or '—', float(l.carga_horaria) if l.carga_horaria else None,
+            l.n_colab + l.n_ext, l.n_reg, l.observacoes or '',
+        ])
+        ws.cell(ws.max_row, 3).number_format = 'DD/MM/YYYY'
+        for c in ws[ws.max_row]:
+            c.border, c.alignment = border, top
+    ws.append([])
+    ws.append([f'Período: {ini:%d/%m/%Y} a {fim:%d/%m/%Y} — Total de listas: {len(listas)}'])
+
+    # ---- Aba 2: Controle de Treinamento (padrão do arquivo FOR.092)
+    mostra_cpf = can_user_see_cpf(request.user)
+    dados = svc.coletar_dados(ini, fim, fixos=dict(svc.FIXOS_PADRAO))
+    pessoas = {p['chave']: p for p in dados['participantes']}
+    meses = svc._MESES
+    base = date(1899, 12, 30)
+    ws2 = wb.create_sheet("Controle de Treinamento")
+    cabecalho(ws2, [
+        'CPF do Colaborador', 'Nome do Colaborador', 'Empresa', 'Gênero', 'Matrícula', 'Vínculo Empregatício',
+        'Cargo', 'Centro de Custo', 'Status da Ocupação', 'Estado da Unidade', 'Categoria\nForma de Comunicação',
+        'Metodologia de Treinamento', 'Tipo\n(colaborador)', 'Área de Conhecimento', 'Título do Treinamento',
+        'Nome do Procedimento', 'Código do Documento', 'Nº da Revisão', 'Data de Início do Treinamento',
+        'Data Final \ndo Treinamento', 'Mês', 'Nome do Facilitador ou Fornecedor', 'Carga horária (hh:mm)',
+        'Custo do Treinamento\n (R$ por pessoa)', 'Carga horária (h)', 'Necessidade de \nAvaliação de Eficácia',
+        'Resultado', 'Observação',
+    ], [16, 38, 16, 11, 11, 14, 24, 26, 12, 14, 16, 16, 14, 22, 50, 45, 14, 9, 14, 14, 11, 28, 12, 14, 12, 14, 12, 30])
+    ws2.row_dimensions[1].height = 45
+    for ln in dados['linhas']:
+        p = pessoas.get(ln['_chave'], {})
+        di = base + __import__('datetime').timedelta(days=ln['data_inicio'])
+        df = base + __import__('datetime').timedelta(days=ln['data_fim'])
+        carga = ln['carga_horaria']
+        if carga is not None:
+            minutos = int(round(carga * 24 * 60))
+            carga_hhmm, carga_h = dtime(minutos // 60 % 24, minutos % 60), round(carga * 24, 2)
+        else:
+            carga_hhmm = carga_h = None
+        ws2.append([
+            (p.get('cpf') if mostra_cpf else None), p.get('nome'), p.get('empresa'), None, p.get('matricula'),
+            p.get('vinculo'), p.get('cargo'), p.get('centro_custo'), p.get('status'), ln['estado_unidade'],
+            ln['categoria'], ln['metodologia'], ln['tipo_colaborador'], ln['area_conhecimento'], ln['titulo'],
+            ln['procedimento_nome'], ln['codigo_documento'], ln['revisao'], di, df, meses[di.month - 1],
+            ln['facilitador'], carga_hhmm, ln['custo'], carga_h, ln['necessita_eficacia'], ln['resultado'],
+            ln['observacao'],
+        ])
+        r = ws2.max_row
+        ws2.cell(r, 19).number_format = ws2.cell(r, 20).number_format = 'DD/MM/YYYY'
+        ws2.cell(r, 23).number_format = 'HH:MM'
+        if mostra_cpf:
+            ws2.cell(r, 1).number_format = '0'
+    ws2.auto_filter.ref = ws2.dimensions
+
+    # ---- Aba 3: Participantes por lista
+    ws3 = wb.create_sheet("Participantes")
+    cabecalho(ws3, ['Código da Lista', 'Data da Sessão', 'Título da Sessão', 'Participante', 'Tipo',
+                    'Código do Documento', 'Procedimento', 'Revisão treinada'], [15, 13, 40, 38, 16, 16, 45, 12])
+    por_codigo = {l.pk: l for l in listas}
+    regs = (RegistroTreinamento.objects.filter(lista_presenca_id__in=por_codigo.keys())
+            .select_related('colaborador', 'participante_externo', 'procedimento'))
+    linhas3 = []
+    for r in regs:
+        l = por_codigo[r.lista_presenca_id]
+        if r.colaborador:
+            nome, tipo = r.colaborador.nome_completo, 'Colaborador'
+        elif r.participante_externo:
+            nome, tipo = r.participante_externo.nome_completo, 'Externo'
+        else:
+            nome, tipo = (r.colaborador_nome or '(sem nome)'), 'Nome livre'
+        pr = r.procedimento
+        linhas3.append((l.data_sessao, l.codigo, l.titulo, nome, tipo, pr.codigo if pr else '-',
+                        pr.nome if pr else (r.titulo_treinamento or '-'), r.revisao_treinada))
+    for d, cod, tit, nome, tipo, pc, pn, rev in sorted(linhas3, key=lambda x: (x[0], x[1], x[3].lower()), reverse=False):
+        ws3.append([cod, d, tit, nome, tipo, pc, pn, rev])
+        ws3.cell(ws3.max_row, 2).number_format = 'DD/MM/YYYY'
+    ws3.auto_filter.ref = ws3.dimensions
+
+    filename = f'listas_presenca_{ini:%Y%m%d}_{fim:%Y%m%d}.xlsx'
+    response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
-    
-    # Salvar workbook na resposta
     wb.save(response)
     return response
