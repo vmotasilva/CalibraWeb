@@ -71,8 +71,9 @@ CATALOGO = OrderedDict([
             _campo('categoria', 'Categoria / forma de comunicação', ['Categoria Forma de Comunicação', 'Categoria']),
             _campo('metodologia', 'Metodologia de treinamento', ['Metodologia de Treinamento'], fixo=True,
                    ajuda='Quando o registro não informa, vale o padrão configurado (ex.: Tradicional).'),
-            _campo('tipo_colaborador', 'Tipo (centro de custo do colaborador)', ['Tipo (colaborador)', 'Tipo colaborador'],
-                   ajuda='Na planilha oficial esta coluna traz o centro de custo (INDUSTRIAL, ADMINISTRAÇAO DE VENDAS...).'),
+            _campo('tipo_colaborador', 'Tipo do colaborador (Administrativo / Produtivo)', ['Tipo (colaborador)', 'Tipo colaborador'],
+                   ajuda='Só aceita Administrativo ou Produtivo (o Dashboard e a aba Auxiliar contam por esses dois valores). '
+                         'Definido por centro de custo ou por pessoa, na tela de extração.'),
             _campo('area_conhecimento', 'Área de conhecimento', ['Área de Conhecimento']),
             _campo('titulo', 'Título do treinamento', ['Título do Treinamento'], True),
             _campo('procedimento_nome', 'Nome do procedimento', ['Nome do Procedimento']),
@@ -177,6 +178,7 @@ def mapeamento_vazio():
         'fixos': {},
         'padroes': {},        # padrão por procedimento/reunião: {grupo: {carga_horaria, metodologia, area_conhecimento, facilitador}}
         'complementos': {},   # dados do Banco de Dados que o Calibra não tem: {'c:ID': {genero, empresa, ...}}
+        'tipos': {'pessoas': {}, 'centros': {}},   # Administrativo/Produtivo: por pessoa {'c:ID': tipo} e por centro de custo {texto normalizado: tipo}
         'de_para': {},        # grafia: {campo: {valor_do_calibra: valor_da_lista}}
         'aceitos': {},        # valores fora da lista aceitos como válidos: {campo: [valores]}
         'regras_area': [],    # área por tipo de código: [{'prefixo': 'PSQ', 'valor': 'Qualidade'}] (vence o prefixo mais longo)
@@ -798,6 +800,10 @@ def prefixos_do_codigo(codigo):
     return out + [t[0]]
 
 
+TIPOS_COLABORADOR = ('Administrativo', 'Produtivo')
+_TIPO_CANON = {_norm(t): t for t in TIPOS_COLABORADOR}
+
+
 def _norm_matricula(m):
     """Matrícula comparável: sem zeros à esquerda quando numérica, maiúscula quando alfanumérica."""
     t = re.sub(r'[^0-9A-Za-z]', '', str(m or ''))
@@ -855,6 +861,7 @@ def coletar_dados(inicio, fim, fixos=None, opcoes=None, padroes=None, regras_are
                 'vinculo': fixos.get('vinculo') or None, 'cargo': col.cargo or None,
                 'centro_custo': _centro_custo(col),
                 'status': 'ATIVO' if col.is_active else 'INATIVO',
+                'macro': (col.grupo or '').strip() or None,     # "Grupo (Macro)" do cadastro de Pessoas
             }
             grupo = pessoa['centro_custo'] or col.grupo
         elif ext:
@@ -1218,6 +1225,65 @@ def _preparar_banco(pl, mapa, dados, opcoes, existentes_todos):
             'completados': completados, 'sugestoes': sugestoes}
 
 
+def _tipo_da_pessoa(ck, centro, macro, tipos):
+    """(tipo, origem) de uma pessoa. Origem: 'pessoa' (definido para ela), 'centro' (regra do centro de custo) ou
+    'cadastro' (o próprio centro de custo / grupo do cadastro já é Administrativo ou Produtivo)."""
+    ov = (tipos.get('pessoas') or {}).get(ck)
+    if ov in TIPOS_COLABORADOR:
+        return ov, 'pessoa'
+    regra = (tipos.get('centros') or {}).get(_norm(centro)) if centro else None
+    if regra in TIPOS_COLABORADOR:
+        return regra, 'centro'
+    for texto in (centro, macro):
+        canon = _TIPO_CANON.get(_norm(texto)) if texto else None
+        if canon:
+            return canon, 'cadastro'
+    return None, None
+
+
+def _resolver_tipos(dados, banco, mapa, ativo):
+    """
+    Define `tipo_colaborador` de cada linha (somente Administrativo/Produtivo; sem resolução fica em branco e vira
+    pendência) e monta o que a tela precisa para reassociar: por centro de custo e por pessoa.
+    O centro de custo vem do cadastro do arquivo (Banco de Dados) quando existe; senão, do Calibra.
+    """
+    tipos = mapa.get('tipos') or {}
+    centro_arquivo = banco['centro_por_cpf'] if banco else {}
+    qtd = Counter(l['_chave'] for l in dados['linhas'])
+    pessoas, resolvido = [], {}
+    for p in dados['participantes']:
+        chave = p['chave']
+        ck = f'{chave[0]}:{chave[1]}'
+        centro = str(centro_arquivo.get(_chave_cpf(p.get('cpf'))) or p.get('centro_custo') or '').strip() or None
+        tipo, origem = _tipo_da_pessoa(ck, centro, p.get('macro'), tipos)
+        resolvido[chave] = tipo
+        pessoas.append({'chave': ck, 'nome': p['nome'] or '(sem nome)', 'centro': centro, 'qtd': qtd.get(chave, 0),
+                        'tipo': tipo, 'origem': origem})
+    for l in dados['linhas']:
+        l['tipo_colaborador'] = resolvido.get(l['_chave'])
+
+    centros = OrderedDict()
+    for pe in sorted(pessoas, key=lambda x: (x['centro'] or '').lower()):
+        k = _norm(pe['centro']) if pe['centro'] else ''
+        g = centros.setdefault(k, {'centro': pe['centro'] or '', 'pessoas': 0, 'qtd': 0, 'sem_tipo': 0, 'qtd_sem_tipo': 0})
+        g['pessoas'] += 1
+        g['qtd'] += pe['qtd']
+        if not pe['tipo']:
+            g['sem_tipo'] += 1
+            g['qtd_sem_tipo'] += pe['qtd']
+    lista_centros = []
+    for k, g in centros.items():
+        if k:
+            regra = (tipos.get('centros') or {}).get(k)
+            lista_centros.append({**g, 'definido': regra if regra in TIPOS_COLABORADOR else _TIPO_CANON.get(k)})
+    pendentes = [{'tipo': 'centro', 'centro': g['centro'], 'pessoas': g['sem_tipo'], 'qtd': g['qtd_sem_tipo']}
+                 for g in centros.values() if g['centro'] and g['sem_tipo']]
+    pendentes += [{'tipo': 'pessoa', 'chave': pe['chave'], 'nome': pe['nome'], 'qtd': pe['qtd']}
+                  for pe in pessoas if not pe['tipo'] and not pe['centro']]
+    return {'ativo': bool(ativo), 'opcoes': list(TIPOS_COLABORADOR), 'pendentes': pendentes if ativo else [],
+            'centros': lista_centros, 'pessoas': sorted(pessoas, key=lambda x: x['nome'].lower())[:800]}
+
+
 REFERENCIAS_LISTAS = {'estado_unidade': 'Estado do Laboratório', 'area_conhecimento': 'Área de Conhecimento',
                       'facilitador': 'Nome do Facilitador ou Fornecedor'}
 
@@ -1322,7 +1388,7 @@ CAMPOS_REGISTRO = {'carga_horaria': 'Carga horária (hh:mm)', 'metodologia': 'Me
                    'area_conhecimento': 'Área de conhecimento', 'facilitador': 'Facilitador / fornecedor'}
 
 
-def _montar_pendencias(pl, mapa, dados, cfg, cols, banco, fora_lista):
+def _montar_pendencias(pl, mapa, dados, cfg, cols, banco, fora_lista, tipos=None):
     """Tudo que ainda ficaria em branco/fora do padrão, agrupado para o usuário resolver na tela."""
     fixos = mapa.get('fixos') or {}
     lista_fixos = []
@@ -1361,10 +1427,11 @@ def _montar_pendencias(pl, mapa, dados, cfg, cols, banco, fora_lista):
            for i in dados['sem_cpf'].values() if i.get('colaborador_id')]
     registros = sorted(grupos.values(), key=lambda g: -g['qtd'])[:400]
     pb = banco['pendentes'] if banco else []
+    tipos = tipos or {'ativo': False, 'opcoes': list(TIPOS_COLABORADOR), 'pendentes': [], 'centros': [], 'pessoas': []}
     return {'fixos': lista_fixos, 'registros': registros, 'totais_registros': totais, 'opcoes_campos': opcoes_campos,
-            'cpf': cpf, 'banco': pb[:400], 'listas': fora_lista, 'prefixos': prefixos,
+            'cpf': cpf, 'banco': pb[:400], 'listas': fora_lista, 'prefixos': prefixos, 'tipos': tipos,
             'regras_area': list(mapa.get('regras_area') or []),
-            'total': len(lista_fixos) + len(registros) + len(cpf) + len(pb) + len(fora_lista)}
+            'total': len(lista_fixos) + len(registros) + len(cpf) + len(pb) + len(fora_lista) + len(tipos['pendentes'])}
 
 
 def preparar(pl, mapa, inicio, fim):
@@ -1388,14 +1455,11 @@ def preparar(pl, mapa, inicio, fim):
         completados += banco['completados']
     cfg, cols = _colunas_marcadas(mapa, BLOCO_TREINAMENTO)
     fora_lista = []
+    # "Tipo" só pode ser Administrativo ou Produtivo: pessoa > regra do centro de custo > cadastro que já traga o tipo
+    tipos = _resolver_tipos(dados, banco, mapa, 'tipo_colaborador' in cols)
     if cols and cfg.get('aba') and pl.aba(cfg['aba']):
-        if banco:  # a coluna "Tipo (colaborador)" segue o centro de custo do cadastro do arquivo
-            for l in dados['linhas']:
-                cc = banco['centro_por_cpf'].get(_chave_cpf(l.get('cpf')))
-                if cc:
-                    l['tipo_colaborador'] = cc
         fora_lista = _alinhar_com_listas(pl, cfg, cols, dados['linhas'], mapa)
-    pendencias = _montar_pendencias(pl, mapa, dados, cfg, cols if cfg.get('aba') else {}, banco, fora_lista)
+    pendencias = _montar_pendencias(pl, mapa, dados, cfg, cols if cfg.get('aba') else {}, banco, fora_lista, tipos)
     return {'dados': dados, 'opcoes': opcoes, 'avisos': avisos, 'banco': banco, 'pendencias': pendencias,
             'completados': _agrupar(completados), 'sugestoes': banco['sugestoes'] if banco else [],
             'propostas_cpf': propostas_cpf(dados['participantes'])}

@@ -358,13 +358,14 @@
     var ICONES = {
         registros: { icone: 'bi-journal-text', rotulo: 'Registros', titulo: 'Dados ausentes nos registros de treinamento', tipo: 'warn' },
         cpf: { icone: 'bi-person-vcard', rotulo: 'CPF', titulo: 'CPF dos colaboradores', tipo: 'warn' },
+        tipos: { icone: 'bi-diagram-3', rotulo: 'Tipo', titulo: 'Tipo do colaborador: Administrativo ou Produtivo', tipo: 'warn' },
         banco: { icone: 'bi-database', rotulo: 'Cadastro', titulo: 'Cadastro do arquivo em branco (Banco de Dados)', tipo: 'warn' },
         listas: { icone: 'bi-list-check', rotulo: 'Fora da lista', titulo: 'Valores fora da lista do arquivo', tipo: 'warn' },
         avisos: { icone: 'bi-exclamation-triangle', rotulo: 'Avisos', titulo: 'Avisos da extração', tipo: 'info' },
         completados: { icone: 'bi-magic', rotulo: 'Completado', titulo: 'Completado automaticamente (confira)', tipo: 'info' },
         cobertura: { icone: 'bi-bar-chart-steps', rotulo: 'Preenchimento', titulo: 'Preenchimento dos campos no Calibra', tipo: 'info' }
     };
-    var ORDEM = ['registros', 'cpf', 'banco', 'listas', 'avisos', 'completados', 'cobertura'];
+    var ORDEM = ['registros', 'cpf', 'tipos', 'banco', 'listas', 'avisos', 'completados', 'cobertura'];
 
     function garantirModal(sec) {
         var id = 'ctModal-' + sec, el = document.getElementById(id);
@@ -471,6 +472,43 @@
                     }).join('') + '<button type="button" class="btn btn-sm btn-primary js-salvar">Salvar</button><span class="js-msg small"></span></div>';
             }).join('');
     }
+    var ORIGEM_TIPO = { pessoa: 'definido para a pessoa', centro: 'regra do centro de custo', cadastro: 'já consta no cadastro' };
+    function selTipo(op, atual, vazio, extra) {
+        return '<select class="form-select form-select-sm ' + extra + '" style="max-width:190px"><option value="">' + esc(vazio) + '</option>' +
+            op.map(function (o) { return '<option' + (o === atual ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
+    }
+    function corpoTipos(p) {
+        var t = p.tipos, op = t.opcoes, h = '';
+        h += '<div class="text-muted small mb-2">A coluna <strong>Tipo</strong> do arquivo só aceita <strong>' + op.map(esc).join('</strong> ou <strong>') + '</strong> (o Dashboard e a aba Auxiliar contam por esses valores). ' +
+            'Defina por <strong>centro de custo</strong> (vale para todas as pessoas dele) e use a lista de pessoas para as exceções. Vale em toda extração.</div>';
+        if (t.pendentes.length) {
+            h += '<h6>Sem tipo definido <span class="text-muted small">(a célula sairia em branco)</span></h6>' + t.pendentes.map(function (x) {
+                if (x.tipo === 'centro') {
+                    return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-conta="1" data-massa="1" data-acao="tipo" data-alvo="centro" data-centro="' + esc(x.centro) + '">' +
+                        '<span class="small" style="min-width:300px">Centro de custo <strong>' + esc(x.centro) + '</strong> <span class="text-muted">' + x.pessoas + ' pessoa(s) · ' + x.qtd + ' treinamento(s)</span></span>' +
+                        selTipo(op, '', 'escolha o tipo…', 'js-valor') + '<button type="button" class="btn btn-sm btn-primary js-salvar">Aplicar ao centro de custo</button><span class="js-msg small"></span></div>';
+                }
+                return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-conta="1" data-massa="1" data-acao="tipo" data-alvo="pessoa" data-chave="' + esc(x.chave) + '">' +
+                    '<span class="small" style="min-width:300px">' + esc(x.nome) + ' <span class="text-muted">sem centro de custo · ' + x.qtd + ' treinamento(s)</span></span>' +
+                    selTipo(op, '', 'escolha o tipo…', 'js-valor') + '<button type="button" class="btn btn-sm btn-primary js-salvar">Definir</button><span class="js-msg small"></span></div>';
+            }).join('') + '<hr>';
+        }
+        h += '<h6>Reassociar por centro de custo</h6><div class="table-responsive mb-3"><table class="table table-sm align-middle mb-0"><thead><tr><th>Centro de custo</th><th class="text-end">Pessoas</th><th class="text-end">Treinamentos</th><th>Tipo</th><th></th></tr></thead><tbody>' +
+            t.centros.map(function (g) {
+                return '<tr><td class="small">' + esc(g.centro) + '</td><td class="small text-end">' + g.pessoas + '</td><td class="small text-end">' + g.qtd + '</td>' +
+                    '<td>' + selTipo(op, g.definido, '— sem regra', 'js-tipo-sel') + '</td><td class="js-msg small" data-alvo="centro" data-centro="' + esc(g.centro) + '"></td></tr>';
+            }).join('') + '</tbody></table></div>';
+        h += '<h6>Reassociar por pessoa <span class="text-muted small">(exceção à regra do centro de custo)</span></h6>' +
+            '<input type="search" class="form-control form-control-sm mb-2 js-filtro-tipo" style="max-width:320px" placeholder="filtrar por nome ou centro de custo…">' +
+            '<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Pessoa</th><th>Centro de custo</th><th class="text-end">Trein.</th><th>Definir para a pessoa</th><th>Valendo na planilha</th></tr></thead><tbody>' +
+            t.pessoas.map(function (x) {
+                return '<tr class="js-tipo-linha" data-busca="' + esc((x.nome + ' ' + (x.centro || '')).toLowerCase()) + '"><td class="small">' + esc(x.nome) + '</td><td class="small">' + esc(x.centro || '—') + '</td><td class="small text-end">' + x.qtd + '</td>' +
+                    '<td>' + selTipo(op, x.origem === 'pessoa' ? x.tipo : '', '(seguir o centro de custo)', 'js-tipo-sel') + '</td>' +
+                    '<td class="small js-msg" data-alvo="pessoa" data-chave="' + esc(x.chave) + '">' + (x.tipo ? '<strong>' + esc(x.tipo) + '</strong> <span class="text-muted">' + ORIGEM_TIPO[x.origem] + '</span>' : '<span class="text-danger">sem tipo</span>') + '</td></tr>';
+            }).join('') + '</tbody></table></div>' +
+            (t.pessoas.length >= 800 ? '<div class="text-muted small mt-1">Mostrando as 800 primeiras pessoas; use a regra por centro de custo para as demais.</div>' : '');
+        return h;
+    }
     function corpoListas(p) {
         return '<div class="text-muted small mb-2">Escolha o valor da lista ou aceite: um valor aceito passa a <strong>fazer parte da lista</strong> (aba Listas do modelo) nas próximas extrações.</div>' + p.listas.map(function (l) {
             return '<div class="d-flex gap-2 align-items-center mb-1 flex-wrap js-pend" data-conta="1" data-acao="lista" data-campo="' + l.campo + '" data-valor="' + esc(l.valor) + '"><span class="small" style="min-width:300px">' + esc(l.label) + ': <strong>' + esc(l.valor) + '</strong> <span class="text-muted">(' + l.qtd + ' linha(s))</span></span>' +
@@ -558,6 +596,7 @@
                 else if (acao === 'cpf') { corpo.acao = 'cpf'; corpo.colaborador_id = linha.dataset.id; corpo.cpf = v; ok = !!v; }
                 else if (acao === 'complemento') { corpo.acao = 'complemento'; corpo.chave = linha.dataset.chave; corpo.campos = {}; linha.querySelectorAll('.js-campo').forEach(function (c) { if (c.value) corpo.campos[c.dataset.campo] = c.value; }); ok = Object.keys(corpo.campos).length > 0; }
                 else if (acao === 'lista') { corpo.acao = 'lista'; corpo.campo = linha.dataset.campo; corpo.valor = linha.dataset.valor; corpo.destino = v; ok = !!v; }
+                else if (acao === 'tipo') { corpo.acao = 'tipo'; corpo.alvo = linha.dataset.alvo; corpo.centro = linha.dataset.centro; corpo.chave = linha.dataset.chave; corpo.valor = v; ok = !!v; }
                 if (!ok) { erro(linha, 'Preencha o valor.'); return; }
                 salvar.disabled = true;
                 enviar(corpo).then(function (r) { if (r.erro) { erro(linha, r.erro); salvar.disabled = false; } else { concluir(linha, textoOk(acao, r)); } })
@@ -587,6 +626,24 @@
         root.querySelectorAll('.js-rm-regra').forEach(function (a) {
             a.addEventListener('click', function (e) { e.preventDefault(); enviar({ acao: 'regra_area_remover', prefixo: a.dataset.prefixo }).then(function () { previa(); }); });
         });
+        root.querySelectorAll('.js-tipo-sel').forEach(function (sel) {
+            if (sel.dataset.ligado) return; sel.dataset.ligado = '1';
+            sel.addEventListener('change', function () {
+                var cel = sel.closest('tr').querySelector('.js-msg'), corpo = { acao: 'tipo', alvo: cel.dataset.alvo, centro: cel.dataset.centro, chave: cel.dataset.chave, valor: sel.value };
+                sel.disabled = true;
+                enviar(corpo).then(function (r) {
+                    sel.disabled = false;
+                    if (r.erro) { cel.className = 'small js-msg text-danger'; cel.textContent = r.erro; return; }
+                    cel.className = 'small js-msg text-success'; cel.textContent = '✓ salvo' + (sel.value ? ': ' + sel.value : ' (volta à regra)');
+                    window.ctTipoSujo = true;      // a prévia é recalculada ao fechar o pop-up
+                }).catch(function () { sel.disabled = false; cel.className = 'small js-msg text-danger'; cel.textContent = 'Erro de rede.'; });
+            });
+        });
+        var ft = root.querySelector('.js-filtro-tipo');
+        if (ft && !ft.dataset.ligado) { ft.dataset.ligado = '1'; ft.addEventListener('input', function () {
+            var q = ft.value.trim().toLowerCase();
+            root.querySelectorAll('.js-tipo-linha').forEach(function (l) { l.classList.toggle('d-none', !!q && l.dataset.busca.indexOf(q) < 0); });
+        }); }
         var ac = root.querySelector('#ctAceitaSug');
         if (ac) ac.addEventListener('click', function () {
             var linhas = Array.prototype.filter.call(root.querySelectorAll('.js-pend[data-acao=complemento]'), function (l) { var s = l.querySelector('select.js-campo'); return s && s.value && !l.classList.contains('opacity-50'); });
@@ -620,7 +677,7 @@
         fetch("{% url 'procedures:controle_treinamento_previa' %}?inicio=" + ini.value + "&fim=" + fim.value)
             .then(function (r) { return r.json(); }).then(function (d) {
                 if (d.erro) { out.innerHTML = '<span class="text-danger">' + esc(d.erro) + '</span>'; return; }
-                var p = d.pendencias || { total: 0, fixos: [], registros: [], cpf: [], banco: [], listas: [], opcoes_campos: {} };
+                var p = d.pendencias || { total: 0, fixos: [], registros: [], cpf: [], banco: [], listas: [], opcoes_campos: {}, tipos: { ativo: false, pendentes: [] } };
                 window.ctPendTotal = p.total || 0;
                 out.innerHTML = '<strong>' + d.registros + '</strong> treinamento(s) e <strong>' + d.participantes + '</strong> participante(s) no período. ' +
                     (p.total ? '<span class="text-warning-emphasis fw-semibold">' + p.total + ' pendência(s): use os ícones acima para tratar.</span>' : '<span class="text-success fw-semibold"><i class="bi bi-check-circle-fill"></i> Nenhuma pendência: a planilha sairá completa.</span>');
@@ -637,22 +694,24 @@
                 var qtd = {
                     registros: p.registros.reduce(function (n, g) { return n + Object.keys(g.faltando).length; }, 0),
                     cpf: p.cpf.length + ((d.propostas_cpf || []).length),
+                    tipos: (p.tipos && p.tipos.pendentes ? p.tipos.pendentes.length : 0),
                     banco: p.banco.length, listas: p.listas.length,
                     avisos: d.total_avisos || 0, completados: (d.completados || []).length,
                     cobertura: (d.cobertura || []).filter(function (c) { return c.total > 0 && c.preenchidos < c.total; }).length
                 };
                 var corpos = {
-                    registros: function () { return corpoRegistros(p); }, cpf: function () { return corpoCpf(d); }, banco: function () { return corpoBanco(p); },
+                    registros: function () { return corpoRegistros(p); }, cpf: function () { return corpoCpf(d); }, tipos: function () { return corpoTipos(p); }, banco: function () { return corpoBanco(p); },
                     listas: function () { return corpoListas(p); }, avisos: function () { return corpoAvisos(d); },
                     completados: function () { return corpoCompletados(d); }, cobertura: function () { return corpoCobertura(d); }
                 };
                 var icones = '';
                 ORDEM.forEach(function (sec) {
                     var existe = document.getElementById('ctModal-' + sec);
-                    var mostrar = qtd[sec] > 0 || sec === 'cobertura' || (existe && sec !== 'avisos' && sec !== 'completados');
+                    var fixoTipos = sec === 'tipos' && p.tipos && p.tipos.ativo;     // sempre disponível para reassociar
+                    var mostrar = qtd[sec] > 0 || sec === 'cobertura' || fixoTipos || (existe && sec !== 'avisos' && sec !== 'completados');
                     if (!mostrar) { if (existe) existe.querySelector('.modal-body').innerHTML = ''; return; }
                     garantirModal(sec);
-                    var corpo = qtd[sec] > 0 || sec === 'cobertura' ? corpos[sec]() : '<div class="alert alert-success py-2 mb-0"><i class="bi bi-check-circle-fill me-1"></i> Nada pendente aqui.</div>';
+                    var corpo = qtd[sec] > 0 || sec === 'cobertura' || fixoTipos ? corpos[sec]() : '<div class="alert alert-success py-2 mb-0"><i class="bi bi-check-circle-fill me-1"></i> Nada pendente aqui.</div>';
                     document.getElementById('ctBody-' + sec).innerHTML = corpo;
                     blindar(document.getElementById('ctBody-' + sec));
                     bindPendencias(document.getElementById('ctBody-' + sec));
@@ -675,6 +734,9 @@
             var z = p === 'mes' ? h : p === 'mesant' ? new Date(y, m, 0) : h;
             ini.value = iso(a); fim.value = iso(z); previa();
         });
+    });
+    document.addEventListener('hidden.bs.modal', function (e) {
+        if (e.target && e.target.id === 'ctModal-tipos' && window.ctTipoSujo) { window.ctTipoSujo = false; previa(); }
     });
     var rv = document.getElementById('ctReavaliar'); if (rv) rv.addEventListener('click', previa);
     var formGerar = document.querySelector('form[action*="gerar"]');
