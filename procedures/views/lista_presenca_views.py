@@ -39,22 +39,9 @@ def lista_presenca_list_view(request):
             messages.warning(request, '⚠️ Nenhuma lista selecionada.')
         return redirect('procedures:lista_presenca_list')
     
-    # Buscar listas (contagens agregadas no banco para evitar N+1)
     from django.db.models import Count, Q
-    listas = ListaPresenca.objects.select_related('instrutor').annotate(
-        total_colaboradores=Count(
-            'registros__colaborador', filter=Q(registros__colaborador__isnull=False), distinct=True
-        ),
-        total_externos=Count(
-            'registros__participante_externo',
-            filter=Q(registros__participante_externo__isnull=False), distinct=True
-        ),
-        total_procedimentos=Count(
-            'registros__procedimento', filter=Q(registros__procedimento__isnull=False), distinct=True
-        ),
-        total_registros=Count('registros', distinct=True),
-    )
-    
+    listas = ListaPresenca.objects.all()
+
     # Aplicar filtros
     data_inicio = request.GET.get('data_inicio')
     data_fim = request.GET.get('data_fim')
@@ -76,8 +63,27 @@ def lista_presenca_list_view(request):
         )
     
     listas = listas.order_by('-data_sessao', '-codigo')
-    
-    listas = list(listas)
+
+    # Totais sobre o conjunto filtrado completo (antes da paginação)
+    total_listas = listas.count()
+    total_registros = RegistroTreinamento.objects.filter(lista_presenca__in=listas).count()
+
+    # Paginação: evita renderizar centenas de linhas de uma vez
+    from django.core.paginator import Paginator
+    page_obj = Paginator(listas, 50).get_page(request.GET.get('page'))
+    ids_pagina = [l.pk for l in page_obj]
+
+    # Contagens agregadas no banco apenas para as listas da página
+    listas = list(
+        ListaPresenca.objects.filter(pk__in=ids_pagina)
+        .select_related('instrutor')
+        .annotate(
+            total_colaboradores=Count('registros__colaborador', filter=Q(registros__colaborador__isnull=False), distinct=True),
+            total_externos=Count('registros__participante_externo', filter=Q(registros__participante_externo__isnull=False), distinct=True),
+            total_registros=Count('registros', distinct=True),
+        )
+        .order_by('-data_sessao', '-codigo')
+    )
 
     # Procedimentos únicos de todas as listas em UMA única query
     procs_por_lista = {}
@@ -85,7 +91,6 @@ def lista_presenca_list_view(request):
     pares = (
         RegistroTreinamento.objects
         .filter(lista_presenca__in=[l.pk for l in listas], procedimento__isnull=False)
-        .select_related('procedimento')
         .order_by('procedimento__codigo')
         .values_list('lista_presenca_id', 'procedimento__id', 'procedimento__codigo', 'procedimento__nome')
     )
@@ -104,12 +109,11 @@ def lista_presenca_list_view(request):
         listas_presenca_como_instrutor__isnull=False
     ).distinct().order_by('nome_completo')
     
-    # Calcular totais
-    total_listas = len(listas)
-    total_registros = sum(l.total_registros for l in listas)
     
     context = {
         'listas': listas,
+        'page_obj': page_obj,
+        'query_string': __import__('urllib.parse', fromlist=['urlencode']).urlencode({k: v for k, v in request.GET.items() if k != 'page' and v}),
         'instrutores': instrutores,
         'total_listas': total_listas,
         'total_registros': total_registros,
