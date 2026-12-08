@@ -1,5 +1,5 @@
-{# Ícones de anexos do histórico. Vars: item, can_anexar_certificado.
-   Vermelho = falta (obrigatório) · Âmbar = incompleto · Verde = ok · Cinza = opcional #}
+{% comment %}Ícones de anexos do histórico. Vars: item, can_anexar_certificado.
+   Vermelho = falta (obrigatório) · Âmbar = incompleto · Verde = ok · Cinza = opcional{% endcomment %}
 {% with rp=item.resumo_padroes ra=item.resumo_auxiliares %}
 <span class="d-inline-flex align-items-center gap-1 anexos-chips">
     {# Certificado (PDF ou link) #}
