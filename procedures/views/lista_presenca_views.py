@@ -59,7 +59,12 @@ def lista_presenca_list_view(request):
             Q(codigo__icontains=busca) |
             Q(titulo__icontains=busca) |
             Q(local__icontains=busca) |
-            Q(instrutor_nome__icontains=busca)  # Buscar também por instrutor nome livre
+            Q(instrutor_nome__icontains=busca) |  # Buscar também por instrutor nome livre
+            Q(pk__in=RegistroTreinamento.objects.filter(
+                Q(colaborador__nome_completo__icontains=busca) |
+                Q(colaborador_nome__icontains=busca) |
+                Q(participante_externo__nome_completo__icontains=busca)
+            ).values('lista_presenca_id'))  # Buscar por participante
         )
     
     listas = listas.order_by('-data_sessao', '-codigo')
@@ -100,8 +105,19 @@ def lista_presenca_list_view(request):
         vistos.add((lista_id, proc_id))
         procs_por_lista.setdefault(lista_id, []).append({'codigo': codigo, 'nome': nome})
 
+    # Nomes dos participantes (colaborador vinculado, nome livre ou externo) em UMA query
+    nomes_por_lista = {}
+    linhas = RegistroTreinamento.objects.filter(lista_presenca__in=[l.pk for l in listas]).values_list(
+        'lista_presenca_id', 'colaborador__nome_completo', 'colaborador_nome', 'participante_externo__nome_completo'
+    )
+    for lista_id, colab, livre, externo in linhas:
+        nome = (colab or livre or externo or '').strip()
+        if nome:
+            nomes_por_lista.setdefault(lista_id, {})[nome.casefold()] = nome
+
     for lista in listas:
         lista.total_participantes = lista.total_colaboradores + lista.total_externos
+        lista.participantes_nomes = sorted(nomes_por_lista.get(lista.pk, {}).values(), key=str.casefold)
         lista.procedimentos_lista = procs_por_lista.get(lista.pk, [])
 
     # Buscar instrutores para o filtro

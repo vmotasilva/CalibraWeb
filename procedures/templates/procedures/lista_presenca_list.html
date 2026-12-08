@@ -63,7 +63,7 @@
             <!-- Search -->
             <div class="input-group input-group-sm" style="max-width: 300px;">
                 <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
-                <input type="text" name="busca" class="form-control border-start-0" placeholder="Código, título, local..." value="{{ filtros.busca }}">
+                <input type="text" name="busca" class="form-control border-start-0" placeholder="Código, título, local, participante..." value="{{ filtros.busca }}">
                 <button class="btn btn-outline-secondary border-start-0" type="submit"><i class="bi bi-search"></i></button>
             </div>
 
@@ -231,7 +231,12 @@
 
                             <!-- Participantes -->
                             <td class="text-center">
-                                <span class="badge bg-cyan">{{ lista.total_colaboradores }}</span>
+                                {% if lista.participantes_nomes %}
+                                <div class="small text-start" title="{{ lista.participantes_nomes|join:', ' }}">
+                                    {% for nome in lista.participantes_nomes|slice:":4" %}{{ nome }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
+                                    {% if lista.participantes_nomes|length > 4 %}<br><span class="badge bg-secondary">+{{ lista.participantes_nomes|length|add:"-4" }}</span>{% endif %}
+                                </div>
+                                {% else %}<span class="text-muted">-</span>{% endif %}
                             </td>
 
                             <!-- Arquivo Assinado -->
