@@ -39,8 +39,21 @@ def lista_presenca_list_view(request):
             messages.warning(request, '⚠️ Nenhuma lista selecionada.')
         return redirect('procedures:lista_presenca_list')
     
-    # Buscar listas
-    listas = ListaPresenca.objects.all()
+    # Buscar listas (contagens agregadas no banco para evitar N+1)
+    from django.db.models import Count, Q
+    listas = ListaPresenca.objects.select_related('instrutor').annotate(
+        total_colaboradores=Count(
+            'registros__colaborador', filter=Q(registros__colaborador__isnull=False), distinct=True
+        ),
+        total_externos=Count(
+            'registros__participante_externo',
+            filter=Q(registros__participante_externo__isnull=False), distinct=True
+        ),
+        total_procedimentos=Count(
+            'registros__procedimento', filter=Q(registros__procedimento__isnull=False), distinct=True
+        ),
+        total_registros=Count('registros', distinct=True),
+    )
     
     # Aplicar filtros
     data_inicio = request.GET.get('data_inicio')
@@ -55,7 +68,6 @@ def lista_presenca_list_view(request):
     if instrutor_id:
         listas = listas.filter(instrutor_id=instrutor_id)
     if busca:
-        from django.db.models import Q
         listas = listas.filter(
             Q(codigo__icontains=busca) |
             Q(titulo__icontains=busca) |
@@ -65,34 +77,36 @@ def lista_presenca_list_view(request):
     
     listas = listas.order_by('-data_sessao', '-codigo')
     
-    # Adicionar contadores para cada lista
+    listas = list(listas)
+
+    # Procedimentos únicos de todas as listas em UMA única query
+    procs_por_lista = {}
+    vistos = set()
+    pares = (
+        RegistroTreinamento.objects
+        .filter(lista_presenca__in=[l.pk for l in listas], procedimento__isnull=False)
+        .select_related('procedimento')
+        .order_by('procedimento__codigo')
+        .values_list('lista_presenca_id', 'procedimento__id', 'procedimento__codigo', 'procedimento__nome')
+    )
+    for lista_id, proc_id, codigo, nome in pares:
+        if (lista_id, proc_id) in vistos:
+            continue
+        vistos.add((lista_id, proc_id))
+        procs_por_lista.setdefault(lista_id, []).append({'codigo': codigo, 'nome': nome})
+
     for lista in listas:
-        registros = lista.registros.all()
-        # Contar participantes distintos (colaboradores + externos)
-        colaboradores = registros.filter(colaborador__isnull=False).values('colaborador').distinct().count()
-        externos = registros.filter(participante_externo__isnull=False).values('participante_externo').distinct().count()
-        lista.total_participantes = colaboradores + externos
-        # Contar procedimentos (pode haver registros sem procedimento)
-        lista.total_procedimentos = registros.filter(procedimento__isnull=False).values('procedimento').distinct().count()
-        lista.total_registros = registros.count()
-        
-        # Obter procedimentos únicos
-        procs_set = set()
-        procs = []
-        for reg in registros.select_related('procedimento'):
-            if reg.procedimento and reg.procedimento not in procs_set:
-                procs_set.add(reg.procedimento)
-                procs.append(reg.procedimento)
-        lista.procedimentos_lista = procs
-    
+        lista.total_participantes = lista.total_colaboradores + lista.total_externos
+        lista.procedimentos_lista = procs_por_lista.get(lista.pk, [])
+
     # Buscar instrutores para o filtro
     instrutores = Colaborador.objects.filter(
         listas_presenca_como_instrutor__isnull=False
     ).distinct().order_by('nome_completo')
     
     # Calcular totais
-    total_listas = listas.count()
-    total_registros = RegistroTreinamento.objects.filter(lista_presenca__in=listas).count()
+    total_listas = len(listas)
+    total_registros = sum(l.total_registros for l in listas)
     
     context = {
         'listas': listas,
