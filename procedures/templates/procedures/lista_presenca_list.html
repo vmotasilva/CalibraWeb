@@ -231,7 +231,7 @@
 
                             <!-- Participantes -->
                             <td class="text-center">
-                                <span class="badge bg-cyan">{{ lista.colaboradores_unicos|length }}</span>
+                                <span class="badge bg-cyan">{{ lista.total_colaboradores }}</span>
                             </td>
 
                             <!-- Arquivo Assinado -->
@@ -249,8 +249,8 @@
 
                             <!-- Registros de Treinamento -->
                             <td class="text-center">
-                                {% if lista.registros.count %}
-                                    <span class="badge bg-success">{{ lista.registros.count }}</span>
+                                {% if lista.total_registros %}
+                                    <span class="badge bg-success">{{ lista.total_registros }}</span>
                                 {% else %}
                                     <span class="badge bg-secondary">0</span>
                                 {% endif %}
@@ -286,6 +286,19 @@
             </div>
         </div>
         </form>
+        {% if page_obj.has_other_pages %}
+        <nav class="mt-3" aria-label="Paginação">
+            <ul class="pagination justify-content-center">
+                {% if page_obj.has_previous %}
+                <li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">&laquo; Anterior</a></li>
+                {% endif %}
+                <li class="page-item disabled"><span class="page-link">Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span></li>
+                {% if page_obj.has_next %}
+                <li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">Próxima &raquo;</a></li>
+                {% endif %}
+            </ul>
+        </nav>
+        {% endif %}
     {% else %}
         <!-- Nenhum resultado -->
         <div class="alert alert-info" role="alert">
