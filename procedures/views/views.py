@@ -1150,7 +1150,8 @@ def treinamentos_exportar_excel_view(request):
     """Exporta matriz de treinamentos com filtros para Excel."""
     from procedures.utils.export_utils import PlanejamentoExcelExporter
     from django.db.models import Exists, OuterRef
-    
+    from datetime import date
+
     # Aplicar os mesmos filtros da lista (alinhado ao Dashboard):
     # - somente colaboradores ativos (não afastados / não em férias)
     # - apenas registros com colaborador+procedimento vinculados
