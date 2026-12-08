@@ -93,6 +93,7 @@ urlpatterns = [
     path('atendimentos/<int:pk>/certificado-form/', views.atendimento_certificado_form, name='atendimento_certificado_form'),
     path('atendimentos/<int:pk>/editar-certificado/', views.atendimento_editar_certificado, name='atendimento_editar_certificado'),
     path('historicos/padroes-importaveis/', views.padroes_importaveis_view, name='padroes_importaveis'),
+    path('historicos/padroes-buscar/', views.padroes_buscar_view, name='padroes_buscar'),
     path('atendimentos/<int:pk>/associar-certificado/', views.atendimento_associar_certificado, name='atendimento_associar_certificado'),
     path('certificados/receber-massa/', views.certificados_receber_massa, name='certificados_receber_massa'),
     path('api/atendimento/atualizar-cotacao/', views.atendimento_atualizar_cotacao, name='atendimento_atualizar_cotacao'),

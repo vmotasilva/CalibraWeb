@@ -4,8 +4,17 @@
         <span class="text-muted fw-normal">(código, descrição, certificado, validade e link)</span></label>
     <div class="d-flex gap-1">
         {% if pref == 'padrao' %}<button type="button" class="btn btn-outline-secondary btn-sm py-0" onclick="histAbrirImportar({{ item.id }})"><i class="bi bi-box-arrow-in-down"></i> Importar de outro certificado</button>{% endif %}
-        <button type="button" class="btn btn-outline-primary btn-sm py-0" onclick="histAddLinha({{ item.id }}, '{{ pref }}')"><i class="bi bi-plus-circle"></i> Adicionar</button>
+        <button type="button" class="btn btn-outline-info btn-sm py-0" onclick="histAbrirBusca({{ item.id }}, '{{ pref }}')" title="Buscar um item já cadastrado e reaproveitar o arquivo, sem enviar de novo"><i class="bi bi-search"></i> Buscar já cadastrado</button>
+                <button type="button" class="btn btn-outline-primary btn-sm py-0" onclick="histAddLinha({{ item.id }}, '{{ pref }}')"><i class="bi bi-plus-circle"></i> Adicionar</button>
     </div>
+</div>
+<div id="busca_{{ pref }}_{{ item.id }}" class="border rounded p-2 mb-2 bg-light" style="display:none">
+    <div class="d-flex gap-2 align-items-center">
+        <input type="search" class="form-control form-control-sm" id="busca_q_{{ pref }}_{{ item.id }}" placeholder="Digite código, descrição ou nº do certificado..." autocomplete="off" oninput="histBuscar({{ item.id }}, '{{ pref }}')">
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="document.getElementById('busca_{{ pref }}_{{ item.id }}').style.display='none'">&times;</button>
+    </div>
+    <div class="list-group list-group-flush mt-1" id="busca_res_{{ pref }}_{{ item.id }}" style="max-height: 11rem; overflow-y: auto;"></div>
+    <div class="small text-muted mt-1"><i class="bi bi-paperclip text-success"></i> = já tem arquivo: ele é reaproveitado automaticamente ao salvar.{% if pref == 'aux' %} Anexo dos auxiliares é opcional.{% endif %}</div>
 </div>
 {% if pref == 'padrao' %}
 <div id="importar_{{ item.id }}" class="border rounded p-2 mb-2 bg-light" style="display:none" data-url="{% url 'metrologia:padroes_importaveis' %}?historico={{ item.id }}">

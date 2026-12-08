@@ -649,7 +649,7 @@ NAV_STRUCTURE = [
                     {"nome": "Visualizar Histórico de Calibração", "view_name": "visualizar_historico_calibracao", "perm": "core.nav_metrologia_visualizar_historico"},
                     {
                         "nome": "Editar Histórico de Calibração",
-                        "view_name": ["editar_historico_calibracao", "anexar_certificado_historico", "salvar_edicao_historico_modal", "metrologia:padroes_importaveis"],
+                        "view_name": ["editar_historico_calibracao", "anexar_certificado_historico", "salvar_edicao_historico_modal", "metrologia:padroes_importaveis", "metrologia:padroes_buscar"],
                         "perm": "core.nav_metrologia_editar_historico",
                     },
                     {"nome": "Remover Histórico de Calibração", "view_name": "remover_historico", "perm": "core.nav_metrologia_remover_historico"},
@@ -741,6 +741,7 @@ NAV_STRUCTURE = [
                             "metrologia:atendimento_certificado_form",
                             "metrologia:atendimento_editar_certificado",
                             "metrologia:padroes_importaveis",
+                            "metrologia:padroes_buscar",
                             "metrologia:atendimento_detail",
                         ],
                         "perm": "core.nav_metrologia_solicitacoes_cotacao",

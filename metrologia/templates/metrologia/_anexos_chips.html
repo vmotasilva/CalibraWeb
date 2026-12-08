@@ -1,0 +1,35 @@
+{# Ícones de anexos do histórico. Vars: item, can_anexar_certificado.
+   Vermelho = falta (obrigatório) · Âmbar = incompleto · Verde = ok · Cinza = opcional #}
+{% with rp=item.resumo_padroes ra=item.resumo_auxiliares %}
+<span class="d-inline-flex align-items-center gap-1 anexos-chips">
+    {# Certificado (PDF ou link) #}
+    {% if can_anexar_certificado %}
+    <form method="post" action="{% url 'anexar_certificado_historico' item.id %}" enctype="multipart/form-data" class="d-inline js-anexo-form" data-tem-cert="{% if item.certificado %}1{% else %}0{% endif %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input type="file" name="certificado" accept="application/pdf" class="d-none js-anexo-input">
+        <button type="button" class="anexo-chip js-anexo-btn {% if item.certificado or item.link_certificado %}ok{% else %}falta{% endif %}" title="{% if item.certificado %}Certificado anexado — clique para substituir (ou arraste o PDF sobre a linha){% elif item.link_certificado %}Certificado por link — clique para anexar o PDF{% else %}FALTA anexar o certificado (PDF) — clique ou arraste o arquivo sobre a linha{% endif %}">
+            <i class="bi {% if item.certificado %}bi-file-earmark-check{% elif item.link_certificado %}bi-link-45deg{% else %}bi-file-earmark-arrow-up{% endif %}"></i>
+        </button>
+    </form>
+    {% else %}
+    <span class="anexo-chip {% if item.certificado or item.link_certificado %}ok{% else %}falta{% endif %}" title="{% if item.certificado or item.link_certificado %}Certificado anexado{% else %}Certificado não anexado{% endif %}"><i class="bi {% if item.certificado %}bi-file-earmark-check{% elif item.link_certificado %}bi-link-45deg{% else %}bi-file-earmark-x{% endif %}"></i></span>
+    {% endif %}
+
+    {# Padrões utilizados (dispensados com selo RBC) #}
+    {% if item.tem_selo_rbc %}
+    <span class="anexo-chip rbc" title="Selo RBC — padrões dispensados"><i class="bi bi-patch-check"></i></span>
+    {% else %}
+    <button type="button" class="anexo-chip {% if rp.0 == 0 %}falta{% elif rp.1 < rp.0 %}parcial{% else %}ok{% endif %}" data-bs-toggle="modal" data-bs-target="#modalVisualizarHistorico{{ item.id }}"
+            title="{% if rp.0 == 0 %}FALTA informar os padrões utilizados{% elif rp.1 < rp.0 %}Padrões com arquivo/link: {{ rp.1 }} de {{ rp.0 }} — clique para completar{% else %}Padrões com arquivo/link: {{ rp.1 }} de {{ rp.0 }}{% endif %}">
+        <i class="bi bi-rulers"></i>{% if rp.0 %}<small>{{ rp.1 }}/{{ rp.0 }}</small>{% endif %}
+    </button>
+    {% endif %}
+
+    {# Equipamentos auxiliares (opcionais) #}
+    <button type="button" class="anexo-chip {% if ra.0 == 0 %}opcional{% elif ra.1 < ra.0 %}opcional-parcial{% else %}ok{% endif %}" data-bs-toggle="modal" data-bs-target="#modalVisualizarHistorico{{ item.id }}"
+            title="{% if ra.0 == 0 %}Equipamentos auxiliares: nenhum informado (opcional){% elif ra.1 < ra.0 %}Auxiliares com arquivo/link: {{ ra.1 }} de {{ ra.0 }} (anexo opcional){% else %}Auxiliares com arquivo/link: {{ ra.1 }} de {{ ra.0 }}{% endif %}">
+        <i class="bi bi-tools"></i>{% if ra.0 %}<small>{{ ra.1 }}/{{ ra.0 }}</small>{% endif %}
+    </button>
+</span>
+{% endwith %}

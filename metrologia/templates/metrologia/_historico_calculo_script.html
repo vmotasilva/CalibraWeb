@@ -154,7 +154,48 @@ function histAddLinha(id, pref, v) {
     const set = function (n, val) { const el = row.querySelector('[name="' + pref + '_' + n + '"]'); if (el && val !== undefined) el.value = val; };
     set('codigo', v.codigo || ''); set('descricao', v.descricao || ''); set('certref', v.certref || '');
     set('validade', v.validade || ''); set('link', v.link || '');
+    if (v.fonte) {
+        // reaproveita o arquivo de um padrão já cadastrado (copiado no servidor ao salvar)
+        const chave = row.querySelector('[name="' + pref + '_key"]').value;
+        let f = row.querySelector('input[name^="fonte_"]');
+        if (!f) { f = document.createElement('input'); f.type = 'hidden'; row.appendChild(f); }
+        f.name = 'fonte_' + chave; f.value = v.fonte;
+        const lab = row.querySelector('label.btn');
+        if (lab && v.tem_arquivo) {
+            lab.classList.remove('btn-outline-secondary'); lab.classList.add('btn-success');
+            lab.title = 'Arquivo já cadastrado será reaproveitado ao salvar (enviar outro substitui)';
+        }
+    }
     const foco = row.querySelector('input[type=text]'); if (foco && !v.codigo) foco.focus();
+}
+var _histBuscaTimer = {}, _histBuscaCache = {};
+function histAbrirBusca(id, pref) {
+    document.getElementById('busca_' + pref + '_' + id).style.display = '';
+    const q = document.getElementById('busca_q_' + pref + '_' + id); q.focus(); histBuscar(id, pref, true);
+}
+function histBuscar(id, pref, agora) {
+    const k = pref + '_' + id;
+    clearTimeout(_histBuscaTimer[k]);
+    _histBuscaTimer[k] = setTimeout(function () {
+        const q = document.getElementById('busca_q_' + k).value.trim();
+        const res = document.getElementById('busca_res_' + k);
+        const url = '{% url "metrologia:padroes_buscar" %}?tipo=' + (pref === 'aux' ? 'AUXILIAR' : 'PADRAO') + '&q=' + encodeURIComponent(q);
+        fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}}).then(function (r) { return r.json(); }).then(function (j) {
+            _histBuscaCache[k] = j.resultados;
+            res.innerHTML = j.resultados.length ? '' : '<div class="small text-muted p-1">Nada encontrado.</div>';
+            j.resultados.forEach(function (p, i) {
+                const b = document.createElement('button'); b.type = 'button';
+                b.className = 'list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between gap-2';
+                const val = p.validade ? ' · até ' + p.validade.split('-').reverse().join('/') : '';
+                b.innerHTML = '<span><strong class="font-monospace"></strong> <span class="txt"></span></span><span class="text-nowrap"></span>';
+                b.querySelector('strong').textContent = p.codigo;
+                b.querySelector('.txt').textContent = (p.descricao ? '– ' + p.descricao + ' ' : '') + (p.certref ? '· cert. ' + p.certref : '') + val;
+                b.lastChild.innerHTML = (p.tem_arquivo ? '<i class="bi bi-paperclip text-success" title="Tem arquivo"></i> ' : '') + '<span class="text-muted">' + (p.usos > 1 ? p.usos + ' usos' : '') + '</span>';
+                b.onclick = function () { histAddLinha(id, pref, p); document.getElementById('busca_' + k).style.display = 'none'; };
+                res.appendChild(b);
+            });
+        }).catch(function () { res.innerHTML = '<div class="small text-danger p-1">Erro ao buscar.</div>'; });
+    }, agora ? 0 : 250);
 }
 function histArquivoEscolhido(inp) {
     const lab = inp.closest('label');

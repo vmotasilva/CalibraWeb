@@ -671,6 +671,19 @@ class HistoricoCalibracao(models.Model):
     def lista_auxiliares(self):
         return [p for p in self.padroes_arquivo.all() if p.tipo == 'AUXILIAR']
 
+    def _resumo_anexos(self, tipo):
+        """(total, com_arquivo_ou_link) dos padrões/auxiliares deste histórico."""
+        lst = [p for p in self.padroes_arquivo.all() if p.tipo == tipo]
+        return (len(lst), sum(1 for p in lst if p.arquivo or p.link))
+
+    @property
+    def resumo_padroes(self):
+        return self._resumo_anexos('PADRAO')
+
+    @property
+    def resumo_auxiliares(self):
+        return self._resumo_anexos('AUXILIAR')
+
     # Identidade do equipamento no momento desta calibração. O código (TAG) pode ser herdado por
     # outro equipamento quando há substituição; estes campos mantêm quem foi calibrado.
     # Vazio = vale o cadastro atual do instrumento.

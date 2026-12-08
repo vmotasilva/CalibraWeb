@@ -232,7 +232,7 @@ def detalhe_instrumento_view(request, instrumento_id):
 
         historicos = list(
             HistoricoCalibracao.objects.filter(instrumento=instrumento)
-            .prefetch_related('resultados_faixa__faixa__unidade')
+            .prefetch_related('resultados_faixa__faixa__unidade', 'padroes_arquivo')
             .order_by("-data_calibracao")
         )
     except Exception as e:

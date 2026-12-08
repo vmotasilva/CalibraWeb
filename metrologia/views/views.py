@@ -1860,9 +1860,66 @@ def aplicar_padroes_historico(request, hist):
                 obj = ArquivoPadrao.objects.filter(historico=hist, pk=int(pk)).first()
             else:
                 obj = ArquivoPadrao.objects.create(historico=hist, **dados)
-            arq = request.FILES.get(f"arquivo_{col('key', i)}") if col('key', i) else None
+            chave = col('key', i)
+            arq = request.FILES.get(f"arquivo_{chave}") if chave else None
             if obj is not None and arq is not None:
                 obj.arquivo.save(arq.name, arq, save=True)   # novo anexo substitui o atual
+            elif obj is not None and not obj.arquivo:
+                _reaproveitar_arquivo_padrao(obj, post.get(f'fonte_{chave}', '') if chave else '')
+
+
+def _reaproveitar_arquivo_padrao(obj, fonte_id=''):
+    """Evita reenviar o mesmo arquivo: copia o anexo de um padrão/auxiliar já cadastrado.
+    Usa a fonte escolhida na busca; sem fonte, identifica um registro equivalente (mesmo tipo, código
+    e certificado do padrão) que já tenha arquivo."""
+    from django.core.files.base import ContentFile
+    from metrologia.models import ArquivoPadrao
+    import os
+    fonte = None
+    if str(fonte_id).isdigit():
+        fonte = ArquivoPadrao.objects.filter(pk=int(fonte_id)).exclude(arquivo='').exclude(pk=obj.pk).first()
+    if fonte is None and obj.nome:
+        fonte = (ArquivoPadrao.objects.filter(tipo=obj.tipo, nome__iexact=obj.nome, certificado_ref__iexact=obj.certificado_ref)
+                 .exclude(arquivo='').exclude(pk=obj.pk).order_by('-data_upload').first())
+    if fonte is None:
+        return
+    try:
+        with fonte.arquivo.open('rb') as fh:
+            obj.arquivo.save(os.path.basename(fonte.arquivo.name), ContentFile(fh.read()), save=True)
+        if not obj.link and fonte.link:
+            obj.link = fonte.link
+            obj.save(update_fields=['link'])
+    except Exception:
+        logger.warning("Não foi possível reaproveitar o arquivo do padrão %s", fonte.pk, exc_info=True)
+
+
+@login_required
+def padroes_buscar_view(request):
+    """Busca padrões/auxiliares já cadastrados (por código, descrição ou certificado) para reaproveitar,
+    sem enviar o arquivo de novo. Um resultado por padrão (mais recente com arquivo/validade)."""
+    from django.db.models import Q
+    from django.http import JsonResponse
+    from metrologia.models import ArquivoPadrao
+    q = (request.GET.get('q') or '').strip()
+    tipo = request.GET.get('tipo') or ''
+    qs = ArquivoPadrao.objects.select_related('historico__instrumento').exclude(nome='')
+    if tipo in ('PADRAO', 'AUXILIAR'):
+        qs = qs.filter(tipo=tipo)
+    if q:
+        qs = qs.filter(Q(nome__icontains=q) | Q(descricao__icontains=q) | Q(certificado_ref__icontains=q))
+    vistos, saida = {}, []
+    for p in qs.order_by('-data_upload', '-id')[:400]:
+        k = (p.tipo, p.nome.strip().lower(), (p.certificado_ref or '').strip().lower())
+        if k in vistos:
+            vistos[k]['usos'] += 1
+            continue
+        item = {'fonte': p.id, 'tipo': p.tipo, 'codigo': p.nome, 'descricao': p.descricao or '', 'certref': p.certificado_ref,
+                'validade': p.validade.isoformat() if p.validade else '', 'link': p.link, 'tem_arquivo': bool(p.arquivo),
+                'origem': ((p.historico.instrumento.tag + ' · ' + (p.historico.numero_certificado or '')) if p.historico_id and p.historico.instrumento_id else ''),
+                'usos': 1}
+        vistos[k] = item; saida.append(item)
+    saida.sort(key=lambda i: (not i['tem_arquivo']))
+    return JsonResponse({'resultados': saida[:25]})
 
 
 @login_required
@@ -1880,7 +1937,7 @@ def padroes_importaveis_view(request):
         fornecedor = (HistoricoCalibracao.objects.filter(pk=int(atual)).values_list('fornecedor', flat=True).first() or '').strip().lower()
     itens = []
     for h in qs:
-        pads = [{'tipo': p.tipo, 'codigo': p.nome, 'descricao': p.descricao or '', 'certref': p.certificado_ref,
+        pads = [{'fonte': p.id, 'tem_arquivo': bool(p.arquivo), 'tipo': p.tipo, 'codigo': p.nome, 'descricao': p.descricao or '', 'certref': p.certificado_ref,
                  'validade': p.validade.isoformat() if p.validade else '', 'link': p.link}
                 for p in h.padroes_arquivo.all()]
         itens.append({
