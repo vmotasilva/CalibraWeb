@@ -24,8 +24,9 @@ from procedures.forms.lista_presenca_forms import (
 )
 from procedures.utils.name_matching import tentar_linkar_colaborador
 from procedures.importacao_treinamentos import (
-    CAMPOS_EDITAVEIS, COL_LINHA, TIPOS_VALIDOS, aplicar_correcoes, df_para_registros, linha_excel,
-    registros_para_df, resumo_problemas, validar_dataframe,
+    CAMPOS_EDITAVEIS, COL_LINHA, TIPOS_VALIDOS, Indices, aplicar_correcoes, criar_procedimentos_novos,
+    df_para_registros, linha_excel, norm_codigo_proc, procedimentos_pendentes, registros_para_df,
+    resumo_problemas, validar_dataframe,
 )
 from rh.models import Colaborador
 
@@ -704,6 +705,8 @@ def lista_presenca_importar_revisar_view(request):
 
     registros = staged['registros']
     externo = staged.get('externo', False)
+    novos = staged.setdefault('novos_procs', {})  # chave -> {'codigo','nome','revisao'}: cadastros aprovados
+    indices = Indices()
 
     if request.method == 'POST':
         acao = request.POST.get('acao', 'importar')
@@ -712,20 +715,39 @@ def lista_presenca_importar_revisar_view(request):
             messages.info(request, 'Importação cancelada. Nenhum registro foi gravado.')
             return redirect('procedures:lista_presenca_importar')
 
-        correcoes, ignorar = {}, set()
+        correcoes, ignorar, decisoes = {}, set(), {}
         for chave, valor in request.POST.items():
-            campo, sep, linha = chave.rpartition('__')
-            if not sep or not linha.isdigit():
+            campo, sep, suf = chave.rpartition('__')
+            if not sep:
                 continue
-            linha = int(linha)
-            if campo == 'ignorar':
-                ignorar.add(linha)
-            elif campo in CAMPOS_EDITAVEIS:
-                correcoes.setdefault(linha, {})[campo] = valor
+            if campo in ('acao_proc', 'proc_nome', 'proc_rev'):
+                decisoes.setdefault(suf, {})[{'acao_proc': 'acao', 'proc_nome': 'nome', 'proc_rev': 'revisao'}[campo]] = valor.strip()
+            elif suf.isdigit():
+                linha = int(suf)
+                if campo == 'ignorar':
+                    ignorar.add(linha)
+                elif campo == 'matricula_ok':
+                    correcoes.setdefault(linha, {})['matricula_ok'] = valor
+                elif campo in CAMPOS_EDITAVEIS:
+                    correcoes.setdefault(linha, {})[campo] = valor
+
+        # Decisões sobre procedimentos não cadastrados (valem para todas as linhas do mesmo código)
+        for g in procedimentos_pendentes(registros_para_df(registros), indices, decisoes):
+            d = decisoes.get(g['chave'], {})
+            if g['acao'] == 'cadastrar':
+                novos[g['chave']] = {'codigo': g['codigo'], 'nome': g['nome'], 'revisao': g['revisao']}
+            else:
+                novos.pop(g['chave'], None)
+                if g['acao'] == 'sem_procedimento':
+                    for linha in g['linhas']:
+                        c = correcoes.setdefault(linha, {})
+                        c['tipo'] = 'OUTRO'
+                        if not (c.get('titulo_treinamento') or '').strip():
+                            c['titulo_treinamento'] = g['titulo'] or g['nome'] or g['codigo']
         registros = aplicar_correcoes(registros, correcoes, ignorar)
 
         df = registros_para_df(registros)
-        problemas = validar_dataframe(df, externo)
+        problemas = validar_dataframe(df, externo, indices, novos)
         if problemas and acao == 'importar_validas':
             descartar = {p['linha'] for p in problemas}
             registros = [r for r in registros if r.get(COL_LINHA) not in descartar]
@@ -734,6 +756,7 @@ def lista_presenca_importar_revisar_view(request):
 
         if problemas:
             staged['registros'] = registros
+            staged['decisoes'] = decisoes
             request.session[IMPORT_STAGING_KEY] = staged
             request.session.modified = True
             messages.warning(request, f'Ainda há {len(problemas)} linha(s) com problema. Corrija ou ignore-as para continuar.')
@@ -742,14 +765,22 @@ def lista_presenca_importar_revisar_view(request):
             if not registros:
                 messages.warning(request, 'Nenhuma linha restou para importar.')
                 return redirect('procedures:lista_presenca_importar')
+            usados = {norm_codigo_proc(r.get('codigo_documento')) for r in registros}
+            aprovados = {k: v for k, v in novos.items() if k in usados}
+            cadastrados = criar_procedimentos_novos(aprovados)
+            if cadastrados:
+                messages.success(request, f'📚 {cadastrados} procedimento(s) cadastrado(s) a partir da planilha.')
             resultados = processar_importacao(df, staged.get('criar_listas', True), staged.get('sobrescrever', False),
                                               request.user, externo)
             return _finalizar_importacao(request, resultados, staged.get('next', ''))
     else:
-        problemas = validar_dataframe(registros_para_df(registros), externo)
+        problemas = validar_dataframe(registros_para_df(registros), externo, indices, novos)
+        decisoes = staged.get('decisoes', {})
 
+    pendentes = procedimentos_pendentes(registros_para_df(registros), indices, decisoes)
     return render(request, 'procedures/lista_presenca_importar_revisao.html', {
         'problemas': problemas,
+        'pendentes': pendentes,
         'resumo': resumo_problemas(problemas),
         'total': len(registros),
         'validas': len(registros) - len(problemas),
@@ -1372,51 +1403,35 @@ def processar_importacao(df, criar_listas, sobrescrever, usuario, criar_particip
                     resultados['mensagens_erro'].append(msg)
                     continue
 
-            # Determinar tipo de treinamento
-            tipo = row.get('tipo', 'PROCEDIMENTO')
-            if pd.isna(tipo) or not tipo:
-                tipo = 'PROCEDIMENTO'
-            tipo = tipo.upper()
-            
-            # Validar tipo
+            # Determinar tipo de treinamento. Nem todo treinamento/reunião envolve um procedimento:
+            # sem codigo_documento ele é importado como treinamento avulso (exige apenas o título).
+            tipo = row.get('tipo', '')
+            tipo = '' if pd.isna(tipo) or not tipo else str(tipo).strip().upper()
+            tem_codigo = 'codigo_documento' in row and pd.notna(row['codigo_documento']) and str(row['codigo_documento']).strip() != ''
+
             tipos_validos = ['PROCEDIMENTO', 'ALINHAMENTO', 'REUNIAO', 'CAPACITACAO', 'OUTRO']
             if tipo not in tipos_validos:
-                tipo = 'PROCEDIMENTO'
-            
-            # Buscar procedimento (obrigatório apenas se tipo=PROCEDIMENTO)
+                # valor desconhecido (ex.: a área INDUSTRIAL/EHS na coluna tipo): decide pela presença do código
+                tipo = 'PROCEDIMENTO' if tem_codigo else 'OUTRO'
+            elif tipo == 'PROCEDIMENTO' and not tem_codigo:
+                tipo = 'OUTRO'
+
+            # Buscar procedimento (somente quando o tipo é PROCEDIMENTO e há código)
             procedimento = None
             if tipo == 'PROCEDIMENTO':
-                if 'codigo_documento' in row and pd.notna(row['codigo_documento']):
-                    codigo_proc = str(row['codigo_documento']).strip()
-                    codigo_key = norm_codigo_proc(codigo_proc)
-                    procedimento = None
-                    match_proc_method = None
-                    if codigo_key in todos_procedimentos:
-                        procedimento = todos_procedimentos[codigo_key]
-                        match_proc_method = 'codigo_norm'
-                    else:
-                        # Tentar sem pontos/formatos alternativos
-                        alt = codigo_key.replace('.', '').replace(' ', '')
-                        if alt in todos_procedimentos:
-                            procedimento = todos_procedimentos[alt]
-                            match_proc_method = 'codigo_alt'
-                    if not procedimento:
-                        resultados['erros'] += 1
-                        msg = f"Linha {linha_xl}: Procedimento {row['codigo_documento']} não encontrado"
-                        resultados['mensagens_erro'].append(msg)
-
-                        continue
-                    else:
-                        pass
-
+                codigo_proc = str(row['codigo_documento']).strip()
+                codigo_key = norm_codigo_proc(codigo_proc)
+                if codigo_key in todos_procedimentos:
+                    procedimento = todos_procedimentos[codigo_key]
                 else:
+                    alt = codigo_key.replace('.', '').replace(' ', '')
+                    procedimento = todos_procedimentos.get(alt)
+                if not procedimento:
                     resultados['erros'] += 1
-                    msg = f"Linha {linha_xl}: Tipo PROCEDIMENTO requer codigo_documento"
+                    msg = f"Linha {linha_xl}: Procedimento {row['codigo_documento']} não encontrado"
                     resultados['mensagens_erro'].append(msg)
-
-
                     continue
-            
+
             # Obter título do treinamento
             titulo_treinamento = row.get('titulo_treinamento', '')
             if pd.isna(titulo_treinamento):

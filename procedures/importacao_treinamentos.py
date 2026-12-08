@@ -9,11 +9,13 @@ A importação em si continua em ``processar_importacao`` (views/lista_presenca_
 """
 import datetime
 import difflib
+import re
+import unicodedata
 
 from shared import planilha as pd
 
 from procedures.models import Procedimento
-from procedures.utils.name_matching import buscar_colaborador_por_nome, tentar_linkar_colaborador
+from procedures.utils.name_matching import calcular_similaridade
 from rh.models import Colaborador
 
 TIPOS_VALIDOS = ['PROCEDIMENTO', 'ALINHAMENTO', 'REUNIAO', 'CAPACITACAO', 'OUTRO']
@@ -27,6 +29,29 @@ CAMPOS_EDITAVEIS = {
     'titulo_treinamento': 'Título do treinamento',
     'data_inicio_treinamento': 'Data de início',
 }
+
+
+LIMITE_PROPOSTA_FORTE = 0.85   # acima disto o sistema já preenche a matrícula proposta
+LIMITE_PROPOSTA = 0.6          # acima disto o sistema sugere (botão "Usar")
+COL_MATRICULA_OK = '__matricula_ok'  # usuário confirmou que a matrícula está certa apesar do nome divergente
+
+
+def _norm_nome(s):
+    s = unicodedata.normalize('NFKD', str(s or '')).encode('ascii', 'ignore').decode().upper()
+    return ' '.join(re.sub(r'[^A-Z ]', ' ', s).split())
+
+
+def nomes_compativeis(a, b):
+    """Mesma pessoa? Aceita abreviações (nomes de um contido no outro, com 2+ palavras) ou alta similaridade."""
+    na, nb = _norm_nome(a), _norm_nome(b)
+    if not na or not nb:
+        return True  # sem nome para comparar não há o que questionar
+    ta, tb = set(na.split()), set(nb.split())
+    menor = ta if len(ta) <= len(tb) else tb
+    maior = tb if menor is ta else ta
+    if len(menor) >= 2 and menor <= maior:
+        return True
+    return calcular_similaridade(na, nb) >= 0.8
 
 
 def _norm_matricula(s):
@@ -67,6 +92,7 @@ class Indices:
     def __init__(self):
         self.colab_matricula = {}
         self.colab_cpf = {}
+        self.colaboradores = []  # (colaborador, nome normalizado)
         for c in Colaborador.objects.all():
             mkey = _norm_matricula(c.matricula)
             self.colab_matricula[mkey] = c
@@ -76,30 +102,47 @@ class Indices:
             cpf = _norm_cpf(getattr(c, 'cpf', None))
             if cpf:
                 self.colab_cpf[cpf] = c
+            self.colaboradores.append((c, _norm_nome(c.nome_completo)))
         self.procedimentos = {}
-        self.procedimento_por_chave = {}
         for p in Procedimento.objects.all():
             k = norm_codigo_proc(p.codigo)
             if k:
                 self.procedimentos[k] = p
+        self._cache_nome = {}
 
-    def achar_colaborador(self, matricula, cpf='', nome=''):
+    def por_matricula(self, matricula):
         mkey = _norm_matricula(matricula)
         if mkey in self.colab_matricula:
             return self.colab_matricula[mkey]
         sem_zeros = mkey.lstrip('0')
-        if sem_zeros and sem_zeros in self.colab_matricula:
-            return self.colab_matricula[sem_zeros]
-        cpf_key = _norm_cpf(cpf)
-        if cpf_key and cpf_key in self.colab_cpf:
-            return self.colab_cpf[cpf_key]
-        if nome:
-            return tentar_linkar_colaborador(nome)
-        return None
+        return self.colab_matricula.get(sem_zeros) if sem_zeros else None
+
+    def por_cpf(self, cpf):
+        k = _norm_cpf(cpf)
+        return self.colab_cpf.get(k) if k else None
+
+    def melhor_por_nome(self, nome):
+        """(colaborador, score) mais parecido com o nome informado, ou (None, 0)."""
+        nn = _norm_nome(nome)
+        if not nn:
+            return None, 0.0
+        if nn in self._cache_nome:
+            return self._cache_nome[nn]
+        melhor, score = None, 0.0
+        for c, nc in self.colaboradores:
+            sc = 1.0 if nc == nn else calcular_similaridade(nn, nc)
+            if sc > score:
+                melhor, score = c, sc
+        if score < LIMITE_PROPOSTA_FORTE:  # abreviações ("CAMILA CARNEIRO"): vale se só um colaborador contém o nome
+            contidos = [c for c, nc in self.colaboradores
+                        if len(nn.split()) >= 2 and set(nn.split()) <= set(nc.split())]
+            if len(contidos) == 1:
+                melhor, score = contidos[0], LIMITE_PROPOSTA_FORTE
+        self._cache_nome[nn] = (melhor, score)
+        return melhor, score
 
     def achar_procedimento(self, codigo):
-        k = norm_codigo_proc(codigo)
-        return self.procedimentos.get(k)
+        return self.procedimentos.get(norm_codigo_proc(codigo))
 
     def procedimentos_parecidos(self, codigo, n=3):
         k = norm_codigo_proc(codigo)
@@ -124,59 +167,102 @@ def parse_data(valor):
     return d
 
 
-def tipo_efetivo(valor):
-    """Tipo que a importação vai usar: valores desconhecidos (ex.: a *área*) viram PROCEDIMENTO."""
+def tipo_efetivo(valor, tem_codigo):
+    """Tipo que a importação vai usar. Nem todo treinamento/reunião envolve procedimento:
+    sem código é treinamento avulso (OUTRO); valores desconhecidos (ex.: a *área*) decidem pelo código."""
     t = _texto(valor).upper()
-    return t if t in TIPOS_VALIDOS else 'PROCEDIMENTO'
+    if t not in TIPOS_VALIDOS:
+        return 'PROCEDIMENTO' if tem_codigo else 'OUTRO'
+    if t == 'PROCEDIMENTO' and not tem_codigo:
+        return 'OUTRO'
+    return t
 
 
-def validar_dataframe(df, criar_participante_externo=False, indices=None):
+def _sugerir_dados_procedimento(row, codigo):
+    """Nome e revisão propostos para cadastrar um procedimento a partir do que a planilha traz."""
+    nome = _texto(row.get('nome_procedimento'))
+    titulo = _texto(row.get('titulo_treinamento'))
+    base = nome or titulo
+    revisao = _texto(row.get('numero_revisao'))
+    m = re.search(r'[-–\s]*REV\.?\s*(\d+)\s*$', base, flags=re.I)
+    if m:
+        revisao = revisao or m.group(1).zfill(2)
+        base = base[:m.start()]
+    base = re.sub(r'^\s*' + re.escape(codigo) + r'\s*[-–:]\s*', '', base, flags=re.I).strip(' -–')
+    revisao = revisao or '01'
+    if revisao.isdigit():
+        revisao = revisao.zfill(2)
+    return base[:200], revisao[:10]
+
+
+def validar_dataframe(df, criar_participante_externo=False, indices=None, procedimentos_novos=()):
     """Devolve a lista de problemas encontrados, um item por linha com erro.
 
-    Cada item: ``{'pos', 'linha', 'valores', 'erros': {campo: mensagem}, 'sugestoes': {...}}``.
+    ``procedimentos_novos``: chaves normalizadas de códigos que o usuário decidiu cadastrar (contam como existentes).
+    Cada item: ``{'pos', 'linha', 'nome', 'valores', 'erros': {campo: msg}, 'sugestoes': {campo: {...}},
+    'confirmavel_matricula', 'proposta_matricula'}``.
     """
     indices = indices or Indices()
+    novos = set(procedimentos_novos)
     problemas = []
     for pos, row in df.iterrows():
-        erros = {}
-        sugestoes = {}
+        erros, sugestoes = {}, {}
+        proposta_matricula = False
+        confirmavel = False
+        valor_matricula = None
 
+        # ---- colaborador: confronta matrícula x nome com o que existe no sistema
         matricula = _texto(row.get('matricula'))
         nome = _texto(row.get('nome_colaborador'))
-        colaborador = None
+        por_nome, score_nome = indices.melhor_por_nome(nome)
         if not matricula:
             erros['matricula'] = 'Matrícula ausente'
+            colaborador = None
         else:
-            colaborador = indices.achar_colaborador(matricula, _texto(row.get('cpf_colaborador')), nome)
-            if not colaborador and not criar_participante_externo:
-                erros['matricula'] = f"Colaborador com matrícula '{matricula}' não encontrado no sistema"
-        if 'matricula' in erros and nome:
-            possivel, _score = buscar_colaborador_por_nome(nome, 0.6)
-            if possivel:
-                sugestoes['matricula'] = {'valor': str(possivel.matricula),
-                                           'rotulo': f"{possivel.nome_completo} (matrícula {possivel.matricula})"}
+            colaborador = indices.por_matricula(matricula)
+        if colaborador is not None:
+            if nome and not row.get(COL_MATRICULA_OK) and not nomes_compativeis(nome, colaborador.nome_completo):
+                erros['matricula'] = (f"A matrícula {matricula} pertence a {colaborador.nome_completo}, "
+                                      f"mas a planilha informa \"{nome}\"")
+                confirmavel = True
+                colaborador = None
+        else:
+            colaborador = indices.por_cpf(row.get('cpf_colaborador'))
+            if colaborador is None and matricula and not criar_participante_externo:
+                erros['matricula'] = f"Matrícula '{matricula}' não encontrada no sistema"
+            elif colaborador is None and matricula and criar_participante_externo:
+                pass  # será criado como participante externo
+        if 'matricula' in erros and por_nome is not None and score_nome >= LIMITE_PROPOSTA \
+                and str(por_nome.matricula) != matricula:
+            sugestoes['matricula'] = {
+                'valor': str(por_nome.matricula),
+                'rotulo': f"{por_nome.nome_completo} (matrícula {por_nome.matricula})",
+                'forte': score_nome >= LIMITE_PROPOSTA_FORTE,
+            }
+            if score_nome >= LIMITE_PROPOSTA_FORTE and not confirmavel:
+                valor_matricula = str(por_nome.matricula)  # o sistema já propõe o ajuste preenchido
+                proposta_matricula = True
+        elif 'matricula' in erros and not confirmavel and nome:
+            erros['matricula'] += f' — nenhum colaborador parecido com "{nome}" encontrado'
 
-        tipo = tipo_efetivo(row.get('tipo'))
+        # ---- procedimento: opcional. Só se há código ele precisa existir (ou ser cadastrado)
         codigo = _texto(row.get('codigo_documento'))
+        tipo = tipo_efetivo(row.get('tipo'), bool(codigo))
         titulo = _texto(row.get('titulo_treinamento'))[:200]
         procedimento = None
         if tipo == 'PROCEDIMENTO':
-            if not codigo:
-                erros['codigo_documento'] = 'Tipo PROCEDIMENTO requer codigo_documento'
-                if titulo:
-                    sugestoes['tipo'] = {'valor': 'OUTRO', 'rotulo': 'Tratar como treinamento sem procedimento (OUTRO)'}
-            else:
-                procedimento = indices.achar_procedimento(codigo)
-                if not procedimento:
-                    erros['codigo_documento'] = f'Procedimento {codigo} não encontrado'
-                    parecidos = indices.procedimentos_parecidos(codigo)
-                    if parecidos:
-                        sugestoes['codigo_documento'] = {'valor': parecidos[0], 'rotulo': 'Parecidos: ' + ', '.join(parecidos)}
-                    if titulo:
-                        sugestoes['tipo'] = {'valor': 'OUTRO', 'rotulo': 'Tratar como treinamento sem procedimento (OUTRO)'}
-        if not procedimento and not titulo and 'codigo_documento' not in erros:
-            erros['titulo_treinamento'] = 'Treinamento sem procedimento requer titulo_treinamento'
+            chave = norm_codigo_proc(codigo)
+            procedimento = indices.achar_procedimento(codigo)
+            if not procedimento and chave not in novos:
+                erros['codigo_documento'] = f'Procedimento {codigo} não cadastrado'
+                parecidos = indices.procedimentos_parecidos(codigo)
+                if parecidos:
+                    sugestoes['codigo_documento'] = {'valor': parecidos[0], 'rotulo': 'Parecidos: ' + ', '.join(parecidos)}
+            procedimento = procedimento or (chave in novos)
+        if not procedimento and not titulo:
+            erros['titulo_treinamento'] = 'Treinamento sem procedimento requer título (titulo_treinamento)'
 
+        # ---- data
         data = row.get('data_inicio_treinamento')
         if data is None or pd.isna(data) or _texto(data) == '':
             erros['data_inicio_treinamento'] = 'data_inicio_treinamento ausente'
@@ -189,33 +275,62 @@ def validar_dataframe(df, criar_participante_externo=False, indices=None):
         if erros:
             valores = {c: _texto(row.get(c)) for c in CAMPOS_EDITAVEIS}
             valores['tipo'] = tipo
+            if valor_matricula:
+                valores['matricula'] = valor_matricula
+            try:
+                valores['data_inicio_treinamento'] = parse_data(data).isoformat()
+            except Exception:
+                valores['data_inicio_treinamento'] = _texto(data)
             problemas.append({
-                'pos': pos,
-                'linha': linha_excel(pos, row),
-                'nome': nome,
-                'valores': _valores_exibicao(row, valores),
-                'erros': erros,
-                'sugestoes': sugestoes,
+                'pos': pos, 'linha': linha_excel(pos, row), 'nome': nome, 'valores': valores,
+                'erros': erros, 'sugestoes': sugestoes,
+                'confirmavel_matricula': confirmavel, 'proposta_matricula': proposta_matricula,
             })
     return problemas
 
 
-def _valores_exibicao(row, valores):
-    data = row.get('data_inicio_treinamento')
-    try:
-        valores['data_inicio_treinamento'] = parse_data(data).isoformat()
-    except Exception:
-        valores['data_inicio_treinamento'] = _texto(data)
-    return valores
+def procedimentos_pendentes(df, indices, decisoes=None):
+    """Códigos de procedimento citados na planilha e ainda não cadastrados, agrupados, com proposta de cadastro.
+
+    ``decisoes``: ``{chave: {'acao','nome','revisao'}}`` já escolhidas pelo usuário (substituem a proposta)."""
+    decisoes = decisoes or {}
+    grupos = {}
+    for pos, row in df.iterrows():
+        codigo = _texto(row.get('codigo_documento'))
+        if tipo_efetivo(row.get('tipo'), bool(codigo)) != 'PROCEDIMENTO' or indices.achar_procedimento(codigo):
+            continue
+        chave = norm_codigo_proc(codigo)
+        g = grupos.get(chave)
+        if g is None:
+            nome, rev = _sugerir_dados_procedimento(row, codigo)
+            d = decisoes.get(chave, {})
+            g = grupos[chave] = {'chave': chave, 'codigo': codigo.upper(), 'nome': d.get('nome') or nome,
+                                 'revisao': d.get('revisao') or rev, 'acao': d.get('acao') or 'cadastrar',
+                                 'linhas': [], 'titulo': _texto(row.get('titulo_treinamento'))}
+        g['linhas'].append(linha_excel(pos, row))
+    return sorted(grupos.values(), key=lambda g: -len(g['linhas']))
+
+
+def criar_procedimentos_novos(novos):
+    """Cadastra os procedimentos aprovados pelo usuário (``{chave: {'codigo','nome','revisao'}}``)."""
+    criados = 0
+    for d in novos.values():
+        _obj, novo = Procedimento.objects.get_or_create(
+            codigo=d['codigo'], defaults={'nome': d.get('nome') or d['codigo'], 'numero_revisao': d.get('revisao') or '01'})
+        criados += int(novo)
+    return criados
 
 
 def resumo_problemas(problemas):
-    """Agrupa os problemas por mensagem (sem o valor variável) para o resumo no topo da tela."""
+    """Agrupa os problemas por tipo para o resumo no topo da tela."""
     contagem = {}
     for p in problemas:
         for campo, msg in p['erros'].items():
-            chave = (campo, msg if campo != 'codigo_documento' or 'requer' in msg else 'Procedimento não encontrado')
-            contagem[chave] = contagem.get(chave, 0) + 1
+            if campo == 'matricula':
+                msg = 'Matrícula divergente do nome' if p['confirmavel_matricula'] else 'Matrícula não encontrada / ausente'
+            elif campo == 'codigo_documento':
+                msg = 'Procedimento não cadastrado'
+            contagem[(campo, msg)] = contagem.get((campo, msg), 0) + 1
     return [{'campo': CAMPOS_EDITAVEIS.get(c, c), 'mensagem': m, 'qtd': q}
             for (c, m), q in sorted(contagem.items(), key=lambda kv: -kv[1])]
 
@@ -268,6 +383,9 @@ def aplicar_correcoes(registros, correcoes, ignorar):
             continue
         r = dict(r)
         for campo, valor in correcoes.get(linha, {}).items():
+            if campo == 'matricula_ok':
+                r[COL_MATRICULA_OK] = bool(valor)
+                continue
             if campo not in CAMPOS_EDITAVEIS:
                 continue
             valor = (valor or '').strip()

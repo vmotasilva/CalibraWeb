@@ -14,6 +14,9 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 ### ✨ Adicionado (Treinamentos — revisão antes de importar)
 - A importação de treinamentos (Excel) agora valida a planilha **antes de gravar**. Havendo problemas, abre a tela *Revisar importação* (`listas-presenca/importar/revisar/`), onde o usuário corrige matrícula, tipo, código do procedimento, título e data, ignora linhas, aplica sugestões (ex.: tratar como `OUTRO` as linhas sem procedimento) e só então confirma. Também é possível importar apenas as linhas válidas ou cancelar sem gravar nada.
 - Mensagens de erro passam a citar a linha original do Excel mesmo após correções/descartes.
+- Procedimento passa a ser **opcional**: treinamento/reunião sem `codigo_documento` é importado como treinamento avulso (tipo `OUTRO`), exigindo apenas o título. Valores desconhecidos na coluna `tipo` (ex.: a área INDUSTRIAL/EHS) deixam de forçar `PROCEDIMENTO`.
+- Códigos de procedimento não cadastrados são **agrupados e o sistema propõe o cadastro** (nome e revisão extraídos da planilha), ou importar as linhas sem procedimento.
+- **Matrícula confrontada com o nome**: matrícula `0`/inexistente recebe a proposta do colaborador do sistema com nome equivalente; matrícula que pertence a outra pessoa é questionada (corrigir pela sugestão ou confirmar "manter").
 
 ### ✨ Adicionado (Metrologia — pendências de preenchimento da planilha FOR.139)
 - **Camadas de agrupamento** na visão por categoria: o usuário escolhe Tag, Nº de certificado e/ou Tipo de pendência, na ordem em que clicar (1º = degrau mais externo); clicar de novo tira a camada e "Limpar" volta à lista simples. A escolha vai na URL e é mantida ao salvar.
