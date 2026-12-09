@@ -15,6 +15,7 @@ urlpatterns = [
     path("api/eventos/<int:evento_id>/", views.api_evento_detalhe, name="api_evento_detalhe"),
     path("api/eventos/<int:evento_id>/excluir/", views.evento_excluir, name="evento_excluir"),
     path("api/eventos/<int:evento_id>/convite/", views.api_responder_convite, name="api_responder_convite"),
+    path("pessoas/", views.pessoas_view, name="pessoas"),
     path("equipe/", views.equipe_view, name="equipe"),
     path("compartilhados/", views.compartilhados_view, name="compartilhados"),
     path("compartilhados/<int:lista_id>/", views.compartilhado_detalhe_view, name="compartilhado_detalhe"),

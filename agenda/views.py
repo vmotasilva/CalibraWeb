@@ -452,6 +452,57 @@ def equipe_view(request):
     )
 
 
+@login_required
+def pessoas_view(request):
+    """Checklists de outras pessoas, de forma resumida: progresso do dia e só o que falta marcar.
+
+    Reúne a equipe (chefia) e quem compartilhou a visualização com o usuário; tudo somente leitura.
+    """
+    dia = _parse_data(request.GET.get("data"), timezone.localdate())
+    pessoas = {}
+    for m in equipe_de(request.user):
+        pessoas[m["usuario"].pk] = {"usuario": m["usuario"], "nome": m["colaborador"].nome_completo, "vinculo": m["papel"]}
+    for v in visoes_recebidas(request.user):
+        if v["id"] not in pessoas:
+            u = User.objects.filter(pk=v["id"], is_active=True).first()
+            if u:
+                pessoas[u.pk] = {"usuario": u, "nome": v["nome"], "vinculo": "Compartilhou com você"}
+    cartoes = []
+    for p in sorted(pessoas.values(), key=lambda x: x["nome"].lower()):
+        ac = acompanhamento(p["usuario"], dia)
+        faltam = []
+        for o in ac["itens"]:
+            if o.get("itens"):
+                faltam += [{"texto": x["texto"], "origem": o["titulo"]} for g in o["grupos"] for x in g["itens"] if not x["feito"]]
+            elif not o.get("feito"):
+                faltam.append({"texto": o["titulo"], "origem": "Evento"})
+        faltam += [{"texto": t["texto"], "origem": t["lista_titulo"]} for t in ac["compartilhados"] if not t["feito"]]
+        total, feitos = ac["total"], ac["feitos"]
+        cartoes.append(
+            {
+                "id": p["usuario"].pk,
+                "nome": p["nome"],
+                "vinculo": p["vinculo"],
+                "total": total,
+                "feitos": feitos,
+                "pct": round(100 * feitos / total) if total else 0,
+                "faltam": faltam,
+                "completo": bool(total) and feitos == total,
+            }
+        )
+    return render(
+        request,
+        "agenda/pessoas.html",
+        {
+            "dia": dia,
+            "anterior": dia - timedelta(days=1),
+            "proximo": dia + timedelta(days=1),
+            "eh_hoje": dia == timezone.localdate(),
+            "cartoes": cartoes,
+        },
+    )
+
+
 def _ctx_visao(request):
     """Contexto do botão "Compartilhar visualização": usuários possíveis e pedidos aguardando resposta."""
     usuarios = User.objects.filter(is_active=True).exclude(pk=request.user.pk).order_by("first_name", "username")
