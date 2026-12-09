@@ -242,6 +242,30 @@ def salvar(tipo, pk, valor):
     return True
 
 
+TIPOS_COM_UPLOAD = ('anexo_certificado', 'anexo_padrao')
+EXT_UPLOAD = ('.pdf', '.png', '.jpg', '.jpeg')
+MAX_UPLOAD_MB = 20
+
+
+def salvar_arquivo(tipo, pk, arquivo):
+    """Anexa um arquivo enviado (upload) à pendência de anexo. Devolve True se gravou."""
+    if tipo not in TIPOS_COM_UPLOAD:
+        raise ErroPreenchimento('Este campo não aceita arquivo.')
+    if not arquivo.name.lower().endswith(EXT_UPLOAD):
+        raise ErroPreenchimento(f'{arquivo.name}: envie PDF ou imagem (PNG/JPG).')
+    if arquivo.size > MAX_UPLOAD_MB * 1024 * 1024:
+        raise ErroPreenchimento(f'{arquivo.name}: passa de {MAX_UPLOAD_MB} MB.')
+    if tipo == 'anexo_certificado':
+        obj = HistoricoCalibracao.objects.get(pk=pk)
+        obj.certificado.save(arquivo.name, arquivo, save=False)
+        obj.save(update_fields=['certificado'])
+    else:
+        obj = ArquivoPadrao.objects.get(pk=pk)
+        obj.arquivo.save(arquivo.name, arquivo, save=False)
+        obj.save(update_fields=['arquivo'])
+    return True
+
+
 # ---------------------------------------------------------------------------------------------
 # Visão por categoria do instrumento
 # ---------------------------------------------------------------------------------------------

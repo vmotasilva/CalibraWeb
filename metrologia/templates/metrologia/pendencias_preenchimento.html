@@ -62,7 +62,7 @@
     </div>
     <div class="card shadow-sm">
         <div class="card-header bg-white"><strong>{{ nome_categoria }}</strong> — {{ qtd_itens }} pendência(s) em {{ qtd_instrumentos }} instrumento(s)</div>
-        <form method="post" class="card-body">
+        <form method="post" enctype="multipart/form-data" class="card-body">
             {% csrf_token %}
             <input type="hidden" name="visao" value="categoria">
             <input type="hidden" name="categoria" value="{{ categoria }}">
@@ -90,6 +90,7 @@
                         {% else %}
                         {% if l.item.sugestoes %}<datalist id="sug-c{{ l.item.pk }}">{% for u, r in l.item.sugestoes %}<option value="{{ u }}">{{ r }}</option>{% endfor %}</datalist>{% endif %}
                         <input name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-control form-control-sm" {% if l.item.tipo == 'padroes_utilizados' %}list="lista-codigos" placeholder="Código; outro; aux:código"{% elif l.item.sugestoes %}list="sug-c{{ l.item.pk }}" placeholder="Reutilize um link já usado ou cole outro"{% endif %} {% if l.item.campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif l.item.campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
+                        {% if l.item.tipo == 'anexo_certificado' or l.item.tipo == 'anexo_padrao' %}<input type="file" name="cf_{{ l.item.tipo }}_{{ l.item.pk }}" accept=".pdf,.png,.jpg,.jpeg" class="form-control form-control-sm mt-1" title="Ou envie o arquivo (PDF/imagem)">{% endif %}
                         {% endif %}
                     </td>
                 </tr>
@@ -128,7 +129,7 @@
             <strong>{{ rotulo }}</strong>
             <a class="btn btn-sm btn-outline-success" href="?tipo={{ tipo }}&{{ qs_url }}&formato=xlsx"><i class="bi bi-download"></i> Exportar lista (.xlsx)</a>
         </div>
-        <form method="post" class="card-body">
+        <form method="post" enctype="multipart/form-data" class="card-body">
             {% csrf_token %}
             <input type="hidden" name="tipo" value="{{ tipo }}">
             <input type="hidden" name="page" value="{{ pagina.number }}">
@@ -150,6 +151,7 @@
                             {% else %}
                             {% if l.sugestoes %}<datalist id="sug-{{ l.pk }}">{% for u, r in l.sugestoes %}<option value="{{ u }}">{{ r }}</option>{% endfor %}</datalist>{% endif %}
                             <input name="v_{{ l.pk }}" class="form-control form-control-sm" {% if tipo == 'padroes_utilizados' %}list="lista-codigos" placeholder="Código; outro; aux:código"{% elif l.sugestoes %}list="sug-{{ l.pk }}" placeholder="Reutilize um link já usado ou cole outro"{% endif %} {% if campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
+                            {% if tipo == 'anexo_certificado' or tipo == 'anexo_padrao' %}<input type="file" name="f_{{ l.pk }}" accept=".pdf,.png,.jpg,.jpeg" class="form-control form-control-sm mt-1" title="Ou envie o arquivo (PDF/imagem)">{% endif %}
                             {% endif %}
                         </td>
                     </tr>
@@ -160,7 +162,7 @@
                 </table>
             </div>
             <div class="d-flex justify-content-between align-items-center">
-                <div class="small text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · linhas deixadas em branco são ignoradas.
+                <div class="small text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · linhas deixadas em branco são ignoradas. Nos anexos, informe o link <em>ou</em> envie o arquivo.
                     {% if pagina.has_previous %}<a href="?tipo={{ tipo }}&{{ qs_url }}&page={{ pagina.previous_page_number }}">‹ anterior</a>{% endif %}
                     {% if pagina.has_next %}<a href="?tipo={{ tipo }}&{{ qs_url }}&page={{ pagina.next_page_number }}">próxima ›</a>{% endif %}</div>
                 {% if linhas %}<button class="btn btn-primary">Salvar preenchidos</button>{% endif %}

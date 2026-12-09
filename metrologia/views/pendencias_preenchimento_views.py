@@ -75,6 +75,16 @@ def pendencias_preenchimento_view(request):
                 erros.append(str(exc))
             except (ValueError, LookupError) as exc:
                 erros.append(f'Registro {chave[2:]}: {exc}')
+        if tipo in svc.TIPOS_COM_UPLOAD:
+            for chave, arq in request.FILES.items():
+                if not chave.startswith('f_'):
+                    continue
+                try:
+                    gravados += svc.salvar_arquivo(tipo, int(chave[2:]), arq)
+                except svc.ErroPreenchimento as exc:
+                    erros.append(str(exc))
+                except (ValueError, LookupError) as exc:
+                    erros.append(f'Registro {chave[2:]}: {exc}')
         if gravados:
             messages.success(request, f'{gravados} preenchimento(s) gravado(s).')
         for e in erros[:10]:
@@ -124,6 +134,16 @@ def _visao_categoria(request, inativos, so_ultima, qs_url):
                 continue
             try:
                 gravados += svc.salvar(tipo, int(pk), valor)
+            except svc.ErroPreenchimento as exc:
+                erros.append(str(exc))
+            except (ValueError, LookupError) as exc:
+                erros.append(f'Registro {pk}: {exc}')
+        for chave, arq in request.FILES.items():
+            if not chave.startswith('cf_'):
+                continue
+            _, tipo, pk = chave.split('_', 2)
+            try:
+                gravados += svc.salvar_arquivo(tipo, int(pk), arq)
             except svc.ErroPreenchimento as exc:
                 erros.append(str(exc))
             except (ValueError, LookupError) as exc:
