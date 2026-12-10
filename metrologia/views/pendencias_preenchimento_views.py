@@ -64,6 +64,19 @@ def pendencias_preenchimento_view(request):
     if request.GET.get('formato') == 'xlsx':  # todas as pendências, todos os campos
         return _resposta_xlsx(svc.exportar_xlsx(None, svc.TODAS, inativos, so_ultima), 'pendencias_todas')
 
+    if request.method == 'POST' and request.POST.get('acao') == 'nao_atende' and tipo in svc.TIPOS_NAO_ATENDE:
+        sel = [p for p in request.POST.getlist('sel') if p.isdigit()]
+        try:
+            if not sel:
+                raise svc.ErroPreenchimento('Selecione ao menos uma linha.')
+            n = svc.marcar_nao_atende(tipo, sel, request.POST.get('justificativa'),
+                                      request.POST.get('resultado_encontrado'))
+            messages.success(request, f'{n} faixa(s) marcada(s) como "não atende".')
+        except svc.ErroPreenchimento as exc:
+            messages.error(request, str(exc))
+        filtro = f"&tag={request.POST['tag']}" if request.POST.get('tag') else ''
+        return redirect(f"{reverse('metrologia:pendencias_preenchimento')}?tipo={tipo}&{qs_url}{filtro}")
+
     if request.method == 'POST' and tipo in svc.TIPOS:
         gravados, erros = 0, []
         for chave, valor in request.POST.items():
@@ -94,16 +107,20 @@ def pendencias_preenchimento_view(request):
 
     contagem = svc.contagens(inativos, so_ultima)
     cartoes = [{'chave': k, 'rotulo': v[0], 'qtd': contagem[k]} for k, v in svc.TIPOS.items()]
-    ctx = {'cartoes': cartoes, 'tipo': tipo, 'inativos': inativos, 'so_ultima': so_ultima,
+    ctx = {'tag': '', 'permite_nao_atende': False, 'cartoes': cartoes, 'tipo': tipo, 'inativos': inativos, 'so_ultima': so_ultima,
            'qs_url': qs_url, 'total': sum(contagem.values())}
 
     if tipo in svc.TIPOS:
         rotulo, _, campo = svc.TIPOS[tipo]
         qs = svc.queryset(tipo, inativos, so_ultima)
+        tag = (request.GET.get('tag') or '').strip()
+        if tag and tipo in svc.TIPOS_NAO_ATENDE:
+            qs = qs.filter(historico__instrumento__tag__iexact=tag)
         if request.GET.get('formato') == 'xlsx':
             return _resposta_xlsx(svc.exportar_xlsx(tipo, svc.TODAS, inativos, so_ultima), f'pendencias_{tipo}')
         pagina = Paginator(qs, POR_PAGINA).get_page(request.GET.get('page'))
         ctx.update({
+            'tag': tag, 'permite_nao_atende': tipo in svc.TIPOS_NAO_ATENDE,
             'rotulo': rotulo, 'campo': campo, 'pagina': pagina,
             'linhas': [dict(zip(('codigo', 'descricao', 'atual'), svc.descrever(tipo, o)), pk=o.pk,
                             cert_url=svc.certificado_url(tipo, o),

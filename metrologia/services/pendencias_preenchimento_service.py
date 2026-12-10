@@ -264,6 +264,24 @@ def salvar(tipo, pk, valor):
     return True
 
 
+TIPOS_NAO_ATENDE = ('erro', 'incerteza')
+
+
+def marcar_nao_atende(tipo, pks, justificativa, resultado_encontrado=''):
+    """Marca em lote as faixas pendentes (erro/incerteza) como 'não atende' o certificado, com a
+    justificativa informada. Só mexe em registros que ainda estão na lista de pendências."""
+    justificativa = (justificativa or '').strip()
+    if tipo not in TIPOS_NAO_ATENDE:
+        raise ErroPreenchimento('Esta ação vale só para Erro e Incerteza.')
+    if not justificativa:
+        raise ErroPreenchimento('Informe a justificativa para marcar como "não atende".')
+    pks = [int(p) for p in pks]
+    alvo = queryset(tipo, incluir_inativos=True, so_ultima=False).filter(pk__in=pks)
+    return alvo.update(rejeitada=True, erro=None, incerteza=None, eme=None,
+                       justificativa_rejeicao=justificativa,
+                       resultado_encontrado=(resultado_encontrado or '').strip()[:300])
+
+
 TIPOS_COM_UPLOAD = ('anexo_certificado', 'anexo_padrao')
 EXT_UPLOAD = ('.pdf', '.png', '.jpg', '.jpeg')
 MAX_UPLOAD_MB = 20
