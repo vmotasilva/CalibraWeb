@@ -72,6 +72,7 @@ urlpatterns = [
     path('solicitacoes/<int:pk>/compras/links/', views.solicitacao_compras_link, name='solicitacao_compras_link'),
     path('solicitacoes/<int:pk>/reativar/', views.solicitacao_reativar, name='solicitacao_reativar'),
     path('solicitacoes/<int:pk>/reabrir/', views.solicitacao_reabrir, name='solicitacao_reabrir'),
+    path('solicitacoes/<int:pk>/mover-etapa/', views.solicitacao_mover_etapa, name='solicitacao_mover_etapa'),
 
     # ETAPA 2: COTAÇÕES DE FORNECEDORES
     path('solicitacoes/<int:solicitacao_pk>/cotacao-fornecedor/nova/', views.cotacao_fornecedor_create, name='cotacao_fornecedor_create'),

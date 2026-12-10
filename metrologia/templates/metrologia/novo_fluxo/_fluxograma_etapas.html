@@ -1,0 +1,102 @@
+<!-- Fluxograma de etapas: clique numa etapa para ver os critérios e avançar/voltar -->
+<style>
+.fluxo-wrap{display:flex;flex-wrap:wrap;align-items:stretch;gap:.25rem;margin-bottom:1rem}
+.fluxo-no{flex:1 1 130px;min-width:130px;border:2px solid #dee2e6;border-radius:.6rem;padding:.55rem .6rem;background:#fff;cursor:pointer;text-align:center;position:relative;transition:box-shadow .15s}
+.fluxo-no:hover{box-shadow:0 0 0 3px rgba(13,110,253,.18)}
+.fluxo-no .ic{font-size:1.25rem;display:block}
+.fluxo-no .nm{font-size:.8rem;font-weight:600;line-height:1.15}
+.fluxo-no .st{font-size:.68rem;text-transform:uppercase;letter-spacing:.03em}
+.fluxo-no.feita{border-color:#198754;background:#e9f6ef;color:#146c43}
+.fluxo-no.atual{border-color:#0d6efd;background:#e7f0ff;color:#0a58ca;box-shadow:0 0 0 3px rgba(13,110,253,.25)}
+.fluxo-no.futura{color:#6c757d;background:#f8f9fa}
+.fluxo-seta{align-self:center;color:#adb5bd;font-size:1.1rem}
+@media(max-width:768px){.fluxo-seta{display:none}}
+</style>
+<div class="fluxo-wrap" id="fluxograma-etapas" role="list">
+    {% for e in fluxo_etapas %}
+    <div class="fluxo-no {{ e.estado }}" role="listitem" tabindex="0"
+         data-etapa="{{ e.chave }}" data-nome="{{ e.nome }}" data-ancora="{{ e.ancora }}"
+         data-estado="{{ e.estado }}" data-direcao="{{ e.direcao }}"
+         title="Clique para ver os critérios desta etapa">
+        <i class="bi {% if e.estado == 'feita' %}bi-check-circle-fill{% else %}{{ e.icone }}{% endif %} ic"></i>
+        <span class="nm">{{ forloop.counter }}. {{ e.nome }}</span>
+        <span class="st">{% if e.estado == 'atual' %}Você está aqui{% elif e.estado == 'feita' %}Atendida{% else %}A fazer{% endif %}</span>
+        <ul class="d-none fluxo-criterios">{% for c in e.criterios %}<li data-ok="{{ c.ok|yesno:'1,0' }}">{{ c.texto }}</li>{% endfor %}</ul>
+    </div>
+    {% if not forloop.last %}<i class="bi bi-arrow-right fluxo-seta"></i>{% endif %}
+    {% endfor %}
+</div>
+
+<div class="modal fade" id="modalFluxoEtapa" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header"><h6 class="modal-title" id="fluxoTitulo"></h6>
+      <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <p class="small text-muted mb-2">Critérios desta etapa:</p>
+      <ul class="list-unstyled mb-3" id="fluxoCriterios"></ul>
+      <div id="fluxoResultado" class="alert d-none small mb-0"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Fechar</button>
+      <button type="button" class="btn btn-primary btn-sm" id="fluxoIr"></button>
+    </div>
+  </div></div>
+</div>
+
+<script>
+(function(){
+  const url = "{% url 'metrologia:solicitacao_mover_etapa' solicitacao.id %}";
+  const csrf = "{{ csrf_token }}";
+  const modalEl = document.getElementById('modalFluxoEtapa');
+  const btn = document.getElementById('fluxoIr');
+  const res = document.getElementById('fluxoResultado');
+  let etapa = null, ancora = null;
+
+  function esc(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML;}
+  function abrir(no){
+    etapa = no.dataset.etapa; ancora = no.dataset.ancora;
+    const crit = [...no.querySelectorAll('.fluxo-criterios li')].map(li => ({ok: li.dataset.ok === '1', texto: li.textContent}));
+    document.getElementById('fluxoTitulo').textContent = no.dataset.nome;
+    document.getElementById('fluxoCriterios').innerHTML = crit.map(c =>
+      '<li class="mb-1"><i class="bi ' + (c.ok ? 'bi-check-circle-fill text-success' : 'bi-x-circle-fill text-danger') +
+      ' me-1"></i>' + esc(c.texto) + '</li>').join('');
+    res.className = 'alert d-none small mb-0';
+    const d = no.dataset.direcao;
+    btn.style.display = d === 'atual' && etapa !== 'concluida' ? 'none' : '';
+    btn.textContent = d === 'voltar' ? 'Voltar para esta etapa' : (d === 'avancar' ? 'Avançar para esta etapa' : 'Concluir solicitação');
+    btn.className = 'btn btn-sm ' + (d === 'voltar' ? 'btn-warning' : 'btn-primary');
+    btn.disabled = false;
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  }
+  document.querySelectorAll('#fluxograma-etapas .fluxo-no').forEach(no => {
+    no.addEventListener('click', () => abrir(no));
+    no.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(no); } });
+  });
+
+  btn.addEventListener('click', function(){
+    btn.disabled = true;
+    const fd = new FormData(); fd.append('etapa', etapa);
+    fetch(url, {method:'POST', headers:{'X-CSRFToken':csrf}, body: fd})
+      .then(r => r.json())
+      .then(d => {
+        res.className = 'alert small mb-0 ' + (d.ok ? 'alert-success' : 'alert-danger');
+        let h = '<strong>' + esc(d.mensagem || '') + '</strong>';
+        if (d.pendencias && d.pendencias.length) {
+          h += '<ul class="mb-0 mt-1">' + d.pendencias.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>';
+        }
+        res.innerHTML = h;
+        if (d.ok) {
+          if (d.executou) { setTimeout(() => location.reload(), 900); }
+          else {
+            bootstrap.Modal.getInstance(modalEl).hide();
+            const alvo = document.getElementById(d.ancora || ancora);
+            if (alvo) alvo.scrollIntoView({behavior:'smooth', block:'start'});
+          }
+        } else {
+          btn.disabled = false;
+        }
+      })
+      .catch(() => { res.className='alert alert-danger small mb-0'; res.textContent='Erro de comunicação.'; btn.disabled=false; });
+  });
+})();
+</script>

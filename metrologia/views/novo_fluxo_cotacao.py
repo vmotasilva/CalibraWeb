@@ -507,7 +507,11 @@ def solicitacao_detail(request, pk):
     dias_90 = hoje + timedelta(days=90)
     dias_120 = hoje + timedelta(days=120)
     
+    from metrologia.services.fluxo_etapas import avaliar as _avaliar_fluxo
+    fluxo_etapas, fluxo_atual = _avaliar_fluxo(solicitacao)
     context = {
+        'fluxo_etapas': fluxo_etapas,
+        'fluxo_atual': fluxo_atual,
         'solicitacao': solicitacao,
         'itens': itens,
         'cotacoes': cotacoes,
@@ -812,6 +816,16 @@ def item_solicitacao_delete(request, pk):
     
     context = {'item': item}
     return render(request, 'metrologia/novo_fluxo/item_solicitacao_confirm_delete.html', context)
+
+
+@login_required
+@require_POST
+def solicitacao_mover_etapa(request, pk):
+    """Fluxograma: avança/volta a etapa da solicitação validando os critérios."""
+    from metrologia.services.fluxo_etapas import mover
+    solicitacao = get_object_or_404(SolicitacaoCotacao, pk=pk)
+    r = mover(solicitacao, request.POST.get('etapa', ''), usuario=request.user)
+    return JsonResponse(r, status=200 if r['ok'] else 400)
 
 
 @login_required

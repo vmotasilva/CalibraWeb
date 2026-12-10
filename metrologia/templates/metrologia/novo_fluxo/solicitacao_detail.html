@@ -39,13 +39,7 @@
         </div>
     </div>
 
-    <!-- Etapas -->
-    <div class="d-flex flex-wrap gap-2 mb-3 small">
-        <span class="badge rounded-pill {% if itens.count %}bg-success{% else %}bg-secondary{% endif %}">1. Instrumentos</span>
-        <span class="badge rounded-pill {% if solicitacao.compras_ativa %}bg-warning text-dark{% elif solicitacao.compras_concluida_em %}bg-success{% else %}bg-secondary{% endif %}">2. Solicitação ao setor de compras</span>
-        <span class="badge rounded-pill {% if cotacoes.count %}bg-success{% else %}bg-secondary{% endif %}">3. Propostas dos fornecedores</span>
-        <span class="badge rounded-pill {% if atendimentos %}bg-success{% else %}bg-secondary{% endif %}">4. Planejamento e execução</span>
-    </div>
+    {% include "metrologia/novo_fluxo/_fluxograma_etapas.html" %}
 
     {% if pendencias_abertas %}
     <!-- Etapa: tratativa dos itens que ficaram pendentes (não executados e em aberto) -->
@@ -183,7 +177,7 @@
     </script>
 
     <!-- Itens da Solicitação (colapsável) -->
-    <div class="card mb-4">
+    <div class="card mb-4" id="etapa-itens">
         <div class="card-header d-flex justify-content-between align-items-center bg-light cursor-pointer" onclick="toggleCotacao(this)" style="cursor: pointer;">
             <div class="d-flex align-items-center flex-grow-1">
                 <i class="bi bi-chevron-up toggle-icon me-2"></i>
@@ -270,7 +264,7 @@
     </div>
 
     <!-- Cotações de Fornecedores (colapsável) -->
-    <div class="card mb-4">
+    <div class="card mb-4" id="etapa-cotacoes">
         <div class="card-header d-flex justify-content-between align-items-center bg-light cursor-pointer" onclick="toggleCotacao(this)" style="cursor: pointer;">
             <div class="d-flex align-items-center flex-grow-1">
                 <i class="bi bi-chevron-up toggle-icon me-2"></i>
@@ -460,6 +454,7 @@
     {% include "metrologia/novo_fluxo/_modal_inativar_cotacao.html" %}
 
     <!-- Atendimentos -->
+    <span id="etapa-planejamento"></span><span id="etapa-conclusao"></span>
     {% if not atendimentos %}
     <div class="alert alert-light border text-muted small">
         <i class="bi bi-info-circle"></i> O planejamento aparece aqui depois que uma proposta for aceita e vinculada aos instrumentos (botão <i class="bi bi-plus-circle"></i> na proposta).
