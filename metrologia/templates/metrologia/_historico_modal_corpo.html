@@ -47,7 +47,7 @@
             </div>
             <div class="col-12 col-md-3">
                 <label class="form-label small text-muted mb-0 fw-bold">Resultado escolhido p/ análise{% if exigir_certificado %} <span class="text-danger">*</span>{% endif %}</label>
-                <select name="criterio_resultado" class="form-select form-select-sm" {% if exigir_certificado %}required{% endif %}>
+                <select name="criterio_resultado" class="form-select form-select-sm" {% if exigir_certificado and not item.rejeitada %}required{% endif %} data-obrig="{% if exigir_certificado %}1{% endif %}">
                     <option value="">Selecione...</option>
                     <option value="MAIOR_ERRO_INCERTEZA" {% if item.criterio_resultado == 'MAIOR_ERRO_INCERTEZA' %}selected{% endif %}>Maior Erro e Incerteza</option>
                     <option value="FAIXA_TRABALHO" {% if item.criterio_resultado == 'FAIXA_TRABALHO' %}selected{% endif %}>Faixa de Trabalho</option>
@@ -68,6 +68,19 @@
                 </div>
             </div>
             <div class="col-12">
+                <div class="border rounded-3 p-2 {% if item.rejeitada %}border-danger bg-danger-subtle{% else %}bg-white{% endif %}" id="rej_box_{{ item.id }}">
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" name="rejeitada" id="rejeitada_{{ item.id }}" {% if item.rejeitada %}checked{% endif %} onchange="histToggleRejeitada({{ item.id }})">
+                        <label class="form-check-label small fw-bold text-dark" for="rejeitada_{{ item.id }}">Calibração rejeitada (não atende a faixa de trabalho solicitada)</label>
+                    </div>
+                    <div id="rej_just_{{ item.id }}" {% if not item.rejeitada %}style="display:none"{% endif %}>
+                        <label class="form-label small text-muted mb-0 fw-bold">Justificativa da rejeição <span class="text-danger">*</span></label>
+                        <textarea name="justificativa_rejeicao" id="rej_texto_{{ item.id }}" class="form-control form-control-sm" rows="2" placeholder="Ex.: certificado cobre 0 a 100, mas a faixa de trabalho solicitada é 0 a 200." {% if item.rejeitada %}required{% endif %}>{{ item.justificativa_rejeicao }}</textarea>
+                        <small class="text-muted">Não é necessário informar erro e incerteza.</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12">
                 <label class="form-label small text-muted mb-0 fw-bold">Observações</label>
                 <textarea name="observacoes" class="form-control form-control-sm" rows="1" placeholder="Observações pertinentes à calibração...">{{ item.observacoes|default:'' }}</textarea>
             </div>
@@ -75,7 +88,7 @@
     </div>
 </div>
 
-<div class="card border-0 shadow-sm rounded-3">
+<div class="card border-0 shadow-sm rounded-3" id="faixas_card_{{ item.id }}" {% if item.rejeitada %}style="display:none"{% endif %}>
     <div class="card-body p-2 px-3">
         <div class="d-flex justify-content-between align-items-center border-bottom pb-1 mb-2">
             <h6 class="fw-bold text-dark mb-0 small"><i class="bi bi-table text-info me-1"></i> Faixas de Medição & Resultados</h6>
@@ -128,7 +141,7 @@
                             {% if exigir_certificado %}
                             <div class="d-inline-flex align-items-center gap-2 ms-2">
                                 <label class="fw-bold text-dark mb-0" for="resultado_manual">Resultado <span class="text-danger">*</span></label>
-                                <select name="resultado" id="resultado_manual" class="form-select form-select-sm w-auto" required>
+                                <select name="resultado" id="resultado_manual" class="form-select form-select-sm w-auto" {% if not item.rejeitada %}required{% endif %}>
                                     <option value="">Selecione...</option>
                                     <option value="APROVADO_SEM_CORRECAO">Aprovado sem correção</option>
                                     <option value="APROVADO_COM_CORRECAO">Aprovado com correção</option>

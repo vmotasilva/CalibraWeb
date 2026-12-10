@@ -103,10 +103,10 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
         return cal.filter(Q(link_certificado__isnull=True) | Q(link_certificado='')).order_by(
             'instrumento__tag', '-data_calibracao')
     if tipo == 'criterio_resultado':
-        return cal.filter(criterio_resultado='').order_by('instrumento__tag', '-data_calibracao')
+        return cal.filter(criterio_resultado='', rejeitada=False).order_by('instrumento__tag', '-data_calibracao')
     campo = 'erro' if tipo == 'erro' else 'incerteza'
     return (ResultadoFaixaCalibracao.objects
-            .filter(historico__in=cal, **{f'{campo}__isnull': True})
+            .filter(historico__in=cal.filter(rejeitada=False), **{f'{campo}__isnull': True})
             .select_related('historico__instrumento', 'faixa__unidade')
             .order_by('historico__instrumento__tag', '-historico__data_calibracao', 'valor_minimo'))
 
@@ -135,6 +135,22 @@ def descrever(tipo, obj):
     h = obj.historico
     return (h.instrumento.tag, f'Cert. {h.numero_certificado} ({h.data_calibracao:%d/%m/%Y}) — faixa '
             f'{obj.valor_minimo.normalize():f} a {obj.valor_maximo.normalize():f}', '')
+
+
+def certificado_url(tipo, obj):
+    """Endereço para visualizar o certificado da calibração da linha (arquivo no sistema ou link
+    externo); '' quando a pendência não é de calibração ou não há certificado."""
+    from django.urls import reverse
+    nivel = TIPOS[tipo][1]
+    if nivel == 'calibracao':
+        h = obj
+    elif nivel in ('resultado', 'padrao'):
+        h = obj.historico
+    else:
+        return ''
+    if h.certificado or h.certificado_carimbado:
+        return reverse('visualizar_certificado', args=[h.pk])
+    return h.link_certificado or ''
 
 
 def _com_anexo(nome, tipo):
@@ -304,6 +320,7 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
                 'data': hist.data_calibracao if hist else None,
                 'tipo': tipo, 'rotulo': rotulo, 'ordem_tipo': n, 'pk': o.pk, 'campo': campo,
                 'registro': '' if nivel == 'instrumento' else desc,
+                'cert_url': certificado_url(tipo, o),
                 'sugestoes': sugestoes_anexo(o) if tipo == 'anexo_padrao' else []})
     return itens
 

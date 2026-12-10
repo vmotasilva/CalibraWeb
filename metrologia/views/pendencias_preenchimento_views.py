@@ -106,6 +106,7 @@ def pendencias_preenchimento_view(request):
         ctx.update({
             'rotulo': rotulo, 'campo': campo, 'pagina': pagina,
             'linhas': [dict(zip(('codigo', 'descricao', 'atual'), svc.descrever(tipo, o)), pk=o.pk,
+                            cert_url=svc.certificado_url(tipo, o),
                             sugestoes=svc.sugestoes_anexo(o) if tipo == 'anexo_padrao' else [])
                        for o in pagina],
             'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES,
