@@ -133,15 +133,34 @@
             {% csrf_token %}
             <input type="hidden" name="tipo" value="{{ tipo }}">
             <input type="hidden" name="page" value="{{ pagina.number }}">
+            <input type="hidden" name="tag" value="{{ tag }}">
             {% if inativos %}<input type="hidden" name="inativos" value="1">{% endif %}
             {% if not so_ultima %}<input type="hidden" name="todas" value="1">{% endif %}
             <datalist id="lista-codigos">{% for c in codigos %}<option value="{{ c }}">{% endfor %}</datalist>
+            {% if permite_nao_atende %}
+            <div class="border rounded p-2 mb-3 bg-light">
+                <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                    <strong class="small">Filtrar por código:</strong>
+                    <input type="text" id="filtroTag" value="{{ tag }}" class="form-control form-control-sm" style="width:140px" placeholder="Ex.: CP-01">
+                    <a href="#" class="btn btn-sm btn-outline-secondary" onclick="this.href='?tipo={{ tipo }}&{{ qs_url }}&tag='+encodeURIComponent(document.getElementById('filtroTag').value)">Filtrar</a>
+                    {% if tag %}<a href="?tipo={{ tipo }}&{{ qs_url }}" class="btn btn-sm btn-link">limpar</a>{% endif %}
+                </div>
+                <div class="small fw-bold text-danger mb-1">Certificado não atende a faixa de trabalho (em lote)</div>
+                <div class="row g-2">
+                    <div class="col-md-4"><input name="resultado_encontrado" maxlength="300" class="form-control form-control-sm" placeholder="Resultado encontrado x faixa esperada (opcional)"></div>
+                    <div class="col-md-6"><input name="justificativa" class="form-control form-control-sm" placeholder="Justificativa (obrigatória)"></div>
+                    <div class="col-md-2"><button name="acao" value="nao_atende" class="btn btn-sm btn-danger w-100" onclick="return confirm('Marcar as linhas selecionadas como NÃO ATENDE? Erro e incerteza dessas faixas deixam de ser exigidos.')">Marcar selecionadas</button></div>
+                </div>
+                <small class="text-muted">Marque as linhas na primeira coluna. As evidências em arquivo podem ser anexadas depois, no registro de cada calibração.</small>
+            </div>
+            {% endif %}
             <div class="table-responsive">
                 <table class="table table-sm align-middle">
-                    <thead><tr><th style="width:110px">Código</th><th>Registro</th><th style="width:320px">{{ rotulo }}</th></tr></thead>
+                    <thead><tr>{% if permite_nao_atende %}<th style="width:30px"><input type="checkbox" class="form-check-input" onclick="document.querySelectorAll('input[name=sel]').forEach(c=>c.checked=this.checked)" title="Selecionar todas desta página"></th>{% endif %}<th style="width:110px">Código</th><th>Registro</th><th style="width:320px">{{ rotulo }}</th></tr></thead>
                     <tbody>
                     {% for l in linhas %}
                     <tr>
+                        {% if permite_nao_atende %}<td><input type="checkbox" class="form-check-input" name="sel" value="{{ l.pk }}"></td>{% endif %}
                         <td><strong>{{ l.codigo }}</strong></td>
                         <td class="small">{{ l.descricao }}{% if l.cert_url %}<a href="{{ l.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}</td>
                         <td>
@@ -156,15 +175,15 @@
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="3" class="text-center text-success py-4">Nada pendente neste campo.</td></tr>
+                    <tr><td colspan="4" class="text-center text-success py-4">Nada pendente neste campo.</td></tr>
                     {% endfor %}
                     </tbody>
                 </table>
             </div>
             <div class="d-flex justify-content-between align-items-center">
                 <div class="small text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · linhas deixadas em branco são ignoradas. Nos anexos, informe o link <em>ou</em> envie o arquivo.
-                    {% if pagina.has_previous %}<a href="?tipo={{ tipo }}&{{ qs_url }}&page={{ pagina.previous_page_number }}">‹ anterior</a>{% endif %}
-                    {% if pagina.has_next %}<a href="?tipo={{ tipo }}&{{ qs_url }}&page={{ pagina.next_page_number }}">próxima ›</a>{% endif %}</div>
+                    {% if pagina.has_previous %}<a href="?tipo={{ tipo }}&{{ qs_url }}{% if tag %}&tag={{ tag }}{% endif %}&page={{ pagina.previous_page_number }}">‹ anterior</a>{% endif %}
+                    {% if pagina.has_next %}<a href="?tipo={{ tipo }}&{{ qs_url }}{% if tag %}&tag={{ tag }}{% endif %}&page={{ pagina.next_page_number }}">próxima ›</a>{% endif %}</div>
                 {% if linhas %}<button class="btn btn-primary">Salvar preenchidos</button>{% endif %}
             </div>
         </form>

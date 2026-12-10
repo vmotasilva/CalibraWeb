@@ -727,6 +727,21 @@ class PendenciasPreenchimentoTests(_Base):
         self.assertFalse(self.r.rejeitada)
         self.assertEqual((self.r.evidencias.count(), self.r.justificativa_rejeicao), (0, ''))
 
+    def test_marcar_nao_atende_em_lote_pela_tela(self):
+        url = reverse('metrologia:pendencias_preenchimento')
+        r = self.client.post(url, {'tipo': 'erro', 'acao': 'nao_atende', 'sel': [self.r.pk]})
+        self.r.refresh_from_db()
+        self.assertFalse(self.r.rejeitada)  # sem justificativa não grava
+        r = self.client.post(url, {'tipo': 'erro', 'acao': 'nao_atende', 'sel': [self.r.pk],
+                                   'justificativa': 'Certificado não cobre a faixa', 'tag': 'BA-01'})
+        self.assertEqual(r.status_code, 302)
+        self.r.refresh_from_db()
+        self.assertTrue(self.r.rejeitada)
+        self.assertEqual(self.r.justificativa_rejeicao, 'Certificado não cobre a faixa')
+        c = self.pend.contagens()
+        self.assertEqual((c['erro'], c['incerteza']), (0, 0))
+        self.assertContains(self.client.get(url, {'tipo': 'erro', 'tag': 'BA-01'}), 'Marcar selecionadas')
+
     def test_criterio_faixa_de_trabalho_nao_exige_erro_e_incerteza(self):
         self.h.criterio_resultado = 'FAIXA_TRABALHO'
         self.h.save()
