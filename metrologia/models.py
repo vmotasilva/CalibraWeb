@@ -432,9 +432,12 @@ class ArquivoPadrao(models.Model):
 
 
 class EvidenciaRejeicao(models.Model):
-    """Arquivo de evidência anexado a uma calibração rejeitada."""
+    """Arquivo de evidência anexado a uma faixa rejeitada (não atende a faixa de trabalho solicitada)."""
     historico = models.ForeignKey(
         'HistoricoCalibracao', on_delete=models.CASCADE, related_name='evidencias_rejeicao')
+    resultado_faixa = models.ForeignKey(
+        'ResultadoFaixaCalibracao', on_delete=models.CASCADE, null=True, blank=True,
+        related_name='evidencias')
     arquivo = models.FileField(upload_to='evidencias_rejeicao/')
     nome = models.CharField(max_length=255, blank=True, default='')
     criado_em = models.DateTimeField(auto_now_add=True)
@@ -468,6 +471,14 @@ class ResultadoFaixaCalibracao(models.Model):
     valor_minimo = models.DecimalField(max_digits=10, decimal_places=4)
     nominal = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
     tolerancia = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
+
+    # Faixa rejeitada: o certificado não atende a faixa de trabalho solicitada. Não exige erro e
+    # incerteza, mas exige justificativa (e aceita arquivos de evidência).
+    rejeitada = models.BooleanField(default=False, verbose_name="Faixa não atendida pelo certificado")
+    resultado_encontrado = models.CharField(
+        max_length=300, blank=True, default='', verbose_name="Resultado encontrado no certificado",
+        help_text="O que o certificado trouxe, comparado com o intervalo da faixa em que deveria estar.")
+    justificativa_rejeicao = models.TextField(blank=True, default='', verbose_name="Justificativa da rejeição")
 
     # Dados de Calibração
     erro = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
@@ -686,6 +697,11 @@ class HistoricoCalibracao(models.Model):
     criado_em = models.DateTimeField(auto_now_add=True)
 
     @property
+    def todas_faixas_rejeitadas(self):
+        rs = list(self.resultados_faixa.all())
+        return bool(rs) and all(r.rejeitada for r in rs)
+
+    @property
     def lista_padroes(self):
         return [p for p in self.padroes_arquivo.all() if p.tipo == 'PADRAO']
 
@@ -718,15 +734,6 @@ class HistoricoCalibracao(models.Model):
         verbose_name="Resultado escolhido para análise do certificado",
         help_text="Qual resultado do certificado vale para a análise: o maior erro + incerteza "
                   "ou o da faixa de trabalho.")
-    rejeitada = models.BooleanField(
-        default=False, verbose_name="Calibração rejeitada",
-        help_text="Rejeitada por não atender a faixa de trabalho solicitada: não exige erro e incerteza, "
-                  "mas exige justificativa.")
-    resultado_encontrado = models.CharField(
-        max_length=300, blank=True, default='', verbose_name="Resultado encontrado (rejeição)",
-        help_text="Faixa/resultado que o certificado trouxe, comparado com o intervalo da faixa em que deveria estar.")
-    justificativa_rejeicao = models.TextField(
-        blank=True, default='', verbose_name="Justificativa da rejeição")
     equip_fabricante = models.CharField(max_length=100, blank=True, default='', verbose_name="Fabricante (na calibração)")
     equip_modelo = models.CharField(max_length=100, blank=True, default='', verbose_name="Modelo (na calibração)")
     equip_serie = models.CharField(max_length=100, blank=True, default='', verbose_name="Nº de série (na calibração)")

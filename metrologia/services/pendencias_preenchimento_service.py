@@ -8,7 +8,7 @@ Tipos (chave -> o que falta):
   nominal, tolerancia               faixa de medição
   link_certificado, criterio_resultado   calibração
   erro, incerteza                   resultado de faixa (ou a calibração, quando não há faixas);
-                                    não se aplicam a calibração rejeitada nem à de critério 'Faixa de Trabalho'
+                                    não se aplicam a faixa rejeitada nem à calibração de critério 'Faixa de Trabalho'
 """
 
 import io
@@ -104,10 +104,14 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
         return cal.filter(Q(link_certificado__isnull=True) | Q(link_certificado='')).order_by(
             'instrumento__tag', '-data_calibracao')
     if tipo == 'criterio_resultado':
-        return cal.filter(criterio_resultado='', rejeitada=False).order_by('instrumento__tag', '-data_calibracao')
+        # sem critério a escolher quando todas as faixas foram rejeitadas
+        ok = ResultadoFaixaCalibracao.objects.filter(historico=OuterRef('pk'), rejeitada=False)
+        rej = ResultadoFaixaCalibracao.objects.filter(historico=OuterRef('pk'), rejeitada=True)
+        return (cal.filter(criterio_resultado='').annotate(tem_ok=Exists(ok), tem_rej=Exists(rej))
+                .exclude(tem_ok=False, tem_rej=True).order_by('instrumento__tag', '-data_calibracao'))
     campo = 'erro' if tipo == 'erro' else 'incerteza'
     return (ResultadoFaixaCalibracao.objects
-            .filter(historico__in=cal.filter(rejeitada=False).exclude(criterio_resultado='FAIXA_TRABALHO'),
+            .filter(historico__in=cal.exclude(criterio_resultado='FAIXA_TRABALHO'), rejeitada=False,
                     **{f'{campo}__isnull': True})
             .select_related('historico__instrumento', 'faixa__unidade')
             .order_by('historico__instrumento__tag', '-historico__data_calibracao', 'valor_minimo'))

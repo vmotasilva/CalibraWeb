@@ -693,30 +693,39 @@ class PendenciasPreenchimentoTests(_Base):
         self.assertEqual(self.h.padroes_arquivo.filter(tipo='AUXILIAR').count(), 1)
         self.assertEqual(self.pend.contagens()['anexo_padrao'], 0)  # auxiliar sem anexo não é pendência
 
-    def test_calibracao_rejeitada_nao_gera_pendencia_de_erro_incerteza(self):
-        self.h.rejeitada = True
-        self.h.justificativa_rejeicao = 'Certificado não cobre a faixa de trabalho solicitada.'
-        self.h.save()
+    def test_faixa_rejeitada_nao_gera_pendencia_de_erro_incerteza_nem_criterio(self):
+        self.r.rejeitada = True
+        self.r.justificativa_rejeicao = 'Certificado não cobre a faixa de trabalho solicitada.'
+        self.r.save()
         c = self.pend.contagens()
         self.assertEqual((c['erro'], c['incerteza'], c['criterio_resultado']), (0, 0, 0))
         self.assertEqual(c['link_certificado'], 1)  # o restante continua pendente
 
-    def test_evidencias_da_rejeicao_sao_anexadas_e_removidas(self):
+    def test_faixa_rejeitada_com_evidencias_pelo_modal(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from django.test import RequestFactory
-        from metrologia.models import EvidenciaRejeicao
         from metrologia.views.views import aplicar_edicao_historico_modal
         rf = RequestFactory()
-        req = rf.post('/x', {'data_calibracao': '2026-01-10', 'rejeitada': 'on', 'justificativa_rejeicao': 'fora da faixa',
-                             'evidencias': [SimpleUploadedFile('a.pdf', b'%PDF-1'), SimpleUploadedFile('b.png', b'x')]})
+        k = self.r.pk
+        req = rf.post('/x', {'data_calibracao': '2026-01-10', f'rejeitada_faixa_{k}': 'on',
+                             f'justificativa_rejeicao_{k}': 'fora da faixa',
+                             f'resultado_encontrado_{k}': 'cobre 0 a 50',
+                             f'evidencias_{k}': [SimpleUploadedFile('a.pdf', b'%PDF-1'), SimpleUploadedFile('b.png', b'x')]})
         aplicar_edicao_historico_modal(req, self.h)
-        self.h.refresh_from_db()
-        self.assertEqual(self.h.evidencias_rejeicao.count(), 2)
-        self.assertEqual(self.h.criterio_resultado, '')  # não é alterado automaticamente
-        ev = self.h.evidencias_rejeicao.first()
-        req = rf.post('/x', {'data_calibracao': '2026-01-10', 'rejeitada': 'on', 'remover_evidencia': str(ev.pk)})
+        self.r.refresh_from_db()
+        self.assertTrue(self.r.rejeitada)
+        self.assertEqual(self.r.evidencias.count(), 2)
+        self.assertEqual(self.h.criterio_resultado, '')  # nada é alterado automaticamente
+        ev = self.r.evidencias.first()
+        req = rf.post('/x', {'data_calibracao': '2026-01-10', f'rejeitada_faixa_{k}': 'on',
+                             f'justificativa_rejeicao_{k}': 'fora da faixa', f'remover_evidencia_{k}': str(ev.pk)})
         aplicar_edicao_historico_modal(req, self.h)
-        self.assertEqual(self.h.evidencias_rejeicao.count(), 1)
+        self.assertEqual(self.r.evidencias.count(), 1)
+        req = rf.post('/x', {'data_calibracao': '2026-01-10', f'erro_faixa_{k}': '0,1', f'incerteza_faixa_{k}': '0,1'})
+        aplicar_edicao_historico_modal(req, self.h)  # desmarcar limpa a rejeição e as evidências
+        self.r.refresh_from_db()
+        self.assertFalse(self.r.rejeitada)
+        self.assertEqual((self.r.evidencias.count(), self.r.justificativa_rejeicao), (0, ''))
 
     def test_criterio_faixa_de_trabalho_nao_exige_erro_e_incerteza(self):
         self.h.criterio_resultado = 'FAIXA_TRABALHO'
