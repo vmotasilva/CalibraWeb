@@ -1831,6 +1831,9 @@ def aplicar_edicao_historico_modal(request, hist):
     # Calibração rejeitada (não atende a faixa de trabalho): sem erro/incerteza, com justificativa
     hist.rejeitada = ('rejeitada' in post)
     hist.justificativa_rejeicao = post.get('justificativa_rejeicao', '').strip() if hist.rejeitada else ''
+    hist.resultado_encontrado = post.get('resultado_encontrado', '').strip()[:300] if hist.rejeitada else ''
+    if hist.rejeitada:
+        hist.criterio_resultado = 'FAIXA_TRABALHO'
     if 'observacoes' in post:
         hist.observacoes = post.get('observacoes', '').strip()
     if 'link_certificado' in post:

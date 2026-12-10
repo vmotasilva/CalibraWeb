@@ -74,6 +74,8 @@
                         <label class="form-check-label small fw-bold text-dark" for="rejeitada_{{ item.id }}">Calibração rejeitada (não atende a faixa de trabalho solicitada)</label>
                     </div>
                     <div id="rej_just_{{ item.id }}" {% if not item.rejeitada %}style="display:none"{% endif %}>
+                        <label class="form-label small text-muted mb-0 fw-bold">Resultado encontrado x faixa esperada</label>
+                        <input type="text" name="resultado_encontrado" maxlength="300" class="form-control form-control-sm mb-2" value="{{ item.resultado_encontrado }}" placeholder="Ex.: certificado cobre 0 a 100 N; faixa de trabalho esperada: 0 a 200 N">
                         <label class="form-label small text-muted mb-0 fw-bold">Justificativa da rejeição <span class="text-danger">*</span></label>
                         <textarea name="justificativa_rejeicao" id="rej_texto_{{ item.id }}" class="form-control form-control-sm" rows="2" placeholder="Ex.: certificado cobre 0 a 100, mas a faixa de trabalho solicitada é 0 a 200." {% if item.rejeitada %}required{% endif %}>{{ item.justificativa_rejeicao }}</textarea>
                         <small class="text-muted">Não é necessário informar erro e incerteza.</small>

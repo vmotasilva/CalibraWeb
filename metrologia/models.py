@@ -705,6 +705,9 @@ class HistoricoCalibracao(models.Model):
         default=False, verbose_name="Calibração rejeitada",
         help_text="Rejeitada por não atender a faixa de trabalho solicitada: não exige erro e incerteza, "
                   "mas exige justificativa.")
+    resultado_encontrado = models.CharField(
+        max_length=300, blank=True, default='', verbose_name="Resultado encontrado (rejeição)",
+        help_text="Faixa/resultado que o certificado trouxe, comparado com o intervalo da faixa em que deveria estar.")
     justificativa_rejeicao = models.TextField(
         blank=True, default='', verbose_name="Justificativa da rejeição")
     equip_fabricante = models.CharField(max_length=100, blank=True, default='', verbose_name="Fabricante (na calibração)")
