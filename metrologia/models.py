@@ -431,6 +431,23 @@ class ArquivoPadrao(models.Model):
         ordering = ['-data_upload']
 
 
+class EvidenciaRejeicao(models.Model):
+    """Arquivo de evidência anexado a uma calibração rejeitada."""
+    historico = models.ForeignKey(
+        'HistoricoCalibracao', on_delete=models.CASCADE, related_name='evidencias_rejeicao')
+    arquivo = models.FileField(upload_to='evidencias_rejeicao/')
+    nome = models.CharField(max_length=255, blank=True, default='')
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.nome or self.arquivo.name
+
+    class Meta:
+        verbose_name = "Evidência de rejeição"
+        verbose_name_plural = "Evidências de rejeição"
+        ordering = ['criado_em', 'pk']
+
+
 class ResultadoFaixaCalibracao(models.Model):
     RESULTADO_CHOICES = [
         ('APROVADO_SEM_CORRECAO', 'Aprovado sem Correção'),

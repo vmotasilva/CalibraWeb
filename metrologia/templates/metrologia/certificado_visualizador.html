@@ -28,7 +28,7 @@
           <div><span class="text-muted">Fornecedor:</span> {{ historico.fornecedor|default:"-" }}</div>
           <div><span class="text-muted">Resultado:</span> {{ historico.get_resultado_display }}</div>
           {% if historico.criterio_resultado %}<div><span class="text-muted">Análise:</span> {{ historico.get_criterio_resultado_display }}</div>{% endif %}
-          {% if historico.rejeitada %}<div class="text-danger"><strong>Calibração rejeitada</strong>{% if historico.resultado_encontrado %}<div>{{ historico.resultado_encontrado }}</div>{% endif %}{% if historico.justificativa_rejeicao %}<div class="text-muted">{{ historico.justificativa_rejeicao }}</div>{% endif %}</div>{% endif %}
+          {% if historico.rejeitada %}<div class="text-danger"><strong>Calibração rejeitada</strong>{% if historico.resultado_encontrado %}<div>{{ historico.resultado_encontrado }}</div>{% endif %}{% if historico.justificativa_rejeicao %}<div class="text-muted">{{ historico.justificativa_rejeicao }}</div>{% endif %}{% for ev in historico.evidencias_rejeicao.all %}<div><a href="{{ ev.arquivo.url }}" target="_blank"><i class="bi bi-paperclip"></i> {{ ev.nome|default:ev.arquivo.name }}</a></div>{% endfor %}</div>{% endif %}
           <div><span class="text-muted">Selo RBC:</span> {{ historico.tem_selo_rbc|yesno:"Sim,Não" }}</div>
         </div>
       </div>

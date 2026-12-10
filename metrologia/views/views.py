@@ -1832,8 +1832,6 @@ def aplicar_edicao_historico_modal(request, hist):
     hist.rejeitada = ('rejeitada' in post)
     hist.justificativa_rejeicao = post.get('justificativa_rejeicao', '').strip() if hist.rejeitada else ''
     hist.resultado_encontrado = post.get('resultado_encontrado', '').strip()[:300] if hist.rejeitada else ''
-    if hist.rejeitada:
-        hist.criterio_resultado = 'FAIXA_TRABALHO'
     if 'observacoes' in post:
         hist.observacoes = post.get('observacoes', '').strip()
     if 'link_certificado' in post:
@@ -1843,6 +1841,15 @@ def aplicar_edicao_historico_modal(request, hist):
         hist.certificado_carimbado = None      # novo anexo substitui o atual e zera o carimbo
         hist.certificado_validado = False
     hist.save()
+
+    # Evidências da rejeição: remove as marcadas e anexa os arquivos enviados
+    from metrologia.models import EvidenciaRejeicao
+    ids_rm = [int(i) for i in post.getlist('remover_evidencia') if i.isdigit()]
+    if ids_rm:
+        EvidenciaRejeicao.objects.filter(historico=hist, pk__in=ids_rm).delete()
+    if hist.rejeitada:
+        for arq in request.FILES.getlist('evidencias'):
+            EvidenciaRejeicao.objects.create(historico=hist, arquivo=arq, nome=arq.name[:255])
 
     aplicar_padroes_historico(request, hist)
 
