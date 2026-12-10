@@ -740,12 +740,12 @@ class PendenciasPorCategoriaTests(PendenciasPreenchimentoTests):
     def test_visao_por_categoria_agrupa_e_grava(self):
         outra = Instrumento.objects.create(tag='TE-01', descricao='Termômetro', categoria=self.cat_term)
         por_cat = self.pend.contagens_por_categoria()
-        self.assertEqual(por_cat[self.cat_bal.pk], 8)
+        self.assertEqual(por_cat[self.cat_bal.pk], 10)
         self.assertEqual(por_cat[self.cat_term.pk], 2)  # aplicação e documento
 
         grupos = self.pend.pendencias_da_categoria(self.cat_bal.pk)
         self.assertEqual([g['tag'] for g in grupos], ['BA-01'])
-        self.assertEqual(len(grupos[0]['itens']), 8)
+        self.assertEqual(len(grupos[0]['itens']), 10)
 
         url = reverse('metrologia:pendencias_preenchimento')
         r = self.client.get(url, {'visao': 'categoria', 'categoria': self.cat_bal.pk})
@@ -772,13 +772,13 @@ class PendenciasImportacaoExcelTests(PendenciasPreenchimentoTests):
     def test_exporta_preenche_e_reimporta(self):
         arq = self.pend.exportar_xlsx()
         ws = openpyxl.load_workbook(io.BytesIO(arq))['Pendências']
-        self.assertEqual(ws.max_row - 1, 8)
+        self.assertEqual(ws.max_row - 1, 10)
         cheio = self._preencher(arq, {
             'aplicacao': 'Pesar', 'nominal': '50,5', 'erro': '0,3', 'incerteza': '0,31',
             'criterio_resultado': 'Faixa de Trabalho', 'link_certificado': 'drive/errado'})
 
         simul = self.pend.importar_xlsx(cheio)
-        self.assertEqual((simul['gravaveis'], len(simul['erros']), simul['em_branco']), (5, 1, 2))
+        self.assertEqual((simul['gravaveis'], len(simul['erros']), simul['em_branco']), (5, 1, 4))
         self.inst.refresh_from_db(); self.assertEqual(self.inst.aplicacao, '')  # simulação não grava
 
         rel = self.pend.importar_xlsx(cheio, aplicar=True)
