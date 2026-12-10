@@ -21,7 +21,7 @@ except RuntimeError:
     LoginViewIsentos2FA = None
 # from procedures.views import nova_solicitacao  # TODO: Implementar se necessário
 from rh.views import modulo_rh_view, detalhe_colaborador_view, editar_colaborador_view, registrar_ocorrencia_view, editar_ocorrencia_view, deletar_ocorrencia_view, listar_ocorrencias_view, registrar_ferias_view, editar_ferias_view, excluir_ferias_view
-from metrologia.views import export_metrologia_view, export_etiquetas_view, detalhe_instrumento_view, modulo_metrologia_view, remover_historico_view, visualizar_historico_calibracao_view, salvar_edicao_historico_modal_view, visualizar_certificado_view
+from metrologia.views import export_metrologia_view, export_etiquetas_view, detalhe_instrumento_view, inativar_instrumento_view, modulo_metrologia_view, remover_historico_view, visualizar_historico_calibracao_view, salvar_edicao_historico_modal_view, visualizar_certificado_view
 from qms.views import (
     editar_instrumento_view, gerenciar_faixas_instrumento_view, editar_faixa_view,
     registrar_historico_calibracao_view, preview_certificado_view, download_certificado_view,
@@ -196,6 +196,7 @@ urlpatterns = [
     path("instrumento/novo/", novo_instrumento_view, name="novo_instrumento"),
     path("instrumento/<int:instrumento_id>/substituir/", substituir_instrumento_view, name="substituir_instrumento"),
     path("instrumento/<int:instrumento_id>/editar/", editar_instrumento_view, name="editar_instrumento_custom"),
+    path("instrumento/<int:instrumento_id>/inativar/", inativar_instrumento_view, name="inativar_instrumento"),
     path("instrumento/<int:instrumento_id>/atualizar-datas/", atualizar_datas_calibracao_view, name="atualizar_datas_calibracao"),
     path("instrumento/<int:instrumento_id>/faixas/", gerenciar_faixas_instrumento_view, name="gerenciar_faixas_instrumento"),
     path("faixa/<int:faixa_id>/editar/", editar_faixa_view, name="editar_faixa"),

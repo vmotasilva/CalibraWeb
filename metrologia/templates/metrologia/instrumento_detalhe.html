@@ -95,6 +95,14 @@
                             </a>
                         </li>
                         {% endif %}
+                        {% if can_editar_instrumento and instrumento.ativo %}
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#modalInativarInstrumento">
+                                <i class="bi bi-slash-circle me-2"></i>Inativar Instrumento
+                            </button>
+                        </li>
+                        {% endif %}
                     </ul>
                 </div>
 
@@ -103,9 +111,23 @@
                         <i class="bi bi-pencil"></i> Editar
                     </a>
                 {% endif %}
+                {% if can_editar_instrumento and instrumento.ativo %}
+                    <button type="button" class="btn btn-outline-danger btn-sm shadow-sm d-none d-md-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#modalInativarInstrumento">
+                        <i class="bi bi-slash-circle"></i> Inativar
+                    </button>
+                {% endif %}
             </div>
         </div>
     </div>
+
+    {% if not instrumento.ativo and instrumento.motivo_inativacao %}
+    <div class="alert alert-secondary py-2 small mb-3">
+        <i class="bi bi-slash-circle me-1"></i><strong>Instrumento inativo</strong>
+        {% if instrumento.inativado_em %}desde {{ instrumento.inativado_em|date:"d/m/Y H:i" }}{% endif %}
+        {% if instrumento.inativado_por %}por {{ instrumento.inativado_por.get_full_name|default:instrumento.inativado_por.username }}{% endif %}
+        <div class="mt-1"><strong>Motivo:</strong> {{ instrumento.motivo_inativacao|linebreaksbr }}</div>
+    </div>
+    {% endif %}
 
     <div class="row g-3">
         <!-- COLUNA LATERAL: compacta e fixa (sticky) em telas grandes -->
@@ -1296,6 +1318,36 @@ function toggleEditOcorrencia(id) {
     }
 }
 </script>
+
+{% if can_editar_instrumento and instrumento.ativo %}
+<!-- Modal Inativar Instrumento -->
+<div class="modal fade" id="modalInativarInstrumento" tabindex="-1" aria-labelledby="modalInativarInstrumentoLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" action="{% url 'inativar_instrumento' instrumento.id %}">
+                {% csrf_token %}
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title" id="modalInativarInstrumentoLabel"><i class="bi bi-slash-circle me-2"></i>Inativar Instrumento</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning py-2 small mb-3">
+                        <strong>Instrumento:</strong> <span class="fw-bold">{{ instrumento.tag }}</span> — {{ instrumento.descricao }}
+                    </div>
+                    <label for="motivoInativacao" class="form-label fw-bold mb-1">Motivo da inativação</label>
+                    <textarea id="motivoInativacao" name="motivo_inativacao" class="form-control" rows="4" minlength="5" required
+                              placeholder="Detalhe o motivo (ex.: equipamento danificado, descartado, substituído, fora de uso...)"></textarea>
+                    <small class="text-muted d-block mt-1">O motivo, a data e o usuário ficam registrados no instrumento.</small>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-danger btn-sm">Confirmar inativação</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
 
 <!-- Modal Nova Ocorrência -->
 <div class="modal fade" id="modalNovaOcorrenciaDetalhe" tabindex="-1" aria-labelledby="modalNovaOcorrenciaDetalheLabel" aria-hidden="true">

@@ -192,6 +192,11 @@ class Instrumento(models.Model):
     )
 
     ativo = models.BooleanField(default=True)
+    motivo_inativacao = models.TextField(blank=True, default='', verbose_name='Motivo da inativação')
+    inativado_em = models.DateTimeField(null=True, blank=True, verbose_name='Inativado em')
+    inativado_por = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='instrumentos_inativados', verbose_name='Inativado por')
     data_ultima_calibracao = models.DateField(blank=True, null=True)
     data_proxima_calibracao = models.DateField(blank=True, null=True)
     frequencia_meses = models.IntegerField(

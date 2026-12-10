@@ -34,6 +34,7 @@ from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.http import HttpResponse, JsonResponse
 from django.db.models import Q
+from django.utils import timezone
 import logging
 
 try:
@@ -767,6 +768,27 @@ def detalhe_instrumento_view(request, instrumento_id):
             "historico_form": HistoricoCalibracaoForm(),
         },
     )
+
+
+@login_required
+@require_POST
+def inativar_instrumento_view(request, instrumento_id):
+    """Inativa o instrumento registrando o motivo informado no pop-up."""
+    inst = get_object_or_404(Instrumento, id=instrumento_id)
+    motivo = (request.POST.get('motivo_inativacao') or '').strip()
+
+    if not inst.ativo:
+        messages.warning(request, "Este instrumento já está inativo.")
+    elif len(motivo) < 5:
+        messages.error(request, "Informe o motivo da inativação (mínimo de 5 caracteres).")
+    else:
+        inst.ativo = False
+        inst.motivo_inativacao = motivo
+        inst.inativado_em = timezone.now()
+        inst.inativado_por = request.user
+        inst.save(update_fields=['ativo', 'motivo_inativacao', 'inativado_em', 'inativado_por'])
+        messages.success(request, f"Instrumento {inst.tag} inativado com sucesso.")
+    return redirect("detalhe_instrumento", instrumento_id=inst.id)
 
 
 # ==============================================================================

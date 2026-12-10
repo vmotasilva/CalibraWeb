@@ -20,6 +20,7 @@ from .views import (
     # Instrument management
     novo_instrumento_view,
     detalhe_instrumento_view,
+    inativar_instrumento_view,
     
     # Calibration history
     registrar_historico_calibracao_view,
