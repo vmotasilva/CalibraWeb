@@ -814,6 +814,53 @@ def item_solicitacao_delete(request, pk):
     return render(request, 'metrologia/novo_fluxo/item_solicitacao_confirm_delete.html', context)
 
 
+@login_required
+def item_solicitacao_trocar_instrumento(request, pk):
+    """Troca o instrumento (apontado errado) de um item, ajustando toda a sequência."""
+    from metrologia.services.troca_instrumento import trocar_instrumento_item, TrocaInstrumentoErro
+    item = get_object_or_404(ItemSolicitacaoCotacao.objects.select_related('solicitacao', 'instrumento'), pk=pk)
+    solicitacao = item.solicitacao
+
+    if request.method == 'POST':
+        novo = Instrumento.objects.filter(pk=request.POST.get('novo_instrumento') or None).first()
+        motivo = (request.POST.get('motivo') or '').strip()
+        if novo is None:
+            messages.error(request, "Selecione o instrumento correto.")
+        else:
+            try:
+                r = trocar_instrumento_item(item, novo, usuario=request.user, motivo=motivo)
+            except TrocaInstrumentoErro as exc:
+                messages.error(request, str(exc))
+            else:
+                partes = [f"{r['itens_cotacao']} item(ns) de cotação"]
+                if r['historicos']:
+                    partes.append(f"{r['historicos']} histórico(s) de calibração")
+                if r['ocorrencias']:
+                    partes.append(f"{r['ocorrencias']} ocorrência(s)")
+                messages.success(
+                    request,
+                    f"Instrumento trocado: {r['antigo'].tag} → {r['novo'].tag}. Ajustados: {', '.join(partes)}."
+                )
+                if r['faixas_removidas']:
+                    messages.warning(
+                        request,
+                        f"{r['faixas_removidas']} faixa(s) não tinham equivalente no instrumento "
+                        f"{r['novo'].tag} e foram removidas; revise as faixas do item."
+                    )
+                if r.get('antigo_reativado'):
+                    messages.info(request, f"{r['antigo'].tag} foi reativado e {r['novo'].tag} marcado para substituição.")
+                return redirect('metrologia:solicitacao_detail', pk=solicitacao.pk)
+
+    ja_usados = solicitacao.itens.values_list('instrumento_id', flat=True)
+    candidatos = Instrumento.objects.filter(ativo=True).exclude(pk__in=ja_usados).order_by('tag')
+    return render(request, 'metrologia/novo_fluxo/item_solicitacao_trocar_instrumento.html', {
+        'item': item,
+        'candidatos': candidatos,
+        'n_cotacoes': item.cotacoes_itens.count(),
+        'n_atendimentos': item.atendimentos.count(),
+    })
+
+
 # ==============================================================================
 # ETAPA 2: COTAÇÕES DE FORNECEDORES
 # ==============================================================================

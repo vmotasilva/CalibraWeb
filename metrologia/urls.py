@@ -65,6 +65,7 @@ urlpatterns = [
     path('solicitacoes/<int:pk>/deletar/', views.solicitacao_delete, name='solicitacao_delete'),
     path('itens-solicitacao/<int:pk>/editar/', views.item_solicitacao_edit, name='item_solicitacao_edit'),
     path('itens-solicitacao/<int:pk>/deletar/', views.item_solicitacao_delete, name='item_solicitacao_delete'),
+    path('itens-solicitacao/<int:pk>/trocar-instrumento/', views.item_solicitacao_trocar_instrumento, name='item_solicitacao_trocar_instrumento'),
     path('solicitacoes/<int:pk>/concluir/', views.solicitacao_marcar_concluida, name='solicitacao_concluir'),
     path('solicitacoes/<int:pk>/cancelar/', views.solicitacao_marcar_cancelada, name='solicitacao_cancelar'),
     path('solicitacoes/<int:pk>/compras/', views.solicitacao_compras, name='solicitacao_compras'),
