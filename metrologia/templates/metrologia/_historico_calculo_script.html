@@ -229,3 +229,20 @@ function histAplicarImportar(id) {
     document.getElementById('importar_' + id).style.display = 'none';
 }
 </script>
+<script>
+// Próxima calibração automática: ao alterar "Data da Calibração", soma a periodicidade do instrumento.
+document.addEventListener('change', function (ev) {
+    const el = ev.target;
+    if (!el || el.name !== 'data_calibracao' || !el.dataset.freqMeses) return;
+    const meses = parseInt(el.dataset.freqMeses, 10);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(el.value || '');
+    const form = el.closest('form');
+    const prox = form && form.querySelector('[name="proxima_calibracao"]');
+    if (!m || !prox || !(meses > 0)) return;
+    const ano = +m[1], mes = +m[2] - 1, dia = +m[3];
+    const alvo = new Date(Date.UTC(ano, mes + meses, 1));
+    const ultimo = new Date(Date.UTC(alvo.getUTCFullYear(), alvo.getUTCMonth() + 1, 0)).getUTCDate();
+    alvo.setUTCDate(Math.min(dia, ultimo));
+    prox.value = alvo.toISOString().slice(0, 10);
+});
+</script>

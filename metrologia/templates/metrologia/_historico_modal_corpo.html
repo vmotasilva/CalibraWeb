@@ -5,7 +5,7 @@
         <div class="row g-2">
             <div class="col-6 col-md-2">
                 <label class="form-label small text-muted mb-0 fw-bold">Data da Calibração <span class="text-danger">*</span></label>
-                <input type="date" name="data_calibracao" class="form-control form-control-sm" value="{{ item.data_calibracao|date:'Y-m-d' }}" required>
+                <input type="date" name="data_calibracao" class="form-control form-control-sm" value="{{ item.data_calibracao|date:'Y-m-d' }}" data-freq-meses="{{ item.instrumento.frequencia_efetiva_meses|default:12 }}" required>
             </div>
             <div class="col-6 col-md-2">
                 <label class="form-label small text-muted mb-0 fw-bold">Próxima Calibração</label>
