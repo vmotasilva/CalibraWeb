@@ -78,7 +78,15 @@
                         <input type="text" name="resultado_encontrado" maxlength="300" class="form-control form-control-sm mb-2" value="{{ item.resultado_encontrado }}" placeholder="Ex.: certificado cobre 0 a 100 N; faixa de trabalho esperada: 0 a 200 N">
                         <label class="form-label small text-muted mb-0 fw-bold">Justificativa da rejeição <span class="text-danger">*</span></label>
                         <textarea name="justificativa_rejeicao" id="rej_texto_{{ item.id }}" class="form-control form-control-sm" rows="2" placeholder="Ex.: certificado cobre 0 a 100, mas a faixa de trabalho solicitada é 0 a 200." {% if item.rejeitada %}required{% endif %}>{{ item.justificativa_rejeicao }}</textarea>
-                        <small class="text-muted">Não é necessário informar erro e incerteza.</small>
+                        <label class="form-label small text-muted mb-0 fw-bold mt-2"><i class="bi bi-paperclip"></i> Arquivos de evidência</label>
+                        {% for ev in item.evidencias_rejeicao.all %}
+                        <div class="d-flex align-items-center gap-2 small mb-1">
+                            <a href="{{ ev.arquivo.url }}" target="_blank" class="text-decoration-none"><i class="bi bi-file-earmark"></i> {{ ev.nome|default:ev.arquivo.name }}</a>
+                            <label class="form-check-label text-danger ms-auto"><input type="checkbox" class="form-check-input me-1" name="remover_evidencia" value="{{ ev.id }}">remover</label>
+                        </div>
+                        {% endfor %}
+                        <input type="file" name="evidencias" multiple accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.zip" class="form-control form-control-sm">
+                        <small class="text-muted">Não é necessário informar erro e incerteza. Pode anexar vários arquivos.</small>
                     </div>
                 </div>
             </div>

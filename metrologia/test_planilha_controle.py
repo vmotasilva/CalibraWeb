@@ -701,6 +701,23 @@ class PendenciasPreenchimentoTests(_Base):
         self.assertEqual((c['erro'], c['incerteza'], c['criterio_resultado']), (0, 0, 0))
         self.assertEqual(c['link_certificado'], 1)  # o restante continua pendente
 
+    def test_evidencias_da_rejeicao_sao_anexadas_e_removidas(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import RequestFactory
+        from metrologia.models import EvidenciaRejeicao
+        from metrologia.views.views import aplicar_edicao_historico_modal
+        rf = RequestFactory()
+        req = rf.post('/x', {'data_calibracao': '2026-01-10', 'rejeitada': 'on', 'justificativa_rejeicao': 'fora da faixa',
+                             'evidencias': [SimpleUploadedFile('a.pdf', b'%PDF-1'), SimpleUploadedFile('b.png', b'x')]})
+        aplicar_edicao_historico_modal(req, self.h)
+        self.h.refresh_from_db()
+        self.assertEqual(self.h.evidencias_rejeicao.count(), 2)
+        self.assertEqual(self.h.criterio_resultado, '')  # não é alterado automaticamente
+        ev = self.h.evidencias_rejeicao.first()
+        req = rf.post('/x', {'data_calibracao': '2026-01-10', 'rejeitada': 'on', 'remover_evidencia': str(ev.pk)})
+        aplicar_edicao_historico_modal(req, self.h)
+        self.assertEqual(self.h.evidencias_rejeicao.count(), 1)
+
     def test_criterio_faixa_de_trabalho_nao_exige_erro_e_incerteza(self):
         self.h.criterio_resultado = 'FAIXA_TRABALHO'
         self.h.save()
