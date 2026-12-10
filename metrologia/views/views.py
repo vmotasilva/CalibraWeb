@@ -1828,10 +1828,6 @@ def aplicar_edicao_historico_modal(request, hist):
         hist.criterio_resultado = post['criterio_resultado']
     elif 'criterio_resultado' in post:
         hist.criterio_resultado = ''
-    # Calibração rejeitada (não atende a faixa de trabalho): sem erro/incerteza, com justificativa
-    hist.rejeitada = ('rejeitada' in post)
-    hist.justificativa_rejeicao = post.get('justificativa_rejeicao', '').strip() if hist.rejeitada else ''
-    hist.resultado_encontrado = post.get('resultado_encontrado', '').strip()[:300] if hist.rejeitada else ''
     if 'observacoes' in post:
         hist.observacoes = post.get('observacoes', '').strip()
     if 'link_certificado' in post:
@@ -1842,20 +1838,9 @@ def aplicar_edicao_historico_modal(request, hist):
         hist.certificado_validado = False
     hist.save()
 
-    # Evidências da rejeição: remove as marcadas e anexa os arquivos enviados
-    from metrologia.models import EvidenciaRejeicao
-    ids_rm = [int(i) for i in post.getlist('remover_evidencia') if i.isdigit()]
-    if ids_rm:
-        EvidenciaRejeicao.objects.filter(historico=hist, pk__in=ids_rm).delete()
-    if hist.rejeitada:
-        for arq in request.FILES.getlist('evidencias'):
-            EvidenciaRejeicao.objects.create(historico=hist, arquivo=arq, nome=arq.name[:255])
-
     aplicar_padroes_historico(request, hist)
 
-    if hist.rejeitada:
-        return hist  # não há erro, incerteza nem resultado por faixa a registrar
-
+    from metrologia.models import EvidenciaRejeicao
     garantir_resultados_faixa(hist)
     for rf in hist.resultados_faixa.all():
         def _dec(nome):
@@ -1864,11 +1849,25 @@ def aplicar_edicao_historico_modal(request, hist):
                 return Decimal(txt) if txt != '' else None
             except Exception:
                 return None
-        rf.erro = _dec('erro_faixa')
-        rf.incerteza = _dec('incerteza_faixa')
+        rf.rejeitada = f'rejeitada_faixa_{rf.id}' in post
+        if rf.rejeitada:  # não atende a faixa de trabalho: sem erro/incerteza, com justificativa e evidências
+            rf.erro = rf.incerteza = rf.eme = None
+            rf.resultado_encontrado = post.get(f'resultado_encontrado_{rf.id}', '').strip()[:300]
+            rf.justificativa_rejeicao = post.get(f'justificativa_rejeicao_{rf.id}', '').strip()
+        else:
+            rf.resultado_encontrado = rf.justificativa_rejeicao = ''
+            rf.erro = _dec('erro_faixa')
+            rf.incerteza = _dec('incerteza_faixa')
         rf.save()  # dispara auto-cálculo de EMA, EME e resultado da faixa
+        ids_rm = [int(i) for i in post.getlist(f'remover_evidencia_{rf.id}') if i.isdigit()]
+        if ids_rm or not rf.rejeitada:
+            q = rf.evidencias.filter(pk__in=ids_rm) if rf.rejeitada else rf.evidencias.all()
+            q.delete()
+        if rf.rejeitada:
+            for arq in request.FILES.getlist(f'evidencias_{rf.id}'):
+                EvidenciaRejeicao.objects.create(historico=hist, resultado_faixa=rf, arquivo=arq, nome=arq.name[:255])
 
-    resultados_list = list(hist.resultados_faixa.values_list('resultado', flat=True))
+    resultados_list = list(hist.resultados_faixa.filter(rejeitada=False).values_list('resultado', flat=True))
     if resultados_list:
         if 'REPROVADO' in resultados_list:
             hist.resultado = 'REPROVADO'

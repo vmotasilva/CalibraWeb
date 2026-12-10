@@ -1898,11 +1898,11 @@ def atendimento_associar_certificado(request, pk):
     with transaction.atomic():
         aplicar_edicao_historico_modal(request, historico)
         historico.refresh_from_db()
-        if historico.rejeitada and not historico.justificativa_rejeicao:
+        if historico.resultados_faixa.filter(rejeitada=True, justificativa_rejeicao='').exists():
             transaction.set_rollback(True)
-            messages.error(request, f"{tag}: informe a justificativa da rejeição da calibração.")
+            messages.error(request, f"{tag}: informe a justificativa de cada faixa não atendida.")
             return voltar
-        if not historico.criterio_resultado and not historico.rejeitada:
+        if not historico.criterio_resultado and not historico.todas_faixas_rejeitadas:
             transaction.set_rollback(True)
             messages.error(request, f"{tag}: selecione o resultado escolhido para análise do certificado.")
             return voltar
@@ -1910,7 +1910,7 @@ def atendimento_associar_certificado(request, pk):
             transaction.set_rollback(True)
             messages.error(request, f"{tag}: sem selo RBC, informe o código (e link) dos padrões utilizados na calibração.")
             return voltar
-        sem_faixas = not historico.resultados_faixa.exists() and not historico.rejeitada
+        sem_faixas = not historico.resultados_faixa.exists()
         if sem_faixas:
             resultado = request.POST.get('resultado') or ''
             if resultado not in dict(HistoricoCalibracao.RESULTADO_CHOICES):
@@ -1957,11 +1957,11 @@ def atendimento_editar_certificado(request, pk):
     with transaction.atomic():
         aplicar_edicao_historico_modal(request, historico)
         historico.refresh_from_db()
-        if historico.rejeitada and not historico.justificativa_rejeicao:
+        if historico.resultados_faixa.filter(rejeitada=True, justificativa_rejeicao='').exists():
             transaction.set_rollback(True)
-            messages.error(request, f"{tag}: informe a justificativa da rejeição da calibração.")
+            messages.error(request, f"{tag}: informe a justificativa de cada faixa não atendida.")
             return voltar
-        if not historico.criterio_resultado and not historico.rejeitada:
+        if not historico.criterio_resultado and not historico.todas_faixas_rejeitadas:
             transaction.set_rollback(True)
             messages.error(request, f"{tag}: selecione o resultado escolhido para análise do certificado.")
             return voltar
@@ -1969,7 +1969,7 @@ def atendimento_editar_certificado(request, pk):
             transaction.set_rollback(True)
             messages.error(request, f"{tag}: sem selo RBC, informe o código (e link) dos padrões utilizados na calibração.")
             return voltar
-        if not historico.rejeitada and not historico.resultados_faixa.exists() and request.POST.get('resultado') in dict(historico.RESULTADO_CHOICES):
+        if not historico.resultados_faixa.exists() and request.POST.get('resultado') in dict(historico.RESULTADO_CHOICES):
             historico.resultado = request.POST['resultado']
             historico.save(update_fields=['resultado'])
     messages.success(request, f"{tag}: registro do certificado {historico.numero_certificado} atualizado.")

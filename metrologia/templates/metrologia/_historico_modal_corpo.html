@@ -47,7 +47,7 @@
             </div>
             <div class="col-12 col-md-3">
                 <label class="form-label small text-muted mb-0 fw-bold">Resultado escolhido p/ análise{% if exigir_certificado %} <span class="text-danger">*</span>{% endif %}</label>
-                <select name="criterio_resultado" class="form-select form-select-sm" {% if exigir_certificado and not item.rejeitada %}required{% endif %} data-obrig="{% if exigir_certificado %}1{% endif %}">
+                <select name="criterio_resultado" class="form-select form-select-sm" {% if exigir_certificado and not item.todas_faixas_rejeitadas %}required{% endif %} data-obrig="{% if exigir_certificado %}1{% endif %}">
                     <option value="">Selecione...</option>
                     <option value="MAIOR_ERRO_INCERTEZA" {% if item.criterio_resultado == 'MAIOR_ERRO_INCERTEZA' %}selected{% endif %}>Maior Erro e Incerteza</option>
                     <option value="FAIXA_TRABALHO" {% if item.criterio_resultado == 'FAIXA_TRABALHO' %}selected{% endif %}>Faixa de Trabalho</option>
@@ -68,29 +68,6 @@
                 </div>
             </div>
             <div class="col-12">
-                <div class="border rounded-3 p-2 {% if item.rejeitada %}border-danger bg-danger-subtle{% else %}bg-white{% endif %}" id="rej_box_{{ item.id }}">
-                    <div class="form-check form-switch mb-1">
-                        <input class="form-check-input" type="checkbox" name="rejeitada" id="rejeitada_{{ item.id }}" {% if item.rejeitada %}checked{% endif %} onchange="histToggleRejeitada({{ item.id }})">
-                        <label class="form-check-label small fw-bold text-dark" for="rejeitada_{{ item.id }}">Calibração rejeitada (não atende a faixa de trabalho solicitada)</label>
-                    </div>
-                    <div id="rej_just_{{ item.id }}" {% if not item.rejeitada %}style="display:none"{% endif %}>
-                        <label class="form-label small text-muted mb-0 fw-bold">Resultado encontrado x faixa esperada</label>
-                        <input type="text" name="resultado_encontrado" maxlength="300" class="form-control form-control-sm mb-2" value="{{ item.resultado_encontrado }}" placeholder="Ex.: certificado cobre 0 a 100 N; faixa de trabalho esperada: 0 a 200 N">
-                        <label class="form-label small text-muted mb-0 fw-bold">Justificativa da rejeição <span class="text-danger">*</span></label>
-                        <textarea name="justificativa_rejeicao" id="rej_texto_{{ item.id }}" class="form-control form-control-sm" rows="2" placeholder="Ex.: certificado cobre 0 a 100, mas a faixa de trabalho solicitada é 0 a 200." {% if item.rejeitada %}required{% endif %}>{{ item.justificativa_rejeicao }}</textarea>
-                        <label class="form-label small text-muted mb-0 fw-bold mt-2"><i class="bi bi-paperclip"></i> Arquivos de evidência</label>
-                        {% for ev in item.evidencias_rejeicao.all %}
-                        <div class="d-flex align-items-center gap-2 small mb-1">
-                            <a href="{{ ev.arquivo.url }}" target="_blank" class="text-decoration-none"><i class="bi bi-file-earmark"></i> {{ ev.nome|default:ev.arquivo.name }}</a>
-                            <label class="form-check-label text-danger ms-auto"><input type="checkbox" class="form-check-input me-1" name="remover_evidencia" value="{{ ev.id }}">remover</label>
-                        </div>
-                        {% endfor %}
-                        <input type="file" name="evidencias" multiple accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.zip" class="form-control form-control-sm">
-                        <small class="text-muted">Não é necessário informar erro e incerteza. Pode anexar vários arquivos.</small>
-                    </div>
-                </div>
-            </div>
-            <div class="col-12">
                 <label class="form-label small text-muted mb-0 fw-bold">Observações</label>
                 <textarea name="observacoes" class="form-control form-control-sm" rows="1" placeholder="Observações pertinentes à calibração...">{{ item.observacoes|default:'' }}</textarea>
             </div>
@@ -98,11 +75,11 @@
     </div>
 </div>
 
-<div class="card border-0 shadow-sm rounded-3" id="faixas_card_{{ item.id }}" {% if item.rejeitada %}style="display:none"{% endif %}>
+<div class="card border-0 shadow-sm rounded-3" id="faixas_card_{{ item.id }}">
     <div class="card-body p-2 px-3">
         <div class="d-flex justify-content-between align-items-center border-bottom pb-1 mb-2">
             <h6 class="fw-bold text-dark mb-0 small"><i class="bi bi-table text-info me-1"></i> Faixas de Medição & Resultados</h6>
-            <small class="text-muted"><i class="bi bi-info-circle"></i> Preencha o <strong>Erro</strong> e <strong>Incerteza</strong> de cada faixa.</small>
+            <small class="text-muted"><i class="bi bi-info-circle"></i> Preencha o <strong>Erro</strong> e <strong>Incerteza</strong> de cada faixa, ou marque <strong>Não atende</strong> quando o certificado não cobre a faixa de trabalho.</small>
         </div>
         <div class="table-responsive" style="max-height: 32vh; overflow-y: auto;">
             <table class="table table-sm table-bordered table-hover mb-0 text-center align-middle" style="font-size: 0.8rem;">
@@ -115,22 +92,23 @@
                         <th style="width: 90px;">EME (|E+U|)</th>
                         <th style="width: 90px;">EMA</th>
                         <th style="width: 110px;">Resultado</th>
+                        <th style="width: 80px;" class="text-danger" title="O certificado não atende esta faixa de trabalho">Não atende</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for rf in item.resultados_faixa.all %}
-                    <tr>
+                    <tr class="{% if rf.rejeitada %}table-danger{% endif %}" id="rf_row_{{ rf.id }}">
                         <td class="text-start fw-bold text-nowrap">{{ rf.valor_minimo }} <small class="text-muted fw-normal">a</small> {{ rf.valor_maximo }} {{ rf.faixa.unidade.nome|default:"" }}</td>
                         <td class="clickable-calculo" id="tol_cell_{{ rf.id }}" data-rfid="{{ rf.id }}" style="cursor: pointer;" title="Clique para calcular/atualizar EMA e EME">
                             <span class="text-muted" id="tol_text_{{ rf.id }}">± {{ rf.tolerancia|default:rf.faixa.tolerancia_mais_menos|default:"-" }}</span>
                         </td>
                         <td class="p-1">
                             <input type="number" step="0.0001" id="erro_faixa_{{ rf.id }}" name="erro_faixa_{{ rf.id }}" data-rfid="{{ rf.id }}" data-field="erro"
-                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.erro|stringformat:'.4f'|default:'' }}" placeholder="0.0000">
+                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.erro|stringformat:'.4f'|default:'' }}" placeholder="0.0000" {% if rf.rejeitada %}disabled{% endif %}>
                         </td>
                         <td class="p-1">
                             <input type="number" step="0.0001" min="0" id="incerteza_faixa_{{ rf.id }}" name="incerteza_faixa_{{ rf.id }}" data-rfid="{{ rf.id }}" data-field="incerteza"
-                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.incerteza|stringformat:'.4f'|default:'' }}" placeholder="0.0000">
+                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.incerteza|stringformat:'.4f'|default:'' }}" placeholder="0.0000" {% if rf.rejeitada %}disabled{% endif %}>
                         </td>
                         <td class="fw-bold text-secondary clickable-calculo" id="eme_display_{{ rf.id }}" data-rfid="{{ rf.id }}"
                             data-tol="{{ rf.tolerancia|default:rf.faixa.tolerancia_mais_menos|default:'' }}" style="cursor: pointer;">{% if rf.eme %}{{ rf.eme|stringformat:'.4f' }}{% else %}-{% endif %}</td>
@@ -143,15 +121,42 @@
                             {% else %}<span class="badge bg-secondary small">-</span>{% endif %}
                             </span>
                         </td>
+                        <td>
+                            <input class="form-check-input" type="checkbox" name="rejeitada_faixa_{{ rf.id }}" id="rejeitada_faixa_{{ rf.id }}" {% if rf.rejeitada %}checked{% endif %} onchange="histToggleFaixaRejeitada({{ rf.id }})" title="Não atende a faixa de trabalho solicitada">
+                        </td>
+                    </tr>
+                    <tr class="table-danger" id="rf_det_{{ rf.id }}" {% if not rf.rejeitada %}style="display:none"{% endif %}>
+                        <td colspan="8" class="text-start p-2">
+                            <div class="row g-2">
+                                <div class="col-md-5">
+                                    <label class="form-label small text-muted mb-0 fw-bold">Faixa solicitada: <span class="text-dark">{{ rf.valor_minimo|floatformat:"-4" }} a {{ rf.valor_maximo|floatformat:"-4" }} {{ rf.faixa.unidade.nome|default:"" }}</span> &mdash; resultado encontrado no certificado</label>
+                                    <input type="text" name="resultado_encontrado_{{ rf.id }}" maxlength="300" class="form-control form-control-sm" value="{{ rf.resultado_encontrado }}" placeholder="Ex.: certificado cobre 0 a 100 {{ rf.faixa.unidade.nome|default:'' }}; deveria cobrir {{ rf.valor_minimo|floatformat:'-4' }} a {{ rf.valor_maximo|floatformat:'-4' }}">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small text-muted mb-0 fw-bold">Justificativa <span class="text-danger">*</span></label>
+                                    <textarea name="justificativa_rejeicao_{{ rf.id }}" id="rej_texto_{{ rf.id }}" rows="2" class="form-control form-control-sm" {% if rf.rejeitada %}required{% endif %}>{{ rf.justificativa_rejeicao }}</textarea>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small text-muted mb-0 fw-bold"><i class="bi bi-paperclip"></i> Evidências</label>
+                                    {% for ev in rf.evidencias.all %}
+                                    <div class="d-flex align-items-center gap-2 small">
+                                        <a href="{{ ev.arquivo.url }}" target="_blank" class="text-decoration-none text-truncate"><i class="bi bi-file-earmark"></i> {{ ev.nome|default:ev.arquivo.name }}</a>
+                                        <label class="text-danger ms-auto text-nowrap"><input type="checkbox" class="form-check-input me-1" name="remover_evidencia_{{ rf.id }}" value="{{ ev.id }}">remover</label>
+                                    </div>
+                                    {% endfor %}
+                                    <input type="file" name="evidencias_{{ rf.id }}" multiple accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.zip" class="form-control form-control-sm">
+                                </div>
+                            </div>
+                        </td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="7" class="text-muted py-2">
+                        <td colspan="8" class="text-muted py-2">
                             Nenhuma faixa associada ao instrumento.
                             {% if exigir_certificado %}
                             <div class="d-inline-flex align-items-center gap-2 ms-2">
                                 <label class="fw-bold text-dark mb-0" for="resultado_manual">Resultado <span class="text-danger">*</span></label>
-                                <select name="resultado" id="resultado_manual" class="form-select form-select-sm w-auto" {% if not item.rejeitada %}required{% endif %}>
+                                <select name="resultado" id="resultado_manual" class="form-select form-select-sm w-auto" required>
                                     <option value="">Selecione...</option>
                                     <option value="APROVADO_SEM_CORRECAO">Aprovado sem correção</option>
                                     <option value="APROVADO_COM_CORRECAO">Aprovado com correção</option>

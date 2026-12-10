@@ -123,22 +123,22 @@
 })();
 </script>
 <script>
-function histToggleRejeitada(id) {
-    var on = document.getElementById('rejeitada_' + id).checked;
-    var just = document.getElementById('rej_just_' + id), txt = document.getElementById('rej_texto_' + id);
-    var card = document.getElementById('faixas_card_' + id), box = document.getElementById('rej_box_' + id);
-    just.style.display = on ? '' : 'none';
-    txt.required = on;
-    if (card) {
-        card.style.display = on ? 'none' : '';
-        var man = card.querySelector('#resultado_manual');
-        if (man) man.required = !on;
+function histToggleFaixaRejeitada(rfid) {
+    var on = document.getElementById('rejeitada_faixa_' + rfid).checked;
+    document.getElementById('rf_det_' + rfid).style.display = on ? '' : 'none';
+    document.getElementById('rf_row_' + rfid).classList.toggle('table-danger', on);
+    document.getElementById('rej_texto_' + rfid).required = on;
+    ['erro_faixa_', 'incerteza_faixa_'].forEach(function (p) {
+        var el = document.getElementById(p + rfid);
+        if (el) { el.disabled = on; if (on) el.value = ''; }
+    });
+    // com todas as faixas rejeitadas não há resultado do certificado a escolher
+    var row = document.getElementById('rf_row_' + rfid);
+    var form = row.closest('form'), crit = form && form.querySelector('select[name="criterio_resultado"]');
+    if (crit && crit.dataset.obrig) {
+        var boxes = form.querySelectorAll('input[name^="rejeitada_faixa_"]');
+        crit.required = !(boxes.length && Array.prototype.every.call(boxes, function (b) { return b.checked; }));
     }
-    box.classList.toggle('border-danger', on);
-    box.classList.toggle('bg-danger-subtle', on);
-    box.classList.toggle('bg-white', !on);
-    var crit = box.closest('form') && box.closest('form').querySelector('select[name="criterio_resultado"]');
-    if (crit && crit.dataset.obrig) crit.required = !on;
 }
 function histTogglePadroes(id) {
     const sw = document.getElementById('tem_selo_rbc_' + id);
