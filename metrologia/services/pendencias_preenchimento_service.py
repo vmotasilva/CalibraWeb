@@ -7,7 +7,8 @@ Tipos (chave -> o que falta):
   aplicacao, documento_referencia   instrumento
   nominal, tolerancia               faixa de medição
   link_certificado, criterio_resultado   calibração
-  erro, incerteza                   resultado de faixa (ou a calibração, quando não há faixas)
+  erro, incerteza                   resultado de faixa (ou a calibração, quando não há faixas);
+                                    não se aplicam a calibração rejeitada nem à de critério 'Faixa de Trabalho'
 """
 
 import io
@@ -106,7 +107,8 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
         return cal.filter(criterio_resultado='', rejeitada=False).order_by('instrumento__tag', '-data_calibracao')
     campo = 'erro' if tipo == 'erro' else 'incerteza'
     return (ResultadoFaixaCalibracao.objects
-            .filter(historico__in=cal.filter(rejeitada=False), **{f'{campo}__isnull': True})
+            .filter(historico__in=cal.filter(rejeitada=False).exclude(criterio_resultado='FAIXA_TRABALHO'),
+                    **{f'{campo}__isnull': True})
             .select_related('historico__instrumento', 'faixa__unidade')
             .order_by('historico__instrumento__tag', '-historico__data_calibracao', 'valor_minimo'))
 

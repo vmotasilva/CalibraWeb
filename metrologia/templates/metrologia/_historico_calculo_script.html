@@ -139,6 +139,7 @@ function histToggleRejeitada(id) {
     box.classList.toggle('bg-white', !on);
     var crit = box.closest('form') && box.closest('form').querySelector('select[name="criterio_resultado"]');
     if (crit && crit.dataset.obrig) crit.required = !on;
+    if (crit && on) crit.value = 'FAIXA_TRABALHO';
 }
 function histTogglePadroes(id) {
     const sw = document.getElementById('tem_selo_rbc_' + id);

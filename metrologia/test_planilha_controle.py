@@ -701,6 +701,16 @@ class PendenciasPreenchimentoTests(_Base):
         self.assertEqual((c['erro'], c['incerteza'], c['criterio_resultado']), (0, 0, 0))
         self.assertEqual(c['link_certificado'], 1)  # o restante continua pendente
 
+    def test_criterio_faixa_de_trabalho_nao_exige_erro_e_incerteza(self):
+        self.h.criterio_resultado = 'FAIXA_TRABALHO'
+        self.h.save()
+        c = self.pend.contagens()
+        self.assertEqual((c['erro'], c['incerteza']), (0, 0))
+        self.h.criterio_resultado = 'MAIOR_ERRO_INCERTEZA'
+        self.h.save()
+        c = self.pend.contagens()
+        self.assertEqual((c['erro'], c['incerteza']), (1, 1))
+
     def test_rbc_nao_exige_padroes(self):
         self.h.tem_selo_rbc = True
         self.h.save()
