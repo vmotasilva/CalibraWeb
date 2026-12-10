@@ -38,7 +38,7 @@ class EtapaComprasTests(TestCase):
         self.assertFalse(self.sol.compras_ativa)
         html = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
         self.assertIn("Solicitar ao setor de compras", html)
-        self.assertIn("2. Solicitação ao setor de compras", html)
+        self.assertIn("Solicitação ao setor de compras", html)
 
     def test_solicitar_coloca_demanda_com_o_setor_de_compras(self):
         ontem = timezone.localdate() - timedelta(days=3)

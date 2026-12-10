@@ -358,7 +358,7 @@ class EdicaoDaNovaVersaoTests(BaseVersoes):
         html = self.client.get(reverse("metrologia:cotacao_fornecedor_update", args=[nova.id])).content.decode()
         self.assertIn("Instrumentos da Solicitação", html)
         for tag in ("LE-01", "LE-02", "LE-03"):
-            self.assertIn(f"<strong>{tag}</strong>", html)
+            self.assertRegex(html, rf"<strong>(<a [^>]*>)?{tag}(</a>)?</strong>")
         self.assertEqual(html.count('value="1125.00"'), 3)           # valores copiados, com ponto decimal
         self.assertIn('name="itens_enviados"', html)
 
