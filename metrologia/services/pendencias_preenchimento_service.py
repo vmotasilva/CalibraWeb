@@ -103,10 +103,10 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
         return cal.filter(Q(link_certificado__isnull=True) | Q(link_certificado='')).order_by(
             'instrumento__tag', '-data_calibracao')
     if tipo == 'criterio_resultado':
-        return cal.filter(criterio_resultado='').order_by('instrumento__tag', '-data_calibracao')
+        return cal.filter(criterio_resultado='', rejeitada=False).order_by('instrumento__tag', '-data_calibracao')
     campo = 'erro' if tipo == 'erro' else 'incerteza'
     return (ResultadoFaixaCalibracao.objects
-            .filter(historico__in=cal, **{f'{campo}__isnull': True})
+            .filter(historico__in=cal.filter(rejeitada=False), **{f'{campo}__isnull': True})
             .select_related('historico__instrumento', 'faixa__unidade')
             .order_by('historico__instrumento__tag', '-historico__data_calibracao', 'valor_minimo'))
 

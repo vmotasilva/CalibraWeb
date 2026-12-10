@@ -693,6 +693,14 @@ class PendenciasPreenchimentoTests(_Base):
         self.assertEqual(self.h.padroes_arquivo.filter(tipo='AUXILIAR').count(), 1)
         self.assertEqual(self.pend.contagens()['anexo_padrao'], 0)  # auxiliar sem anexo não é pendência
 
+    def test_calibracao_rejeitada_nao_gera_pendencia_de_erro_incerteza(self):
+        self.h.rejeitada = True
+        self.h.justificativa_rejeicao = 'Certificado não cobre a faixa de trabalho solicitada.'
+        self.h.save()
+        c = self.pend.contagens()
+        self.assertEqual((c['erro'], c['incerteza'], c['criterio_resultado']), (0, 0, 0))
+        self.assertEqual(c['link_certificado'], 1)  # o restante continua pendente
+
     def test_rbc_nao_exige_padroes(self):
         self.h.tem_selo_rbc = True
         self.h.save()
