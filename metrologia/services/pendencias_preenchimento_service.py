@@ -137,6 +137,22 @@ def descrever(tipo, obj):
             f'{obj.valor_minimo.normalize():f} a {obj.valor_maximo.normalize():f}', '')
 
 
+def certificado_url(tipo, obj):
+    """Endereço para visualizar o certificado da calibração da linha (arquivo no sistema ou link
+    externo); '' quando a pendência não é de calibração ou não há certificado."""
+    from django.urls import reverse
+    nivel = TIPOS[tipo][1]
+    if nivel == 'calibracao':
+        h = obj
+    elif nivel in ('resultado', 'padrao'):
+        h = obj.historico
+    else:
+        return ''
+    if h.certificado or h.certificado_carimbado:
+        return reverse('visualizar_certificado', args=[h.pk])
+    return h.link_certificado or ''
+
+
 def _com_anexo(nome, tipo):
     """Padrões/auxiliares já cadastrados com esse código e algum anexo (arquivo ou link), mais recentes primeiro."""
     return (ArquivoPadrao.objects.filter(nome__iexact=nome, tipo=tipo)
@@ -304,6 +320,7 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
                 'data': hist.data_calibracao if hist else None,
                 'tipo': tipo, 'rotulo': rotulo, 'ordem_tipo': n, 'pk': o.pk, 'campo': campo,
                 'registro': '' if nivel == 'instrumento' else desc,
+                'cert_url': certificado_url(tipo, o),
                 'sugestoes': sugestoes_anexo(o) if tipo == 'anexo_padrao' else []})
     return itens
 

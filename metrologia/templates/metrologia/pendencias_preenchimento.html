@@ -82,7 +82,7 @@
                 <tr>
                     <td class="small" style="padding-left: {{ l.nivel }}rem; width:12%">{% if 'tag' not in ordem %}<strong>{{ l.item.tag }}</strong>{% endif %}</td>
                     <td class="small" style="width:26%">{% if 'tipo' not in ordem %}{{ l.item.rotulo }}{% endif %}</td>
-                    <td class="small text-muted">{{ l.item.registro }}</td>
+                    <td class="small text-muted">{{ l.item.registro }}{% if l.item.cert_url %}<a href="{{ l.item.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}</td>
                     <td style="width:300px">
                         {% if l.item.campo == 'escolha' %}
                         <select name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-select form-select-sm"><option value="">—</option>
@@ -143,7 +143,7 @@
                     {% for l in linhas %}
                     <tr>
                         <td><strong>{{ l.codigo }}</strong></td>
-                        <td class="small">{{ l.descricao }}</td>
+                        <td class="small">{{ l.descricao }}{% if l.cert_url %}<a href="{{ l.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}</td>
                         <td>
                             {% if campo == 'escolha' %}
                             <select name="v_{{ l.pk }}" class="form-select form-select-sm"><option value="">—</option>
@@ -171,4 +171,12 @@
     </div>
     {% endif %}
 </div>
+<script>
+function abrirCertPopup(url) {
+    var w = Math.min(1200, screen.availWidth - 80), h = Math.min(900, screen.availHeight - 80);
+    var pop = window.open(url, 'certPopup', 'popup=yes,width=' + w + ',height=' + h + ',left=40,top=40,resizable=yes,scrollbars=yes');
+    if (pop) { pop.focus(); return false; }
+    return true;  // pop-up bloqueado: abre normalmente
+}
+</script>
 {% endblock %}
