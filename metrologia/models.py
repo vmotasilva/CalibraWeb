@@ -656,6 +656,8 @@ class HistoricoCalibracao(models.Model):
     link_certificado = models.URLField(max_length=500, null=True, blank=True, verbose_name="Link Externo do Certificado")
     certificado_validado = models.BooleanField(default=False)
     certificado_carimbado = models.FileField(upload_to="certificados/carimbados/", null=True, blank=True)
+    # Token do link público de visualização do certificado (/c/<token>/); só existe para quem tem upload.
+    token_publico = models.CharField(max_length=40, null=True, blank=True, unique=True, editable=False)
     
     RESULTADO_CHOICES = [
         ("APROVADO_SEM_CORRECAO", "Aprovado sem correção"),
@@ -712,6 +714,47 @@ class HistoricoCalibracao(models.Model):
     equip_serie = models.CharField(max_length=100, blank=True, default='', verbose_name="Nº de série (na calibração)")
     equip_status = models.CharField(max_length=30, blank=True, default='', verbose_name="Status do equipamento (na calibração)")
 
+    @staticmethod
+    def _arquivo_existe(campo):
+        """True se o campo tem arquivo e ele realmente existe no storage."""
+        if not campo or not campo.name:
+            return False
+        try:
+            return bool(campo.storage.exists(campo.name))
+        except Exception:
+            return False
+
+    @property
+    def arquivo_certificado(self):
+        """Arquivo efetivamente disponível (carimbado preferido), ou None."""
+        for campo in (self.certificado_carimbado, self.certificado):
+            if self._arquivo_existe(campo):
+                return campo
+        return None
+
+    @property
+    def certificado_tem_upload(self):
+        return self.arquivo_certificado is not None
+
+    @property
+    def certificado_upload_quebrado(self):
+        """Há nome de arquivo gravado, mas o arquivo não existe no storage (upload não realizado)."""
+        gravado = bool((self.certificado and self.certificado.name) or
+                       (self.certificado_carimbado and self.certificado_carimbado.name))
+        return gravado and not self.certificado_tem_upload
+
+    @property
+    def certificado_pendente_upload(self):
+        """Pendente = sem arquivo válido e sem link externo."""
+        return not self.certificado_tem_upload and not self.link_certificado
+
+    def garantir_token_publico(self):
+        if not self.token_publico:
+            import secrets
+            self.token_publico = secrets.token_urlsafe(24)
+            type(self).objects.filter(pk=self.pk).update(token_publico=self.token_publico)
+        return self.token_publico
+
     @property
     def certificado_preenchido(self):
         """Certificado recebido = número real informado (arquivo/link são opcionais)."""
@@ -721,6 +764,10 @@ class HistoricoCalibracao(models.Model):
     def save(self, *args, **kwargs):
         if self.aguardando_certificado and self.certificado_preenchido:
             self.aguardando_certificado = False
+
+        if not self.token_publico:
+            import secrets
+            self.token_publico = secrets.token_urlsafe(24)
 
         # Guarda quem foi calibrado (o código pode ser herdado por outro equipamento depois)
         if self._state.adding and self.instrumento_id:

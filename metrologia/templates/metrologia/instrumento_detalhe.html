@@ -348,12 +348,13 @@
                                             <a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-primary text-decoration-none" title="Abrir certificado externo">
                                                 {{ item.numero_certificado }} <i class="bi bi-box-arrow-up-right small ms-0.5"></i>
                                             </a>
-                                        {% elif item.certificado %}
+                                        {% elif item.certificado_tem_upload %}
                                             <a href="{% url 'visualizar_certificado' item.id %}" class="fw-semibold text-primary text-decoration-none" title="Visualizar o certificado no sistema{% if item.certificado_carimbado %} (carimbado){% endif %}">
                                                 {{ item.numero_certificado }} <i class="bi bi-file-earmark-pdf small ms-0.5"></i>{% if item.certificado_carimbado %} <i class="bi bi-patch-check-fill text-success small" title="Analisado / carimbado"></i>{% endif %}
                                             </a>
                                         {% else %}
                                             <small class="text-dark">{{ item.numero_certificado }}</small>
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" title="{% if item.certificado_upload_quebrado %}Arquivo registrado, mas não encontrado no sistema{% else %}Nenhum arquivo nem link{% endif %}"><i class="bi bi-cloud-arrow-up"></i> Pendente de upload</span>
                                         {% endif %}
                                     </td>
                                     <td>
@@ -1462,7 +1463,7 @@ function toggleEditOcorrencia(id) {
                 </div>
                 <div class="ms-auto me-3 d-flex align-items-center gap-1">
                     {% if item.aguardando_certificado %}<span class="badge bg-secondary" title="O resultado só é definido após receber o certificado">⏳ Aguardando certificado</span>{% elif item.resultado == 'APROVADO_SEM_CORRECAO' %}<span class="badge bg-success">Aprovado sem Correção</span>{% elif item.resultado == 'APROVADO_COM_CORRECAO' %}<span class="badge bg-warning text-dark">Aprovado com Correção</span>{% elif item.resultado == 'REPROVADO' %}<span class="badge bg-danger">Reprovado / Restrição</span>{% endif %}
-                    {% if item.certificado %}<a href="{% url 'visualizar_certificado' item.id %}" class="btn btn-sm btn-light py-0"><i class="bi bi-file-pdf"></i> PDF</a>{% endif %}
+                    {% if item.certificado_tem_upload %}<a href="{% url 'visualizar_certificado' item.id %}" class="btn btn-sm btn-light py-0"><i class="bi bi-file-pdf"></i> PDF</a>{% else %}<span class="badge bg-danger">Pendente de upload</span>{% endif %}
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
@@ -1511,6 +1512,22 @@ function toggleEditOcorrencia(id) {
         var input = form.querySelector('.js-anexo-input');
         form.querySelector('.js-anexo-btn').addEventListener('click', function () { input.click(); });
         input.addEventListener('change', function () { enviar(form, input.files[0]); });
+    });
+    document.querySelectorAll('.js-link-form').forEach(function (form) {
+        var input = form.querySelector('.js-link-input');
+        form.querySelector('.js-link-btn').addEventListener('click', function () {
+            var v = prompt('Link do certificado (http/https). Deixe vazio para remover o link:', input.value);
+            if (v === null) return;
+            input.value = v.trim();
+            form.submit();
+        });
+    });
+    document.querySelectorAll('.js-copiar-publico').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var url = location.origin + btn.dataset.url;
+            var ok = function () { var t = btn.innerHTML; btn.innerHTML = '<i class="bi bi-check2"></i>'; setTimeout(function () { btn.innerHTML = t; }, 1500); };
+            if (navigator.clipboard) navigator.clipboard.writeText(url).then(ok); else prompt('Link público:', url);
+        });
     });
     document.querySelectorAll('.js-anexo-row').forEach(function (row) {
         var form = row.querySelector('.js-anexo-form');

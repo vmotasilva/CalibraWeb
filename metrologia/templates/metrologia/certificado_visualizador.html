@@ -9,7 +9,7 @@
     <h5 class="mb-0 ms-2"><i class="bi bi-file-earmark-pdf text-danger"></i> Certificado {{ historico.numero_certificado }} <span class="text-muted fs-6">· {{ instrumento.tag }} - {{ instrumento.descricao }}</span></h5>
     {% if historico.certificado_carimbado %}<span class="badge bg-success"><i class="bi bi-patch-check"></i> Analisado / carimbado</span>{% else %}<span class="badge bg-secondary">Sem carimbo</span>{% endif %}
     <div class="ms-auto d-flex gap-2">
-      <button type="button" class="btn btn-outline-secondary btn-sm" onclick="copiarLinkCert(this)" title="Copia o endereço desta visualização"><i class="bi bi-link-45deg"></i> Copiar link</button>
+      <button type="button" class="btn btn-outline-secondary btn-sm" onclick="copiarLinkCert(this)" title="Copia o link público de visualização (qualquer pessoa com o link pode ver, sem login)" data-publico="{% if historico.token_publico %}{% url 'certificado_publico' historico.token_publico %}{% endif %}"><i class="bi bi-link-45deg"></i> Copiar link público</button>
       {% if pode_baixar %}<a class="btn btn-outline-success btn-sm" href="{% url 'download_certificado' historico.id %}?tipo={{ tipo }}"><i class="bi bi-download"></i> Baixar</a>{% endif %}
     </div>
   </div>
@@ -126,7 +126,7 @@
   });
 })();
 function copiarLinkCert(btn) {
-  const url = location.origin + location.pathname + (new URLSearchParams(location.search).get('tipo') ? '?tipo=' + new URLSearchParams(location.search).get('tipo') : '');
+  const url = btn.dataset.publico ? location.origin + btn.dataset.publico : location.origin + location.pathname + (new URLSearchParams(location.search).get('tipo') ? '?tipo=' + new URLSearchParams(location.search).get('tipo') : '');
   navigator.clipboard.writeText(url).then(function () { const t = btn.innerHTML; btn.innerHTML = '<i class="bi bi-check2"></i> Copiado'; setTimeout(function () { btn.innerHTML = t; }, 1500); });
 }
 </script>

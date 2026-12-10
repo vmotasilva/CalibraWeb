@@ -521,6 +521,52 @@ def anexar_certificado_historico_view(request, historico_id):
 
 
 @login_required
+@require_POST
+def anexar_link_certificado_historico_view(request, historico_id):
+    """Mapeia o link externo do certificado (arquivo guardado em outro lugar). Link vazio remove o mapeamento."""
+    from django.core.validators import URLValidator
+    from django.core.exceptions import ValidationError
+    from django.utils.http import url_has_allowed_host_and_scheme
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    link = (request.POST.get('link_certificado') or '').strip()
+    if link:
+        try:
+            URLValidator(schemes=['http', 'https'])(link)
+        except ValidationError:
+            messages.error(request, 'Link inválido. Informe um endereço começando com http:// ou https://.')
+            link = None
+    if link is not None:
+        historico.link_certificado = link[:500] or None
+        historico.save(update_fields=['link_certificado'])
+        messages.success(request, 'Link do certificado salvo.' if link else 'Link do certificado removido.')
+    nxt = request.POST.get('next') or ''
+    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+        return redirect(nxt)
+    return redirect('visualizar_historico_calibracao', historico_id=historico_id)
+
+
+def certificado_publico_view(request, token):
+    """Visualização pública (sem login) do certificado que teve upload, por link não adivinhável."""
+    historico = HistoricoCalibracao.objects.filter(token_publico=token).first()
+    arquivo = historico.arquivo_certificado if historico else None
+    if not arquivo:
+        raise Http404('Certificado não encontrado.')
+    try:
+        with arquivo.storage.open(arquivo.name, 'rb') as f:
+            dados = f.read()
+    except Exception:
+        raise Http404('Certificado não encontrado.')
+    tag = historico.instrumento.tag if historico.instrumento_id else 'documento'
+    nome = f"Cert_{historico.numero_certificado}_{tag}.pdf".replace('"', '').replace('/', '-')
+    resp = HttpResponse(dados, content_type='application/pdf')
+    resp['Content-Disposition'] = f'inline; filename="{nome}"'
+    resp['X-Content-Type-Options'] = 'nosniff'
+    resp['X-Robots-Tag'] = 'noindex, nofollow'
+    resp['Referrer-Policy'] = 'no-referrer'
+    return resp
+
+
+@login_required
 def remover_certificado_historico_view(request, historico_id):
     """Remove a certificate from a calibration history record."""
     historico = get_object_or_404(HistoricoCalibracao, id=historico_id)

@@ -28,6 +28,7 @@ class TwoFactorRequiredMiddleware:
     ALLOWED_PREFIXES = [
         '/static/',
         '/media/',
+        '/c/',  # link público de visualização de certificado
         '/favicon.ico',
         '/_health/',
         '/admin/logout/',

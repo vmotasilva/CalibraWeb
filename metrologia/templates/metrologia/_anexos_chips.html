@@ -2,19 +2,33 @@
    Vermelho = falta (obrigatório) · Âmbar = incompleto · Verde = ok · Cinza = opcional{% endcomment %}
 {% with rp=item.resumo_padroes ra=item.resumo_auxiliares %}
 <span class="d-inline-flex align-items-center gap-1 anexos-chips">
-    {# Certificado (PDF ou link) #}
+    {# Certificado: upload do arquivo (PDF) e mapeamento de link são tratados separadamente #}
+    {% with tem_up=item.certificado_tem_upload quebrado=item.certificado_upload_quebrado %}
     {% if can_anexar_certificado %}
-    <form method="post" action="{% url 'anexar_certificado_historico' item.id %}" enctype="multipart/form-data" class="d-inline js-anexo-form" data-tem-cert="{% if item.certificado %}1{% else %}0{% endif %}">
+    <form method="post" action="{% url 'anexar_certificado_historico' item.id %}" enctype="multipart/form-data" class="d-inline js-anexo-form" data-tem-cert="{% if tem_up %}1{% else %}0{% endif %}">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ request.get_full_path }}">
         <input type="file" name="certificado" accept="application/pdf" class="d-none js-anexo-input">
-        <button type="button" class="anexo-chip js-anexo-btn {% if item.certificado or item.link_certificado %}ok{% else %}falta{% endif %}" title="{% if item.certificado %}Certificado anexado — clique para substituir (ou arraste o PDF sobre a linha){% elif item.link_certificado %}Certificado por link — clique para anexar o PDF{% else %}FALTA anexar o certificado (PDF) — clique ou arraste o arquivo sobre a linha{% endif %}">
-            <i class="bi {% if item.certificado %}bi-file-earmark-check{% elif item.link_certificado %}bi-link-45deg{% else %}bi-file-earmark-arrow-up{% endif %}"></i>
+        <button type="button" class="anexo-chip js-anexo-btn {% if tem_up %}ok{% else %}falta{% endif %}" title="{% if tem_up %}Upload realizado — clique para substituir (ou arraste o PDF sobre a linha){% elif quebrado %}PENDENTE DE UPLOAD — o arquivo registrado não foi encontrado no sistema. Clique ou arraste o PDF{% else %}PENDENTE DE UPLOAD — clique ou arraste o PDF sobre a linha{% endif %}">
+            <i class="bi {% if tem_up %}bi-file-earmark-check{% else %}bi-file-earmark-arrow-up{% endif %}"></i>
+        </button>
+    </form>
+    <form method="post" action="{% url 'anexar_link_certificado_historico' item.id %}" class="d-inline js-link-form">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input type="hidden" name="link_certificado" value="{{ item.link_certificado|default:'' }}" class="js-link-input">
+        <button type="button" class="anexo-chip js-link-btn {% if item.link_certificado %}ok{% else %}opcional{% endif %}" title="{% if item.link_certificado %}Link mapeado: {{ item.link_certificado }} — clique para alterar ou remover{% else %}Mapear link do certificado (arquivo guardado em outro local){% endif %}">
+            <i class="bi bi-link-45deg"></i>
         </button>
     </form>
     {% else %}
-    <span class="anexo-chip {% if item.certificado or item.link_certificado %}ok{% else %}falta{% endif %}" title="{% if item.certificado or item.link_certificado %}Certificado anexado{% else %}Certificado não anexado{% endif %}"><i class="bi {% if item.certificado %}bi-file-earmark-check{% elif item.link_certificado %}bi-link-45deg{% else %}bi-file-earmark-x{% endif %}"></i></span>
+    <span class="anexo-chip {% if tem_up %}ok{% else %}falta{% endif %}" title="{% if tem_up %}Upload realizado{% else %}Pendente de upload{% endif %}"><i class="bi {% if tem_up %}bi-file-earmark-check{% else %}bi-file-earmark-x{% endif %}"></i></span>
+    {% if item.link_certificado %}<a class="anexo-chip ok" href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" title="Abrir link do certificado"><i class="bi bi-link-45deg"></i></a>{% endif %}
     {% endif %}
+    {% if tem_up and item.token_publico %}
+    <button type="button" class="anexo-chip js-copiar-publico" data-url="{% url 'certificado_publico' item.token_publico %}" title="Copiar link público de visualização (qualquer pessoa com o link pode ver)"><i class="bi bi-share"></i></button>
+    {% endif %}
+    {% endwith %}
 
     {# Padrões utilizados (dispensados com selo RBC) #}
     {% if item.tem_selo_rbc %}

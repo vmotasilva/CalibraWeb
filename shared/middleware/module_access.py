@@ -39,6 +39,7 @@ class ModuleAccessMiddleware:
     EXEMPT_PREFIXES = (
         "/static/",
         "/media/",
+        "/c/",  # link público de visualização de certificado
         "/admin/",
         "/accounts/",
         "/login/",
