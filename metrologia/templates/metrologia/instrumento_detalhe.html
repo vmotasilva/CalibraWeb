@@ -116,6 +116,11 @@
                         <i class="bi bi-slash-circle"></i> Inativar
                     </button>
                 {% endif %}
+                {% if can_editar_instrumento and not instrumento.ativo %}
+                    <button type="button" class="btn btn-outline-success btn-sm shadow-sm d-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#modalReativarInstrumento">
+                        <i class="bi bi-arrow-counterclockwise"></i> Reativar
+                    </button>
+                {% endif %}
             </div>
         </div>
     </div>
@@ -1342,6 +1347,31 @@ function toggleEditOcorrencia(id) {
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
                     <button type="submit" class="btn btn-danger btn-sm">Confirmar inativação</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if can_editar_instrumento and not instrumento.ativo %}
+<!-- Modal Reativar Instrumento -->
+<div class="modal fade" id="modalReativarInstrumento" tabindex="-1" aria-labelledby="modalReativarInstrumentoLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" action="{% url 'reativar_instrumento' instrumento.id %}">
+                {% csrf_token %}
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title" id="modalReativarInstrumentoLabel"><i class="bi bi-arrow-counterclockwise me-2"></i>Reativar Instrumento</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2">Deseja reativar o instrumento <strong>{{ instrumento.tag }}</strong> — {{ instrumento.descricao }}?</p>
+                    <small class="text-muted">O motivo da inativação registrado será removido.</small>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success btn-sm">Confirmar reativação</button>
                 </div>
             </form>
         </div>

@@ -791,6 +791,23 @@ def inativar_instrumento_view(request, instrumento_id):
     return redirect("detalhe_instrumento", instrumento_id=inst.id)
 
 
+@login_required
+@require_POST
+def reativar_instrumento_view(request, instrumento_id):
+    """Reativa um instrumento inativo e limpa os dados da inativação."""
+    inst = get_object_or_404(Instrumento, id=instrumento_id)
+    if inst.ativo:
+        messages.warning(request, "Este instrumento já está ativo.")
+    else:
+        inst.ativo = True
+        inst.motivo_inativacao = ''
+        inst.inativado_em = None
+        inst.inativado_por = None
+        inst.save(update_fields=['ativo', 'motivo_inativacao', 'inativado_em', 'inativado_por'])
+        messages.success(request, f"Instrumento {inst.tag} reativado com sucesso.")
+    return redirect("detalhe_instrumento", instrumento_id=inst.id)
+
+
 # ==============================================================================
 # VIEWS DE HISTÓRICO DE CALIBRAÇÃO
 # ==============================================================================

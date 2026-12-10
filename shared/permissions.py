@@ -616,7 +616,7 @@ NAV_STRUCTURE = [
                     },
                     {
                         "nome": "Editar Instrumento",
-                        "view_name": ["editar_instrumento_custom", "inativar_instrumento", "qms:editar_instrumento", "gerenciar_faixas_instrumento", "atualizar_datas_calibracao", "qms:copiar_faixas_padrao"],
+                        "view_name": ["editar_instrumento_custom", "inativar_instrumento", "reativar_instrumento", "qms:editar_instrumento", "gerenciar_faixas_instrumento", "atualizar_datas_calibracao", "qms:copiar_faixas_padrao"],
                         "perm": "core.nav_metrologia_editar_instrumento",
                     },
                     {
