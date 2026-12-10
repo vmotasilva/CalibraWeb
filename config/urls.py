@@ -27,7 +27,7 @@ from qms.views import (
     registrar_historico_calibracao_view, preview_certificado_view, download_certificado_view,
     get_certificado_bytes_view, debug_certificado_view, atualizar_datas_calibracao_view,
     editar_historico_calibracao_view,
-    anexar_certificado_historico_view, anexar_link_certificado_historico_view, certificado_publico_view, remover_certificado_historico_view, aplicar_carimbo_certificado_view,
+    anexar_certificado_historico_view, anexar_link_certificado_historico_view, certificado_publico_view, marcar_carimbo_fisico_view, remover_certificado_historico_view, aplicar_carimbo_certificado_view,
     remover_carimbo_certificado_view, remover_arquivo_padrao_view, download_arquivo_padrao_view,
     imp_colab_view, imp_hierarquia_view, imp_ferias_view, novo_instrumento_view, substituir_instrumento_view,
     listar_substitucoes_view
@@ -212,6 +212,7 @@ urlpatterns = [
     path("metrologia/historico/<int:historico_id>/remover/", remover_historico_view, name="remover_historico"),
     path("metrologia/historico/<int:historico_id>/anexar-certificado/", anexar_certificado_historico_view, name="anexar_certificado_historico"),
     path("metrologia/historico/<int:historico_id>/anexar-link-certificado/", anexar_link_certificado_historico_view, name="anexar_link_certificado_historico"),
+    path("metrologia/historico/<int:historico_id>/carimbo-fisico/", marcar_carimbo_fisico_view, name="marcar_carimbo_fisico"),
     path("c/<str:token>/", certificado_publico_view, name="certificado_publico"),
     path("metrologia/historico/<int:historico_id>/remover-certificado/", remover_certificado_historico_view, name="remover_certificado_historico"),
     path("metrologia/historico/<int:historico_id>/aplicar-carimbo/", aplicar_carimbo_certificado_view, name="aplicar_carimbo_certificado"),

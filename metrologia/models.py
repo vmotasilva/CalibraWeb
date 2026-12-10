@@ -656,6 +656,10 @@ class HistoricoCalibracao(models.Model):
     link_certificado = models.URLField(max_length=500, null=True, blank=True, verbose_name="Link Externo do Certificado")
     certificado_validado = models.BooleanField(default=False)
     certificado_carimbado = models.FileField(upload_to="certificados/carimbados/", null=True, blank=True)
+    # Certificado que já foi carimbado fisicamente antes do upload (não precisa de carimbo digital).
+    carimbo_fisico = models.BooleanField(
+        default=False, verbose_name="Carimbado fisicamente antes do upload",
+        help_text="O PDF enviado já contém o carimbo de validação aplicado no papel.")
     # Token do link público de visualização do certificado (/c/<token>/); só existe para quem tem upload.
     token_publico = models.CharField(max_length=40, null=True, blank=True, unique=True, editable=False)
     
@@ -747,6 +751,11 @@ class HistoricoCalibracao(models.Model):
     def certificado_pendente_upload(self):
         """Pendente = sem arquivo válido e sem link externo."""
         return not self.certificado_tem_upload and not self.link_certificado
+
+    @property
+    def certificado_carimbado_ok(self):
+        """Analisado/carimbado: carimbo digital aplicado ou carimbo físico já presente no arquivo."""
+        return bool(self.certificado_carimbado) or self.carimbo_fisico
 
     def garantir_token_publico(self):
         if not self.token_publico:

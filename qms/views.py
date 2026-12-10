@@ -545,6 +545,22 @@ def anexar_link_certificado_historico_view(request, historico_id):
     return redirect('visualizar_historico_calibracao', historico_id=historico_id)
 
 
+@login_required
+@require_POST
+def marcar_carimbo_fisico_view(request, historico_id):
+    """Marca/desmarca que o certificado já foi carimbado fisicamente antes do upload."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    historico.carimbo_fisico = request.POST.get('carimbo_fisico') == '1'
+    historico.save(update_fields=['carimbo_fisico'])
+    messages.success(request, 'Certificado marcado como carimbado fisicamente.' if historico.carimbo_fisico
+                     else 'Marcação de carimbo físico removida.')
+    nxt = request.POST.get('next') or ''
+    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+        return redirect(nxt)
+    return redirect('visualizar_historico_calibracao', historico_id=historico_id)
+
+
 def certificado_publico_view(request, token):
     """Visualização pública (sem login) do certificado que teve upload, por link não adivinhável."""
     historico = HistoricoCalibracao.objects.filter(token_publico=token).first()

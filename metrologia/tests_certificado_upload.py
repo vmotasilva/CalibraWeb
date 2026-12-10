@@ -48,3 +48,18 @@ class CertificadoUploadTests(TestCase):
         self.client.post(reverse('anexar_link_certificado_historico', args=[self.h.id]), {'link_certificado': 'lixo'})
         self.h.refresh_from_db()
         self.assertEqual(self.h.link_certificado, 'https://drive.test/ok')
+
+
+class CarimboFisicoTests(TestCase):
+    def test_flag_conta_como_carimbado(self):
+        h = HistoricoCalibracao.objects.create(data_calibracao=date(2026, 1, 1), numero_certificado='Y1')
+        self.assertFalse(h.certificado_carimbado_ok)
+        u = User.objects.create_superuser('b', 'b@b.com', 'p')
+        self.client.force_login(u)
+        self.client.post(reverse('marcar_carimbo_fisico', args=[h.id]), {'carimbo_fisico': '1'})
+        h.refresh_from_db()
+        self.assertTrue(h.carimbo_fisico)
+        self.assertTrue(h.certificado_carimbado_ok)
+        self.client.post(reverse('marcar_carimbo_fisico', args=[h.id]), {'carimbo_fisico': '0'})
+        h.refresh_from_db()
+        self.assertFalse(h.carimbo_fisico)
