@@ -158,6 +158,12 @@
         injetarCss();
         var uid = opts.origem + ':' + opts.id;
         var dados = null, formAberto = null, aviso = null, comentando = {}, rascunho = '';
+        // Ctrl+Enter (ou Cmd+Enter) envia o formulário em que se está digitando (Comentar, Nova ação...).
+        el.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || !e.target.form || e.target.tagName !== 'TEXTAREA') return;
+            e.preventDefault();
+            if (e.target.form.requestSubmit) e.target.form.requestSubmit(); else e.target.form.dispatchEvent(new Event('submit', {cancelable: true}));
+        });
 
         function chamar(url, corpo) {
             var init = {credentials: 'same-origin', headers: {'X-CSRFToken': csrf(opts), 'X-Requested-With': 'XMLHttpRequest'}};
@@ -324,7 +330,7 @@
             var texto = h('textarea', {name: 'texto', class: 'form-control form-control-sm', rows: 2, required: true,
                                        placeholder: 'Escreva uma tratativa, dúvida ou resposta…'});
             var campo = mencionar(texto);
-            var form = h('form', {class: 'mt-1'}, campo, h('div', {class: 'small text-muted'}, 'Digite @ para citar alguém: a pessoa recebe um alerta.'), erro,
+            var form = h('form', {class: 'mt-1'}, campo, h('div', {class: 'small text-muted'}, 'Digite @ para citar alguém: a pessoa recebe um alerta. Ctrl+Enter envia.'), erro,
                 h('div', {class: 'd-flex gap-2 justify-content-end mt-1'},
                     h('button', {type: 'button', class: 'btn btn-sm btn-light', onclick: function () { delete comentando[a.id]; desenhar(); }}, 'Fechar'),
                     h('button', {type: 'submit', class: 'btn btn-sm btn-primary'}, 'Comentar')));
