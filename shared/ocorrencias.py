@@ -94,6 +94,11 @@ class OcorrenciaItem:
     facetas: dict = field(default_factory=dict)
 
     @property
+    def codigo_unificacao(self) -> str:
+        """Código do grupo (ex.: UNI-MET-0007) quando há ocorrências unificadas a esta; senão vazio."""
+        return codigo_unificacao(self.origem, int(self.uid.partition(":")[2])) if self.unificadas else ""
+
+    @property
     def acoes_abertas(self) -> int:
         return sum(1 for p in self.plano if p.status == "ABERTA")
 
@@ -1112,6 +1117,18 @@ def executar_acao(user: Any, uid: str, acao: str, dados: dict) -> ResultadoAcao:
 # ---------------------------------------------------------------------------
 # Unificação: várias ocorrências da mesma origem atendidas por um único plano de ação
 # ---------------------------------------------------------------------------
+def codigo_unificacao(origem: str, principal_pk: int) -> str:
+    """Código do grupo de ocorrências unificadas (ex.: UNI-MET-0007), derivado da principal."""
+    return f"UNI-{origem[:3].upper()}-{int(principal_pk):04d}"
+
+
+def sem_unificadas(origem: str, qs):
+    """Tira de `qs` (ocorrências de `origem`) as unificadas a outra: o grupo conta como uma ocorrência só, a principal."""
+    from shared.models import UnificacaoOcorrencia
+
+    return qs.exclude(pk__in=UnificacaoOcorrencia.objects.filter(origem=origem).values("ocorrencia_id"))
+
+
 def _principal_de(key: str, pk: int) -> Optional[int]:
     """Pk da ocorrência principal à qual `pk` foi unificada (None se não foi)."""
     from shared.models import UnificacaoOcorrencia

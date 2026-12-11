@@ -85,9 +85,10 @@ def modulo_metrologia_view(request):
     
     # Retrieve all instruments and related data
     from qms.models import OcorrenciaInstrumento
+    from shared.ocorrencias import sem_unificadas
     instrumentos = Instrumento.objects.all().select_related('setor', 'categoria').prefetch_related(
         'faixas',
-        Prefetch('ocorrencias', queryset=OcorrenciaInstrumento.objects.filter(status='ABERTA'), to_attr='ocorrencias_abertas'),
+        Prefetch('ocorrencias', queryset=sem_unificadas('metrologia', OcorrenciaInstrumento.objects.filter(status='ABERTA')), to_attr='ocorrencias_abertas'),
     ).order_by('tag')
     
     # Get filter parameters from request
@@ -240,8 +241,10 @@ def detalhe_instrumento_view(request, instrumento_id):
         logger.error(f"Erro ao buscar históricos para instrumento {instrumento_id}: {str(e)}")
 
     try:
+        from shared.ocorrencias import sem_unificadas
+
         ocorrencias = list(
-            OcorrenciaInstrumento.objects.filter(instrumento=instrumento)
+            sem_unificadas('metrologia', OcorrenciaInstrumento.objects.filter(instrumento=instrumento))
             .select_related('usuario_responsavel')
             .order_by("-data_ocorrencia")
         )

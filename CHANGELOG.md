@@ -11,6 +11,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### 🐛 Corrigido (Ocorrências unificadas contam como uma só)
+- Ocorrências unificadas deixam de ser contadas individualmente: o selo "N RNC" dos instrumentos, o dashboard da Metrologia, o Relatório de Ocorrências, o detalhe do instrumento e os alertas da caixa de entrada passam a considerar **o grupo como 1 ocorrência** (a principal).
+- O grupo ganha um **código** (ex.: `UNI-MET-0007`), exibido na Central e nas telas da Metrologia, e a principal mostra as **informações de todas as unificadas** (instrumento, tipo, data e descrição).
+
 ### ✨ Adicionado (Central de Ocorrências — Ctrl+Enter)
 - Nos formulários do plano de ação (comentário, nova ação, concluir...), **Ctrl+Enter** na caixa de texto aciona o botão de envio.
 
