@@ -62,7 +62,7 @@
     </div>
     <div class="card shadow-sm">
         <div class="card-header bg-white"><strong>{{ nome_categoria }}</strong> — {{ qtd_itens }} pendência(s) em {{ qtd_instrumentos }} instrumento(s)</div>
-        <form method="post" enctype="multipart/form-data" class="card-body">
+        <form method="post" enctype="multipart/form-data" class="card-body" data-envio-sequencial>
             {% csrf_token %}
             <input type="hidden" name="visao" value="categoria">
             <input type="hidden" name="categoria" value="{{ categoria }}">
@@ -129,7 +129,7 @@
             <strong>{{ rotulo }}</strong>
             <a class="btn btn-sm btn-outline-success" href="?tipo={{ tipo }}&{{ qs_url }}&formato=xlsx"><i class="bi bi-download"></i> Exportar lista (.xlsx)</a>
         </div>
-        <form method="post" enctype="multipart/form-data" class="card-body">
+        <form method="post" enctype="multipart/form-data" class="card-body" data-envio-sequencial>
             {% csrf_token %}
             <input type="hidden" name="tipo" value="{{ tipo }}">
             <input type="hidden" name="page" value="{{ pagina.number }}">
@@ -197,5 +197,137 @@ function abrirCertPopup(url) {
     if (pop) { pop.focus(); return false; }
     return true;  // pop-up bloqueado: abre normalmente
 }
+
+/* Salvar preenchidos: envia UMA linha por vez (evita estourar o limite de tamanho da requisição)
+   e mostra o progresso num pop-up. */
+(function () {
+    var PREFIXO = /^(v|f|c|cf)_/;
+    function rotulo(tr, chave) {
+        var cel = tr ? tr.querySelectorAll('td') : [];
+        var txt = [];
+        for (var i = 0; i < cel.length - 1; i++) {
+            var t = cel[i].textContent.replace(/\s+/g, ' ').trim();
+            if (t && !cel[i].querySelector('input[type=checkbox]')) txt.push(t);
+        }
+        return txt.join(' — ') || chave;
+    }
+    function coletar(form) {
+        var linhas = {}, ordem = [];
+        form.querySelectorAll('input, select').forEach(function (el) {
+            if (!el.name || !PREFIXO.test(el.name) || el.disabled) return;
+            var temArquivo = el.type === 'file';
+            if (temArquivo ? !el.files.length : !String(el.value).trim()) return;
+            var chave = el.name.replace(PREFIXO, '');
+            if (!linhas[chave]) { linhas[chave] = {chave: chave, campos: [], tr: el.closest('tr'), bytes: 0}; ordem.push(chave); }
+            linhas[chave].campos.push(el);
+            if (temArquivo) linhas[chave].bytes += el.files[0].size;
+        });
+        return ordem.map(function (k) { return linhas[k]; });
+    }
+    function tam(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+
+    function criarModal() {
+        var el = document.createElement('div');
+        el.className = 'modal fade';
+        el.tabIndex = -1;
+        el.setAttribute('data-bs-backdrop', 'static');
+        el.setAttribute('data-bs-keyboard', 'false');
+        el.innerHTML =
+          '<div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">' +
+          '<div class="modal-header"><h5 class="modal-title">Enviando preenchimentos</h5></div>' +
+          '<div class="modal-body">' +
+          '<div class="d-flex justify-content-between small mb-1"><span data-r="resumo"></span><span data-r="pct"></span></div>' +
+          '<div class="progress mb-1" style="height:22px"><div class="progress-bar progress-bar-striped progress-bar-animated" data-r="geral" style="width:0%"></div></div>' +
+          '<div class="progress mb-3" style="height:8px"><div class="progress-bar bg-info" data-r="atual" style="width:0%"></div></div>' +
+          '<ul class="list-group list-group-flush small" data-r="lista"></ul></div>' +
+          '<div class="modal-footer"><span class="me-auto small text-muted" data-r="aviso">Não feche esta página até concluir.</span>' +
+          '<button type="button" class="btn btn-outline-primary d-none" data-r="repetir">Tentar novamente os que falharam</button>' +
+          '<button type="button" class="btn btn-primary d-none" data-r="fechar">Concluir e atualizar a lista</button></div>' +
+          '</div></div>';
+        document.body.appendChild(el);
+        return el;
+    }
+
+    function enviar(form, linha, onProgress) {
+        return new Promise(function (resolve) {
+            var fd = new FormData();
+            form.querySelectorAll('input[type=hidden]').forEach(function (h) { fd.append(h.name, h.value); });
+            linha.campos.forEach(function (el) {
+                if (el.type === 'file') fd.append(el.name, el.files[0]); else fd.append(el.name, el.value);
+            });
+            var x = new XMLHttpRequest();
+            x.open('POST', form.getAttribute('action') || window.location.href);
+            x.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            x.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+            x.onload = function () {
+                var r = null;
+                try { r = JSON.parse(x.responseText); } catch (e) {}
+                if (x.status >= 200 && x.status < 300 && r) {
+                    if (r.erros && r.erros.length) resolve({ok: false, msg: r.erros.join(' | ')});
+                    else resolve({ok: true, gravados: r.gravados});
+                } else if (x.status === 413) resolve({ok: false, msg: 'Arquivo grande demais para o servidor (HTTP 413).'});
+                else resolve({ok: false, msg: 'Falha no servidor (HTTP ' + x.status + ').'});
+            };
+            x.onerror = function () { resolve({ok: false, msg: 'Falha de conexão.'}); };
+            x.ontimeout = function () { resolve({ok: false, msg: 'Tempo esgotado.'}); };
+            x.timeout = 300000;
+            x.send(fd);
+        });
+    }
+
+    document.addEventListener('submit', function (ev) {
+        var form = ev.target;
+        if (!form.hasAttribute || !form.hasAttribute('data-envio-sequencial')) return;
+        if (ev.submitter && ev.submitter.name === 'acao') return;   // "não atende" segue o fluxo normal
+        var linhas = coletar(form);
+        if (!linhas.length) return;                                  // nada a enviar: deixa o envio normal
+        ev.preventDefault();
+
+        var el = criarModal(), q = function (n) { return el.querySelector('[data-r=' + n + ']'); };
+        var modal = new bootstrap.Modal(el); modal.show();
+        var lista = q('lista');
+        linhas.forEach(function (l) {
+            var li = document.createElement('li');
+            li.className = 'list-group-item d-flex justify-content-between align-items-start gap-2';
+            li.innerHTML = '<span></span><span class="text-nowrap text-muted">aguardando</span>';
+            li.firstChild.textContent = rotulo(l.tr, l.chave) + (l.bytes ? ' (' + tam(l.bytes) + ')' : '');
+            lista.appendChild(li); l.li = li; l.estado = 'pendente';
+        });
+
+        function marcar(l, cls, txt, msg) {
+            var st = l.li.lastChild; st.className = 'text-nowrap ' + cls; st.textContent = txt;
+            var antigo = l.li.querySelector('.msg-erro'); if (antigo) antigo.remove();
+            if (msg) { var m = document.createElement('div'); m.className = 'msg-erro text-danger w-100'; m.textContent = msg; l.li.firstChild.appendChild(m); }
+        }
+        function resumo(feitos, total, atualFrac) {
+            var pct = Math.round(((feitos + (atualFrac || 0)) / total) * 100);
+            q('geral').style.width = pct + '%'; q('pct').textContent = pct + '%';
+            q('resumo').textContent = feitos + ' de ' + total + ' concluído(s)';
+        }
+        async function rodar(alvos) {
+            q('repetir').classList.add('d-none'); q('fechar').classList.add('d-none');
+            q('geral').classList.add('progress-bar-animated'); q('aviso').textContent = 'Não feche esta página até concluir.';
+            var feitos = linhas.filter(function (l) { return l.estado === 'ok'; }).length;
+            for (var i = 0; i < alvos.length; i++) {
+                var l = alvos[i];
+                marcar(l, 'text-primary', 'enviando…'); l.li.scrollIntoView({block: 'nearest'});
+                resumo(feitos, linhas.length, 0); q('atual').style.width = '0%';
+                var r = await enviar(form, l, function (f) { q('atual').style.width = Math.round(f * 100) + '%'; resumo(feitos, linhas.length, f * 0.99); });
+                if (r.ok) { l.estado = 'ok'; feitos++; marcar(l, 'text-success', 'gravado ✓'); }
+                else { l.estado = 'erro'; marcar(l, 'text-danger', 'falhou ✗', r.msg); }
+                resumo(feitos, linhas.length, 0);
+            }
+            var falhas = linhas.filter(function (l) { return l.estado === 'erro'; });
+            q('geral').classList.remove('progress-bar-animated'); q('atual').style.width = '0%';
+            q('geral').className = 'progress-bar ' + (falhas.length ? 'bg-warning' : 'bg-success');
+            q('aviso').textContent = falhas.length ? falhas.length + ' item(ns) com erro — os demais foram gravados.' : 'Todos os itens foram gravados.';
+            q('fechar').classList.remove('d-none');
+            if (falhas.length) q('repetir').classList.remove('d-none');
+        }
+        q('repetir').onclick = function () { rodar(linhas.filter(function (l) { return l.estado === 'erro'; })); };
+        q('fechar').onclick = function () { window.location.reload(); };
+        rodar(linhas);
+    });
+})();
 </script>
 {% endblock %}

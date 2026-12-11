@@ -7,7 +7,7 @@ import openpyxl
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -53,6 +53,10 @@ def _opcoes(request, fonte):
 
 
 @login_required
+def _ajax(request):
+    return request.headers.get('x-requested-with') == 'XMLHttpRequest'
+
+
 def pendencias_preenchimento_view(request):
     tipo = request.GET.get('tipo') or request.POST.get('tipo') or ''
     inativos, so_ultima = _opcoes(request, request.POST if request.method == 'POST' else request.GET)
@@ -98,6 +102,8 @@ def pendencias_preenchimento_view(request):
                     erros.append(str(exc))
                 except (ValueError, LookupError) as exc:
                     erros.append(f'Registro {chave[2:]}: {exc}')
+        if _ajax(request):  # upload um a um (JS): resposta curta, sem mensagens/redirect
+            return JsonResponse({'gravados': gravados, 'erros': erros[:10]})
         if gravados:
             messages.success(request, f'{gravados} preenchimento(s) gravado(s).')
         for e in erros[:10]:
@@ -147,7 +153,7 @@ def _visao_categoria(request, inativos, so_ultima, qs_url):
         for chave, valor in request.POST.items():
             if not chave.startswith('c_'):
                 continue
-            _, tipo, pk = chave.split('_', 2)
+            tipo, _, pk = chave[2:].rpartition('_')
             if tipo not in svc.TIPOS:
                 continue
             try:
@@ -159,13 +165,15 @@ def _visao_categoria(request, inativos, so_ultima, qs_url):
         for chave, arq in request.FILES.items():
             if not chave.startswith('cf_'):
                 continue
-            _, tipo, pk = chave.split('_', 2)
+            tipo, _, pk = chave[3:].rpartition('_')
             try:
                 gravados += svc.salvar_arquivo(tipo, int(pk), arq)
             except svc.ErroPreenchimento as exc:
                 erros.append(str(exc))
             except (ValueError, LookupError) as exc:
                 erros.append(f'Registro {pk}: {exc}')
+        if _ajax(request):
+            return JsonResponse({'gravados': gravados, 'erros': erros[:10]})
         if gravados:
             messages.success(request, f'{gravados} preenchimento(s) gravado(s).')
         for e in erros[:10]:
