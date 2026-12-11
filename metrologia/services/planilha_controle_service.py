@@ -378,7 +378,8 @@ def _link_certificado(h, base_url='', link_externo=False):
     interno = None
     if h.certificado or h.certificado_carimbado:
         from django.urls import reverse
-        interno = f"{(base_url or '').rstrip('/')}{reverse('get_certificado_bytes', args=[h.pk])}"
+        from qms.views import token_certificado_publico
+        interno = f"{(base_url or '').rstrip('/')}{reverse('certificado_publico', args=[token_certificado_publico(h.pk)])}"
     return (externo or interno) if link_externo else (interno or externo)
 
 

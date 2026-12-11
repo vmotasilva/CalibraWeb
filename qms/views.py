@@ -619,6 +619,26 @@ def get_certificado_bytes_view(request, historico_id):
         return JsonResponse({'error': f'Erro ao ler certificado: {str(e)}'}, status=500)
 
 
+SALT_CERTIFICADO_PUBLICO = 'metrologia.certificado-publico'
+
+
+def token_certificado_publico(historico_id):
+    """Token assinado (não adivinhável) que dá acesso só à visualização do PDF desta calibração."""
+    from django.core import signing
+    return signing.dumps(int(historico_id), salt=SALT_CERTIFICADO_PUBLICO, compress=True)
+
+
+def certificado_publico_view(request, token):
+    """Visualização do certificado sem login, via link assinado (usado na coluna da planilha FOR.139).
+    Só entrega o PDF; o token não permite enumerar outros certificados."""
+    from django.core import signing
+    try:
+        historico_id = signing.loads(token, salt=SALT_CERTIFICADO_PUBLICO)
+    except signing.BadSignature:
+        return HttpResponse('Link inválido.', status=404, content_type='text/plain; charset=utf-8')
+    return get_certificado_bytes_view.__wrapped__(request, int(historico_id))  # mesma lógica, sem login
+
+
 @login_required
 def debug_certificado_view(request, historico_id):
     """Debug view to check certificate status."""

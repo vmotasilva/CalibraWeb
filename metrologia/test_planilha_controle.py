@@ -328,9 +328,17 @@ class LinkCertificadoPlanilhaTests(_Base):
     def test_prioriza_link_do_calibra_e_flag_alterna_para_externo(self):
         inst, h, svc = self._links()
         h.certificado.save('c.pdf', SimpleUploadedFile('c.pdf', b'%PDF-1.4'))
-        interno = f'https://calibra.test/metrologia/historico/{h.pk}/certificado-bytes/'
         l = svc.linhas_do_instrumento(inst, 'https://calibra.test')[0]
-        self.assertEqual(l['link_certificado'], interno)
+        interno = l['link_certificado']
+        self.assertTrue(interno.startswith('https://calibra.test/metrologia/certificado/ver/'))
+        # o link abre o PDF sem login; token adulterado é recusado
+        self.client.logout()
+        r = self.client.get(interno.replace('https://calibra.test', ''))
+        self.assertEqual((r.status_code, r['Content-Type']), (200, 'application/pdf'))
+        ruim = interno.replace('https://calibra.test', '').rstrip('/')
+        ruim = ruim[:-1] + ('A' if ruim[-1] != 'A' else 'B') + '/'
+        self.assertEqual(self.client.get(ruim).status_code, 404)
+        self.assertEqual(self.client.get('/metrologia/historico/%d/certificado-bytes/' % h.pk).status_code, 302)
         l = svc.linhas_do_instrumento(inst, 'https://calibra.test', link_externo=True)[0]
         self.assertEqual(l['link_certificado'], 'https://drive.example/cert')
 

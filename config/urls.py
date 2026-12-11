@@ -25,7 +25,7 @@ from metrologia.views import export_metrologia_view, export_etiquetas_view, deta
 from qms.views import (
     editar_instrumento_view, gerenciar_faixas_instrumento_view, editar_faixa_view,
     registrar_historico_calibracao_view, preview_certificado_view, download_certificado_view,
-    get_certificado_bytes_view, debug_certificado_view, atualizar_datas_calibracao_view,
+    get_certificado_bytes_view, certificado_publico_view, debug_certificado_view, atualizar_datas_calibracao_view,
     editar_historico_calibracao_view,
     anexar_certificado_historico_view, remover_certificado_historico_view, aplicar_carimbo_certificado_view,
     remover_carimbo_certificado_view, marcar_carimbo_fisico_certificado_view, remover_arquivo_padrao_view, download_arquivo_padrao_view,
@@ -206,6 +206,7 @@ urlpatterns = [
     path("metrologia/historico/<int:historico_id>/certificado/", visualizar_certificado_view, name="visualizar_certificado"),
     path("metrologia/historico/<int:historico_id>/download/", download_certificado_view, name="download_certificado"),
     path("metrologia/historico/<int:historico_id>/certificado-bytes/", get_certificado_bytes_view, name="get_certificado_bytes"),
+    path("metrologia/certificado/ver/<str:token>/", certificado_publico_view, name="certificado_publico"),
     path("metrologia/historico/<int:historico_id>/visualizar/", visualizar_historico_calibracao_view, name="visualizar_historico_calibracao"),
     path("metrologia/historico/<int:historico_id>/editar/", editar_historico_calibracao_view, name="editar_historico_calibracao"),
     path("metrologia/historico/<int:historico_id>/salvar-modal/", salvar_edicao_historico_modal_view, name="salvar_edicao_historico_modal"),
