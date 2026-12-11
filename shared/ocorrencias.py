@@ -806,7 +806,8 @@ def _montar_plano(acoes_raw, user, ocorrencia_aberta: bool) -> list[AcaoPlano]:
             para=_nomes(filha.responsaveis.all()) if filha else "",
             pode_concluir=pode_gerir, pode_redirecionar=pode_gerir,
             pode_cancelar=bool(aberta and ocorrencia_aberta and (_eh_admin(user) or a.criado_por_id == user.pk)),
-            comentarios=[{"autor": _nome_user(c.autor) or "Usuário removido", "quando": _fmt_dt(c.criado_em), "texto": c.texto}
+            comentarios=[{"autor": _nome_user(c.autor) or "Usuário removido", "quando": _fmt_dt(c.criado_em), "texto": c.texto,
+                          "mencoes": [_nome_user(m.usuario) for m in c.mencoes.all()]}
                          for c in a.comentarios.all()],
         ))
     return plano
@@ -833,6 +834,28 @@ def _aplicar_plano(item: OcorrenciaItem, acoes_raw, user) -> None:
         item.prazo = min(item.prazo, proximo) if item.prazo else proximo
     if aberta and any(p.vencida for p in item.plano):
         item.vencida = True
+
+
+def _registrar_mencoes(autor, key: str, obj, comentario, ids) -> tuple[list, list]:
+    """Grava as citações (@nome) do comentário. Só avisa quem tem acesso à ocorrência e cujo "@nome" está no texto."""
+    from django.contrib.auth import get_user_model
+    from shared.models import MencaoComentario
+
+    ids = [int(i) for i in dict.fromkeys(ids) if str(i).isdigit()]
+    if not ids:
+        return [], []
+    orig = ORIGENS[key]
+    texto = comentario.texto.casefold()
+    citados, sem_acesso = [], []
+    for u in get_user_model().objects.filter(pk__in=ids, is_active=True).exclude(pk=autor.pk):
+        if f"@{_nome_user(u)}".casefold() not in texto:
+            continue  # a citação foi apagada do texto
+        if orig.base_qs(u).filter(pk=obj.pk).exists():
+            MencaoComentario.objects.get_or_create(comentario=comentario, usuario=u)
+            citados.append(u)
+        else:
+            sem_acesso.append(u)
+    return citados, sem_acesso
 
 
 def _data_valida(bruto):
@@ -875,9 +898,15 @@ def _executar_plano(user, key: str, obj, acao: str, dados: dict) -> ResultadoAca
         alvo = A.objects.filter(pk=aid, origem=key, ocorrencia_id=obj.pk).first() if aid.isdigit() else None
         if alvo is None:
             return ResultadoAcao(False, "Ação não encontrada.")
-        ComentarioAcao.objects.create(acao=alvo, autor=user, texto=texto)
-        _invalidar_usuarios(*_users_dos(alvo.responsaveis.select_related('user_django')))
-        return ResultadoAcao(True, "Comentário registrado.")
+        com = ComentarioAcao.objects.create(acao=alvo, autor=user, texto=texto)
+        citados, sem_acesso = _registrar_mencoes(user, key, obj, com, dados.get("mencoes") or [])
+        _invalidar_usuarios(*_users_dos(alvo.responsaveis.select_related('user_django')), *citados)
+        msg = "Comentário registrado."
+        if citados:
+            msg += f" Citou: {', '.join(_nome_user(u) for u in citados)}."
+        if sem_acesso:
+            msg += f" Sem acesso à ocorrência (não avisados): {', '.join(_nome_user(u) for u in sem_acesso)}."
+        return ResultadoAcao(True, msg)
     a = A.objects.filter(pk=aid, origem=key, ocorrencia_id=obj.pk, status=A.ABERTA).first() if aid.isdigit() else None
     if a is None:
         return ResultadoAcao(False, "Ação não encontrada ou já encerrada.")
@@ -933,7 +962,7 @@ def plano_json(user, key: str, pk: int) -> Optional[dict]:
     if not visiveis.filter(pk=pk).exists():
         return None
     aberta = visiveis.filter(orig.aberta_q(), pk=pk).exists()
-    raws = list(A.objects.filter(origem=key, ocorrencia_id=pk).prefetch_related("responsaveis", "comentarios__autor")
+    raws = list(A.objects.filter(origem=key, ocorrencia_id=pk).prefetch_related("responsaveis", "comentarios__autor", "comentarios__mencoes__usuario")
                 .select_related("criado_por", "encerrada_por"))
     return {
         "aberta": aberta,
@@ -1033,7 +1062,7 @@ def listar_ocorrencias(user: Any, status: str = "abertas", origem: str = "") -> 
             lote = orig.facetas_lote(objs)
             planos: dict[int, list] = {}
             for a in AcaoOcorrencia.objects.filter(origem=key, ocorrencia_id__in=[o.pk for o in objs]).select_related(
-                    "criado_por", "encerrada_por").prefetch_related("responsaveis", "comentarios__autor"):
+                    "criado_por", "encerrada_por").prefetch_related("responsaveis", "comentarios__autor", "comentarios__mencoes__usuario"):
                 planos.setdefault(a.ocorrencia_id, []).append(a)
             for obj in objs:
                 item = orig.to_item(obj, user, mine_ids)
@@ -1141,6 +1170,20 @@ def _propagar_para_unificadas(user, orig: _Origem, visiveis, principal, acao: st
         except Exception:
             continue
     return f" {feitas} ocorrência(s) unificada(s) acompanharam." if feitas else ""
+
+
+def marcar_mencoes_lidas(user: Any, uid: str) -> None:
+    """Dá baixa nos alertas de citação do usuário na ocorrência `uid` ("origem:pk")."""
+    from shared.models import MencaoComentario
+
+    key, _, pk = (uid or "").partition(":")
+    if not pk.isdigit():
+        return
+    n = MencaoComentario.objects.filter(
+        usuario=user, lida_em__isnull=True, comentario__acao__origem=key, comentario__acao__ocorrencia_id=int(pk)
+    ).update(lida_em=timezone.now())
+    if n:
+        _invalidar_usuarios(user)
 
 
 def unificar(user: Any, key: str, principal_pk: int, outros_pks) -> ResultadoAcao:

@@ -11,6 +11,9 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Central de Ocorrências — citações com @)
+- Nos **comentários do plano de ação**, digitar `@` abre a busca de pessoas; a pessoa citada aparece em destaque no comentário e recebe um **alerta no sino** ("Fulano citou você em uma ocorrência"). O alerta some quando ela abre a ocorrência. Só é avisado quem tem acesso à ocorrência (os demais são informados ao autor). Migração `shared 0012`.
+
 ### ✨ Adicionado (Central de Ocorrências — unificar ocorrências)
 - **Unificar ocorrências** da mesma origem (ex.: várias de Metrologia sobre a mesma solicitação): marque as ocorrências em aberto nos cards, clique em *Unificar* na barra inferior e escolha a **principal**. As demais saem da lista e são atendidas pelo plano de ação da principal.
 - As ações em aberto das unificadas são movidas para a principal; uma nova ação passa a valer para todas, e **encerrar/resolver/reabrir a principal acompanha as unificadas**. A principal mostra o selo "Atende a N ocorrências" e a lista das unificadas no detalhe, com botão **Separar** para desfazer. Nada é apagado.

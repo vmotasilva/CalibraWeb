@@ -382,6 +382,35 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
     except Exception:
         pass
 
+    # 4.2 CITAÇÕES (@) EM COMENTÁRIOS DE OCORRÊNCIAS (somem quando a pessoa abre a ocorrência)
+    try:
+        from shared.models import MencaoComentario
+
+        for m in (MencaoComentario.objects.filter(usuario=user, lida_em__isnull=True)
+                  .select_related("comentario__acao", "comentario__autor").order_by("-criado_em")[:50]):
+            c = m.comentario
+            try:
+                quem = c.autor.colaborador.nome_completo
+            except Exception:
+                quem = ""
+            quem = quem or (c.autor.get_full_name() or c.autor.get_username()) if c.autor_id else "Alguém"
+            items.append(
+                InboxItem(
+                    id=f"mencao_ocorrencia_{m.id}",
+                    title=f"{quem} citou você em uma ocorrência",
+                    description=c.texto[:140],
+                    module="Ocorrências",
+                    icon="bi-at",
+                    url=reverse("ocorrencias_central") + f"?aba=abertas&origem={c.acao.origem}&abrir={c.acao.origem}:{c.acao.ocorrencia_id}",
+                    action_text="Ver",
+                    date=m.criado_em.date(),
+                    is_urgent=True,
+                    sub_type="Citações",
+                )
+            )
+    except Exception:
+        pass
+
     # =========================================================================
     # 5. TREINAMENTOS (Eficácia, Demandas por Liderança e Instrutor)
     # =========================================================================
