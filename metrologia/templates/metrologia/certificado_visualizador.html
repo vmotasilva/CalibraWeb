@@ -7,7 +7,7 @@
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <a href="{% if voltar %}{{ voltar }}{% else %}{% url 'detalhe_instrumento' instrumento.id %}{% endif %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Voltar</a>
     <h5 class="mb-0 ms-2"><i class="bi bi-file-earmark-pdf text-danger"></i> Certificado {{ historico.numero_certificado }} <span class="text-muted fs-6">· {{ instrumento.tag }} - {{ instrumento.descricao }}</span></h5>
-    {% if historico.certificado_carimbado %}<span class="badge bg-success"><i class="bi bi-patch-check"></i> Analisado / carimbado</span>{% else %}<span class="badge bg-secondary">Sem carimbo</span>{% endif %}
+    {% if historico.carimbo_fisico %}<span class="badge bg-success"><i class="bi bi-patch-check"></i> Carimbo físico aplicado</span>{% elif historico.certificado_carimbado %}<span class="badge bg-success"><i class="bi bi-patch-check"></i> Analisado / carimbado</span>{% else %}<span class="badge bg-secondary">Sem carimbo</span>{% endif %}
     <div class="ms-auto d-flex gap-2">
       <button type="button" class="btn btn-outline-secondary btn-sm" onclick="copiarLinkCert(this)" title="Copia o endereço desta visualização"><i class="bi bi-link-45deg"></i> Copiar link</button>
       {% if pode_baixar %}<a class="btn btn-outline-success btn-sm" href="{% url 'download_certificado' historico.id %}?tipo={{ tipo }}"><i class="bi bi-download"></i> Baixar</a>{% endif %}
@@ -45,6 +45,31 @@
           </form>
         </div>
       </div>
+      <div class="card shadow-sm mb-3 {% if historico.carimbo_fisico %}border-success{% endif %}">
+        <div class="card-header py-2 fw-bold small {% if historico.carimbo_fisico %}bg-success-subtle{% endif %}"><i class="bi bi-patch-check"></i> Carimbo físico</div>
+        <div class="card-body">
+          {% if historico.carimbo_fisico %}
+          <p class="small mb-2"><i class="bi bi-check-circle-fill text-success"></i> <strong>Carimbo físico aplicado.</strong> O certificado foi analisado e carimbado fisicamente antes do upload; o carimbo digital não é necessário.</p>
+          <form method="post" action="{% url 'marcar_carimbo_fisico_certificado' historico.id %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <input type="hidden" name="carimbo_fisico" value="0">
+            <button type="submit" class="btn btn-outline-secondary btn-sm w-100" onclick="return confirm('Desmarcar o carimbo físico?')"><i class="bi bi-x-circle"></i> Desmarcar carimbo físico</button>
+          </form>
+          {% elif historico.certificado_carimbado %}
+          <p class="small text-muted mb-0">Já possui carimbo digital. Remova-o para registrar o carimbo físico.</p>
+          {% else %}
+          <p class="small text-muted mb-2">Use quando o instrumento já foi analisado e carimbado fisicamente antes do upload. Dispensa o carimbo digital.</p>
+          <form method="post" action="{% url 'marcar_carimbo_fisico_certificado' historico.id %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <input type="hidden" name="carimbo_fisico" value="1">
+            <button type="submit" class="btn btn-success btn-sm w-100"><i class="bi bi-patch-check"></i> Carimbo físico aplicado</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% if not historico.carimbo_fisico %}
       <div class="card shadow-sm border-warning">
         <div class="card-header py-2 fw-bold small bg-warning-subtle"><i class="bi bi-stamp"></i> Carimbo de validação</div>
         <div class="card-body">
@@ -68,6 +93,7 @@
           </form>
         </div>
       </div>
+      {% endif %}
       {% endif %}
     </div>
   </div>

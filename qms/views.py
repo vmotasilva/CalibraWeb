@@ -498,6 +498,7 @@ def anexar_certificado_historico_view(request, historico_id):
             # novo anexo substitui o atual e zera o carimbo anterior (precisa carimbar de novo)
             historico.certificado_carimbado = None
             historico.certificado_validado = False
+            historico.carimbo_fisico = False
             historico.save()
             messages.success(request, 'Certificado anexado com sucesso.')
         else:
@@ -681,6 +682,10 @@ def aplicar_carimbo_certificado_view(request, historico_id):
             logger.info(f"✅ Stamp coordinates (from frontend): x={stamp_x}, y={stamp_y}")
             logger.info(f"📐 Frontend measured PDF dimensions: {frontend_pdf_width}x{frontend_pdf_height}")
             
+            if historico.carimbo_fisico:
+                messages.warning(request, 'Carimbo físico já aplicado: o carimbo digital não é necessário. Desmarque o carimbo físico para carimbar digitalmente.')
+                return _voltar_carimbo(request, historico_id)
+
             if not historico.certificado and not historico.certificado_carimbado:
                 logger.warning(f"⚠️  No certificate available for historico {historico_id}")
                 messages.error(request, 'Nenhum certificado disponível para carimbar.')
@@ -837,6 +842,24 @@ def aplicar_carimbo_certificado_view(request, historico_id):
 
 
 @login_required
+def marcar_carimbo_fisico_certificado_view(request, historico_id):
+    """Marca/desmarca "Carimbo físico aplicado": o certificado já foi analisado e carimbado
+    fisicamente antes do upload, o que dispensa o carimbo digital."""
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    if request.method == 'POST':
+        marcar = request.POST.get('carimbo_fisico') == '1'
+        if marcar and historico.certificado_carimbado:
+            messages.warning(request, 'Este certificado já possui carimbo digital; remova-o antes de marcar o carimbo físico.')
+        else:
+            historico.carimbo_fisico = marcar
+            historico.certificado_validado = marcar or bool(historico.certificado_carimbado)
+            historico.save(update_fields=['carimbo_fisico', 'certificado_validado'])
+            messages.success(request, 'Carimbo físico registrado: o carimbo digital não é necessário.' if marcar
+                             else 'Carimbo físico desmarcado.')
+    return _voltar_carimbo(request, historico_id)
+
+
+@login_required
 def remover_carimbo_certificado_view(request, historico_id):
     """Remove the stamped certificate to allow re-stamping."""
     import os
@@ -867,7 +890,7 @@ def remover_carimbo_certificado_view(request, historico_id):
             
             # Clear the database field
             historico.certificado_carimbado.delete()
-            historico.certificado_validado = False
+            historico.certificado_validado = bool(historico.carimbo_fisico)
             historico.save()
             
             logger.info(f"✅ Stamped certificate removed for historico {historico_id}")

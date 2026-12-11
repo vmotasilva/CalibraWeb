@@ -684,6 +684,10 @@ class HistoricoCalibracao(models.Model):
     link_certificado = models.URLField(max_length=500, null=True, blank=True, verbose_name="Link Externo do Certificado")
     certificado_validado = models.BooleanField(default=False)
     certificado_carimbado = models.FileField(upload_to="certificados/carimbados/", null=True, blank=True)
+    carimbo_fisico = models.BooleanField(
+        default=False, verbose_name="Carimbo físico aplicado",
+        help_text="O certificado já foi analisado e carimbado fisicamente antes do upload; dispensa o carimbo digital.",
+    )
     
     RESULTADO_CHOICES = [
         ("APROVADO_SEM_CORRECAO", "Aprovado sem correção"),

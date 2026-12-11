@@ -350,7 +350,7 @@
                                             </a>
                                         {% elif item.certificado %}
                                             <a href="{% url 'visualizar_certificado' item.id %}" class="fw-semibold text-primary text-decoration-none" title="Visualizar o certificado no sistema{% if item.certificado_carimbado %} (carimbado){% endif %}">
-                                                {{ item.numero_certificado }} <i class="bi bi-file-earmark-pdf small ms-0.5"></i>{% if item.certificado_carimbado %} <i class="bi bi-patch-check-fill text-success small" title="Analisado / carimbado"></i>{% endif %}
+                                                {{ item.numero_certificado }} <i class="bi bi-file-earmark-pdf small ms-0.5"></i>{% if item.certificado_carimbado or item.carimbo_fisico %} <i class="bi bi-patch-check-fill text-success small" title="{% if item.carimbo_fisico %}Carimbo físico aplicado{% else %}Analisado / carimbado{% endif %}"></i>{% endif %}
                                             </a>
                                         {% else %}
                                             <small class="text-dark">{{ item.numero_certificado }}</small>

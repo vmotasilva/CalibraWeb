@@ -1836,6 +1836,7 @@ def aplicar_edicao_historico_modal(request, hist):
         hist.certificado = request.FILES['certificado']
         hist.certificado_carimbado = None      # novo anexo substitui o atual e zera o carimbo
         hist.certificado_validado = False
+        hist.carimbo_fisico = False
     hist.save()
 
     aplicar_padroes_historico(request, hist)
