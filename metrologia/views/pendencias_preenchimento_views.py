@@ -74,7 +74,8 @@ def pendencias_preenchimento_view(request):
             if not sel:
                 raise svc.ErroPreenchimento('Selecione ao menos uma linha.')
             n = svc.marcar_nao_atende(tipo, sel, request.POST.get('justificativa'),
-                                      request.POST.get('resultado_encontrado'))
+                                      request.POST.get('resultado_encontrado'),
+                                      request.POST.get('tipo_rejeicao', 'RESTRICAO'))
             messages.success(request, f'{n} faixa(s) marcada(s) como "não atende".')
         except svc.ErroPreenchimento as exc:
             messages.error(request, str(exc))

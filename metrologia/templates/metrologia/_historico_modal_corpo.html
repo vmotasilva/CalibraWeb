@@ -104,11 +104,11 @@
                         </td>
                         <td class="p-1">
                             <input type="number" step="0.0001" id="erro_faixa_{{ rf.id }}" name="erro_faixa_{{ rf.id }}" data-rfid="{{ rf.id }}" data-field="erro"
-                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.erro|stringformat:'.4f'|default:'' }}" placeholder="0.0000" {% if rf.rejeitada %}disabled{% endif %}>
+                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.erro|stringformat:'.4f'|default:'' }}" placeholder="0.0000">
                         </td>
                         <td class="p-1">
                             <input type="number" step="0.0001" min="0" id="incerteza_faixa_{{ rf.id }}" name="incerteza_faixa_{{ rf.id }}" data-rfid="{{ rf.id }}" data-field="incerteza"
-                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.incerteza|stringformat:'.4f'|default:'' }}" placeholder="0.0000" {% if rf.rejeitada %}disabled{% endif %}>
+                                class="form-control form-control-sm text-center fw-bold border-primary campo-eme" value="{{ rf.incerteza|stringformat:'.4f'|default:'' }}" placeholder="0.0000">
                         </td>
                         <td class="fw-bold text-secondary clickable-calculo" id="eme_display_{{ rf.id }}" data-rfid="{{ rf.id }}"
                             data-tol="{{ rf.tolerancia|default:rf.faixa.tolerancia_mais_menos|default:'' }}" style="cursor: pointer;">{% if rf.eme %}{{ rf.eme|stringformat:'.4f' }}{% else %}-{% endif %}</td>
@@ -127,6 +127,11 @@
                     </tr>
                     <tr class="table-danger" id="rf_det_{{ rf.id }}" {% if not rf.rejeitada %}style="display:none"{% endif %}>
                         <td colspan="8" class="text-start p-2">
+                            <div class="d-flex flex-wrap gap-3 align-items-center mb-2 small">
+                                <span class="fw-bold text-muted">Consequência:</span>
+                                <label class="mb-0"><input class="form-check-input me-1" type="radio" name="tipo_rejeicao_{{ rf.id }}" value="RESTRICAO" {% if rf.tipo_rejeicao != 'REPROVACAO' %}checked{% endif %}><strong>Restrição</strong> <span class="text-muted">— impede o uso apenas nesta faixa de atuação</span></label>
+                                <label class="mb-0"><input class="form-check-input me-1" type="radio" name="tipo_rejeicao_{{ rf.id }}" value="REPROVACAO" {% if rf.tipo_rejeicao == 'REPROVACAO' %}checked{% endif %}><strong class="text-danger">Reprovação</strong> <span class="text-muted">— impede o uso do instrumento e reprova o certificado</span></label>
+                            </div>
                             <div class="row g-2">
                                 <div class="col-md-5">
                                     <label class="form-label small text-muted mb-0 fw-bold">Faixa solicitada: <span class="text-dark">{{ rf.valor_minimo|floatformat:"-4" }} a {{ rf.valor_maximo|floatformat:"-4" }} {{ rf.faixa.unidade.nome|default:"" }}</span> &mdash; resultado encontrado no certificado</label>

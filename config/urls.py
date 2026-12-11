@@ -28,7 +28,7 @@ from qms.views import (
     get_certificado_bytes_view, certificado_publico_view, debug_certificado_view, atualizar_datas_calibracao_view,
     editar_historico_calibracao_view,
     anexar_certificado_historico_view, remover_certificado_historico_view, aplicar_carimbo_certificado_view,
-    remover_carimbo_certificado_view, marcar_carimbo_fisico_certificado_view, remover_arquivo_padrao_view, download_arquivo_padrao_view,
+    remover_carimbo_certificado_view, marcar_carimbo_fisico_certificado_view, rotacionar_certificado_view, remover_arquivo_padrao_view, download_arquivo_padrao_view,
     imp_colab_view, imp_hierarquia_view, imp_ferias_view, novo_instrumento_view, substituir_instrumento_view,
     listar_substitucoes_view
 )
@@ -215,6 +215,7 @@ urlpatterns = [
     path("metrologia/historico/<int:historico_id>/remover-certificado/", remover_certificado_historico_view, name="remover_certificado_historico"),
     path("metrologia/historico/<int:historico_id>/aplicar-carimbo/", aplicar_carimbo_certificado_view, name="aplicar_carimbo_certificado"),
     path("metrologia/historico/<int:historico_id>/remover-carimbo/", remover_carimbo_certificado_view, name="remover_carimbo_certificado"),
+    path("metrologia/historico/<int:historico_id>/rotacionar-certificado/", rotacionar_certificado_view, name="rotacionar_certificado"),
     path("metrologia/historico/<int:historico_id>/carimbo-fisico/", marcar_carimbo_fisico_certificado_view, name="marcar_carimbo_fisico_certificado"),
     path("metrologia/arquivo-padrao/<int:arquivo_id>/remover/", remover_arquivo_padrao_view, name="remover_arquivo_padrao"),
     path("metrologia/arquivo-padrao/<int:arquivo_id>/download/", download_arquivo_padrao_view, name="download_arquivo_padrao"),

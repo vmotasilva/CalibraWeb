@@ -267,7 +267,7 @@ def salvar(tipo, pk, valor):
 TIPOS_NAO_ATENDE = ('erro', 'incerteza')
 
 
-def marcar_nao_atende(tipo, pks, justificativa, resultado_encontrado=''):
+def marcar_nao_atende(tipo, pks, justificativa, resultado_encontrado='', tipo_rejeicao='RESTRICAO'):
     """Marca em lote as faixas pendentes (erro/incerteza) como 'não atende' o certificado, com a
     justificativa informada. Só mexe em registros que ainda estão na lista de pendências."""
     justificativa = (justificativa or '').strip()
@@ -275,11 +275,18 @@ def marcar_nao_atende(tipo, pks, justificativa, resultado_encontrado=''):
         raise ErroPreenchimento('Esta ação vale só para Erro e Incerteza.')
     if not justificativa:
         raise ErroPreenchimento('Informe a justificativa para marcar como "não atende".')
+    if tipo_rejeicao not in ('RESTRICAO', 'REPROVACAO'):
+        tipo_rejeicao = 'RESTRICAO'
     pks = [int(p) for p in pks]
     alvo = queryset(tipo, incluir_inativos=True, so_ultima=False).filter(pk__in=pks)
-    return alvo.update(rejeitada=True, erro=None, incerteza=None, eme=None,
+    hist_ids = list(alvo.values_list('historico_id', flat=True).distinct())
+    n = alvo.update(rejeitada=True, tipo_rejeicao=tipo_rejeicao,
                        justificativa_rejeicao=justificativa,
                        resultado_encontrado=(resultado_encontrado or '').strip()[:300])
+    if tipo_rejeicao == 'REPROVACAO' and hist_ids:  # reprovação: o certificado inteiro fica reprovado
+        from metrologia.models import HistoricoCalibracao
+        HistoricoCalibracao.objects.filter(pk__in=hist_ids).update(resultado='REPROVADO')
+    return n
 
 
 TIPOS_COM_UPLOAD = ('anexo_certificado', 'anexo_padrao')

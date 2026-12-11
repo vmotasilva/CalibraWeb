@@ -479,6 +479,14 @@ class ResultadoFaixaCalibracao(models.Model):
         max_length=300, blank=True, default='', verbose_name="Resultado encontrado no certificado",
         help_text="O que o certificado trouxe, comparado com o intervalo da faixa em que deveria estar.")
     justificativa_rejeicao = models.TextField(blank=True, default='', verbose_name="Justificativa da rejeição")
+    TIPO_REJEICAO_CHOICES = [
+        ('RESTRICAO', 'Restrição (impede o uso só nesta faixa)'),
+        ('REPROVACAO', 'Reprovação (impede o uso do instrumento; certificado reprovado)'),
+    ]
+    tipo_rejeicao = models.CharField(
+        max_length=12, choices=TIPO_REJEICAO_CHOICES, default='RESTRICAO', blank=True,
+        verbose_name="Tipo de não atendimento",
+        help_text="Restrição: veda o uso apenas nesta faixa. Reprovação: reprova o certificado e veda o uso do instrumento.")
 
     # Dados de Calibração
     erro = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)

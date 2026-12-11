@@ -146,10 +146,14 @@
                     {% if tag %}<a href="?tipo={{ tipo }}&{{ qs_url }}" class="btn btn-sm btn-link">limpar</a>{% endif %}
                 </div>
                 <div class="small fw-bold text-danger mb-1">Certificado não atende a faixa de trabalho (em lote)</div>
+                <div class="d-flex flex-wrap gap-3 mb-2 small">
+                    <label class="mb-0"><input class="form-check-input me-1" type="radio" name="tipo_rejeicao" value="RESTRICAO" checked><strong>Restrição</strong> <span class="text-muted">— impede o uso só nesta faixa</span></label>
+                    <label class="mb-0"><input class="form-check-input me-1" type="radio" name="tipo_rejeicao" value="REPROVACAO"><strong class="text-danger">Reprovação</strong> <span class="text-muted">— impede o uso do instrumento e reprova o certificado</span></label>
+                </div>
                 <div class="row g-2">
                     <div class="col-md-4"><input name="resultado_encontrado" maxlength="300" class="form-control form-control-sm" placeholder="Resultado encontrado x faixa esperada (opcional)"></div>
                     <div class="col-md-6"><input name="justificativa" class="form-control form-control-sm" placeholder="Justificativa (obrigatória)"></div>
-                    <div class="col-md-2"><button name="acao" value="nao_atende" class="btn btn-sm btn-danger w-100" onclick="return confirm('Marcar as linhas selecionadas como NÃO ATENDE? Erro e incerteza dessas faixas deixam de ser exigidos.')">Marcar selecionadas</button></div>
+                    <div class="col-md-2"><button name="acao" value="nao_atende" class="btn btn-sm btn-danger w-100" onclick="return confirm('Marcar as linhas selecionadas como NÃO ATENDE? Erro e incerteza dessas faixas deixam de ser exigidos (valores já digitados são mantidos).')">Marcar selecionadas</button></div>
                 </div>
                 <small class="text-muted">Marque as linhas na primeira coluna. As evidências em arquivo podem ser anexadas depois, no registro de cada calibração.</small>
             </div>
