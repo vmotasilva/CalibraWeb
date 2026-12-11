@@ -728,3 +728,56 @@ class UnificacaoDeOcorrenciasTests(TestCase):
         r = self.client.post(reverse("ocorrencias_separar"), {"uid": f"metrologia:{self.m2.pk}", "principal": f"metrologia:{self.m1.pk}"})
         self.assertEqual(r.status_code, 302)
         self.assertEqual(UnificacaoOcorrencia.objects.count(), 0)
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class CitacoesEmComentariosTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        U = get_user_model()
+        self.admin = U.objects.create_user("admin", password="x", is_superuser=True, is_staff=True)
+        self.ana = U.objects.create_user("ana", password="x", is_superuser=True, is_staff=True)
+        self.sem = U.objects.create_user("semacesso", password="x")
+        self.c_admin, self.c_ana = colab(self.admin, "Admin Silva"), colab(self.ana, "Ana Souza")
+        colab(self.sem, "Sem Acesso")
+        self.oc = OcorrenciaLaboratorio.objects.create(assunto="Falha", detalhamento="d", criado_por=self.admin)
+        self.uid = f"laboratorio:{self.oc.pk}"
+        central.executar_acao(self.admin, self.uid, "nova_acao", {"texto": "Agir", "responsavel": str(self.c_admin.pk)})
+        from shared.models import AcaoOcorrencia
+        self.acao = AcaoOcorrencia.objects.get()
+
+    def _comentar(self, texto, mencoes):
+        return central.executar_acao(self.admin, self.uid, "comentar_acao",
+                                     {"texto": texto, "acao_id": self.acao.pk, "mencoes": [str(m) for m in mencoes]})
+
+    def _alertas(self, user):
+        from shared.inbox import get_user_inbox_items
+        return [i for i in get_user_inbox_items(user) if i.id.startswith("mencao_ocorrencia_")]
+
+    def test_citacao_gera_alerta_e_some_ao_abrir_a_ocorrencia(self):
+        r = self._comentar("@Ana Souza veja isto", [self.ana.pk])
+        self.assertTrue(r.ok)
+        self.assertIn("Citou: Ana Souza", r.msg)
+        alertas = self._alertas(self.ana)
+        self.assertEqual(len(alertas), 1)
+        self.assertIn("Admin Silva citou você", alertas[0].title)
+        self.assertIn(f"abrir={self.uid}", alertas[0].url)
+        self.assertEqual(self._alertas(self.admin), [])
+        self.client.force_login(self.ana)
+        self.assertEqual(self.client.get(reverse("ocorrencias_central"), {"aba": "abertas", "abrir": self.uid}).status_code, 200)
+        self.assertEqual(self._alertas(self.ana), [])
+
+    def test_quem_nao_tem_acesso_nao_e_avisado_e_citacao_apagada_do_texto_e_ignorada(self):
+        r = self._comentar("@Sem Acesso olha", [self.sem.pk])
+        self.assertTrue(r.ok)
+        self.assertIn("Sem acesso", r.msg)
+        self.assertEqual(self._alertas(self.sem), [])
+        self._comentar("sem citar ninguém", [self.ana.pk])  # id enviado, mas "@Ana Souza" não está no texto
+        self.assertEqual(self._alertas(self.ana), [])
+        self._comentar("@Admin Silva eu mesmo", [self.admin.pk])  # não cita a si mesmo
+        self.assertEqual(self._alertas(self.admin), [])
+
+    def test_plano_json_traz_as_mencoes_do_comentario(self):
+        self._comentar("@Ana Souza veja", [self.ana.pk])
+        plano = central.plano_json(self.admin, "laboratorio", self.oc.pk)
+        self.assertEqual(plano["acoes"][0]["comentarios"][0]["mencoes"], ["Ana Souza"])

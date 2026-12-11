@@ -42,6 +42,7 @@
             '.pa-picker{position:relative}' +
             '.pa-coment-lista{border-left:3px solid #dee2e6;padding-left:8px;margin-bottom:6px;font-size:.85rem}' +
             '.pa-coment-item+.pa-coment-item{margin-top:6px}' +
+            '.pa-mencao{background:#e0e7ff;color:#1e3a8a;border-radius:4px;padding:0 3px;font-weight:600}' +
             '.pa-picker .pa-box{display:flex;flex-wrap:wrap;gap:4px;align-items:center;border:1px solid #ced4da;border-radius:6px;padding:4px 6px;background:#fff;min-height:38px}' +
             '.pa-picker .pa-box:focus-within{border-color:#86b7fe;box-shadow:0 0 0 .2rem rgba(13,110,253,.15)}' +
             '.pa-picker input.pa-q{border:0;outline:0;flex:1 1 140px;min-width:120px;padding:2px 4px;font-size:.9rem;background:transparent}' +
@@ -179,6 +180,7 @@
             corpo.append('texto', (form.querySelector('[name=texto]') || {value: ''}).value);
             var prazo = form.querySelector('[name=prazo]');
             if (prazo) corpo.append('prazo', prazo.value);
+            if (form._mencoes) form._mencoes().forEach(function (id) { corpo.append('mencoes', id); });
             if (pickerResp) pickerResp.values().forEach(function (id) { corpo.append('responsaveis', id); });
             var btn = form.querySelector('button[type=submit]'); if (btn) btn.disabled = true;
             chamar(BASE + 'api/plano/acao/', corpo).then(function (r) {
@@ -225,6 +227,81 @@
             return form;
         }
 
+        // Texto do comentário com as pessoas citadas (@Nome) em destaque.
+        function comTexto(c) {
+            var caixa = h('div', {style: 'white-space:pre-line'});
+            var restante = c.texto || '';
+            var alvos = (c.mencoes || []).map(function (n) { return '@' + n; });
+            while (restante) {
+                var achado = null, pos = -1;
+                alvos.forEach(function (t) {
+                    var i = restante.toLowerCase().indexOf(t.toLowerCase());
+                    if (i >= 0 && (pos < 0 || i < pos)) { pos = i; achado = t; }
+                });
+                if (pos < 0) { caixa.appendChild(document.createTextNode(restante)); break; }
+                if (pos) caixa.appendChild(document.createTextNode(restante.slice(0, pos)));
+                caixa.appendChild(h('span', {class: 'pa-mencao', text: restante.slice(pos, pos + achado.length)}));
+                restante = restante.slice(pos + achado.length);
+            }
+            return caixa;
+        }
+
+        // Digitar "@" no comentário abre a busca de pessoas; a escolhida é citada e recebe um alerta.
+        function mencionar(ta) {
+            var menu = h('div', {class: 'pa-list', role: 'listbox'});
+            var raiz = h('div', {class: 'pa-picker'}, ta, menu);
+            var citados = {}, timer = null, seq = 0, ativo = -1, itens = [], inicio = -1;
+            function fechar() { menu.classList.remove('aberto'); ativo = -1; }
+            function consulta() {
+                var antes = ta.value.slice(0, ta.selectionStart);
+                var m = /(?:^|\s)@([^@\n]{0,30})$/.exec(antes);
+                if (!m) { inicio = -1; return null; }
+                inicio = antes.length - m[1].length - 1;
+                return m[1];
+            }
+            function mostrar() {
+                menu.replaceChildren();
+                if (!itens.length) menu.appendChild(h('div', {class: 'pa-vazio', text: 'Nenhuma pessoa encontrada.'}));
+                itens.forEach(function (r, i) {
+                    menu.appendChild(h('div', {class: 'pa-item' + (i === ativo ? ' ativo' : ''), role: 'option',
+                        onmousedown: function (e) { e.preventDefault(); escolher(r); }},
+                        h('strong', {text: r.nome}), r.usuario ? h('span', {class: 'text-muted ms-2', text: r.usuario}) : null));
+                });
+                menu.classList.add('aberto');
+            }
+            function buscar() {
+                var q = consulta();
+                if (q === null) { fechar(); return; }
+                var minha = ++seq;
+                fetch(BASE + 'api/usuarios/?modo=usuario&q=' + encodeURIComponent(q.trim()), {credentials: 'same-origin'})
+                    .then(function (r) { return r.json(); })
+                    .then(function (j) { if (minha !== seq) return; itens = j.results || []; ativo = itens.length ? 0 : -1; mostrar(); })
+                    .catch(fechar);
+            }
+            function escolher(u) {
+                var fim = ta.selectionStart;
+                ta.value = ta.value.slice(0, inicio) + '@' + u.nome + ' ' + ta.value.slice(fim);
+                var cursor = inicio + u.nome.length + 2;
+                ta.setSelectionRange(cursor, cursor);
+                citados[u.id] = u.nome;
+                fechar(); ta.focus();
+            }
+            ta.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(buscar, 200); });
+            ta.addEventListener('blur', function () { setTimeout(fechar, 120); });
+            ta.addEventListener('keydown', function (e) {
+                if (!menu.classList.contains('aberto')) return;
+                if (e.key === 'ArrowDown') { e.preventDefault(); ativo = Math.min(ativo + 1, itens.length - 1); mostrar(); }
+                else if (e.key === 'ArrowUp') { e.preventDefault(); ativo = Math.max(ativo - 1, 0); mostrar(); }
+                else if (e.key === 'Enter' || e.key === 'Tab') { if (itens[ativo]) { e.preventDefault(); escolher(itens[ativo]); } }
+                else if (e.key === 'Escape') { e.stopPropagation(); fechar(); }
+            });
+            raiz._ids = function () {  // só quem ainda está citado no texto
+                var t = ta.value.toLowerCase();
+                return Object.keys(citados).filter(function (id) { return t.indexOf('@' + citados[id].toLowerCase()) >= 0; });
+            };
+            return raiz;
+        }
+
         function comentarios(a) {
             var caixa = h('div', {class: 'pa-coment mt-2'});
             var lista = a.comentarios || [];
@@ -233,7 +310,7 @@
                 lista.forEach(function (c) {
                     corpo.appendChild(h('div', {class: 'pa-coment-item'},
                         h('span', {class: 'text-muted', text: c.quando + ' · '}), h('strong', {text: c.autor}),
-                        h('div', {style: 'white-space:pre-line', text: c.texto})));
+                        comTexto(c)));
                 });
                 caixa.appendChild(corpo);
             }
@@ -246,10 +323,12 @@
             var erro = h('div', {class: 'pa-erro text-danger small'});
             var texto = h('textarea', {name: 'texto', class: 'form-control form-control-sm', rows: 2, required: true,
                                        placeholder: 'Escreva uma tratativa, dúvida ou resposta…'});
-            var form = h('form', {class: 'mt-1'}, texto, erro,
+            var campo = mencionar(texto);
+            var form = h('form', {class: 'mt-1'}, campo, h('div', {class: 'small text-muted'}, 'Digite @ para citar alguém: a pessoa recebe um alerta.'), erro,
                 h('div', {class: 'd-flex gap-2 justify-content-end mt-1'},
                     h('button', {type: 'button', class: 'btn btn-sm btn-light', onclick: function () { delete comentando[a.id]; desenhar(); }}, 'Fechar'),
                     h('button', {type: 'submit', class: 'btn btn-sm btn-primary'}, 'Comentar')));
+            form._mencoes = campo._ids;
             form.addEventListener('submit', function (e) { e.preventDefault(); enviar(form, 'comentar_acao', a.id, null); });
             caixa.appendChild(form);
             return caixa;
