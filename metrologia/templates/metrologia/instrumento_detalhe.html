@@ -345,18 +345,15 @@
                                     <td class="fw-bold">{{ item.data_calibracao|date:"d/m/Y" }}</td>
                                     <td>
                                         {% if item.link_certificado or item.certificado or item.certificado_carimbado %}
-                                        <div class="dropdown d-inline-block">
-                                            <a href="#" class="fw-semibold text-primary text-decoration-none js-cert-dd" data-bs-toggle="dropdown" aria-expanded="false" title="Escolher como abrir o certificado">
-                                                {{ item.numero_certificado }}{% if item.link_certificado %} <i class="bi bi-box-arrow-up-right small ms-0.5"></i>{% endif %}{% if item.certificado or item.certificado_carimbado %} <i class="bi bi-file-earmark-pdf small ms-0.5"></i>{% endif %}{% if item.certificado_carimbado or item.carimbo_fisico %} <i class="bi bi-patch-check-fill text-success small" title="{% if item.carimbo_fisico %}Carimbo físico aplicado{% else %}Analisado / carimbado{% endif %}"></i>{% endif %} <i class="bi bi-caret-down-fill small text-muted"></i>
-                                            </a>
-                                            <ul class="dropdown-menu shadow-sm">
-                                                {% if item.link_certificado %}<li><a class="dropdown-item" href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-box-arrow-up-right text-primary me-2"></i>Abrir link externo</a></li>{% endif %}
-                                                {% if item.certificado or item.certificado_carimbado %}
-                                                <li><a class="dropdown-item" href="{% url 'visualizar_certificado' item.id %}"><i class="bi bi-eye text-info me-2"></i>Visualizar no sistema{% if item.certificado_carimbado %} (carimbado){% endif %}</a></li>
-                                                <li><a class="dropdown-item" href="{% url 'get_certificado_bytes' item.id %}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf text-danger me-2"></i>Abrir arquivo anexado (PDF)</a></li>
-                                                {% endif %}
-                                            </ul>
-                                        </div>
+                                        <span class="fw-semibold text-dark me-1">{{ item.numero_certificado }}</span>
+                                        <span class="text-nowrap">
+                                            {% if item.link_certificado %}<a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none me-1" title="Abrir link externo"><i class="bi bi-box-arrow-up-right"></i></a>{% endif %}
+                                            {% if item.certificado or item.certificado_carimbado %}
+                                            <a href="{% url 'visualizar_certificado' item.id %}" class="text-info text-decoration-none me-1" title="Visualizar no sistema{% if item.certificado_carimbado %} (carimbado){% endif %}"><i class="bi bi-eye"></i></a>
+                                            <a href="{% url 'get_certificado_bytes' item.id %}" target="_blank" rel="noopener" class="text-danger text-decoration-none me-1" title="Abrir arquivo anexado (PDF)"><i class="bi bi-file-earmark-pdf"></i></a>
+                                            {% endif %}
+                                            {% if item.certificado_carimbado or item.carimbo_fisico %}<i class="bi bi-patch-check-fill text-success" title="{% if item.carimbo_fisico %}Carimbo físico aplicado{% else %}Analisado / carimbado{% endif %}"></i>{% endif %}
+                                        </span>
                                         {% else %}
                                             <small class="text-dark">{{ item.numero_certificado }}</small>
                                         {% endif %}
@@ -1531,9 +1528,6 @@ function toggleEditOcorrencia(id) {
         });
     });
 })();
-
-document.querySelectorAll('.js-cert-dd').forEach(function (el) {
-    if (window.bootstrap) new bootstrap.Dropdown(el, {popperConfig: {strategy: 'fixed'}});
 });
 </script>
 {% include 'metrologia/_historico_calculo_script.html' %}
