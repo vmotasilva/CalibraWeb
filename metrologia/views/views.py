@@ -845,22 +845,20 @@ def anexar_certificado_historico_view(request, historico_id):
         messages.error(request, "Método inválido.")
         return redirect("detalhe_instrumento", instrumento_id=inst_id)
 
-    if hist.certificado:
-        messages.warning(request, "Este histórico já possui certificado anexado.")
-        return redirect("detalhe_instrumento", instrumento_id=inst_id)
-
-    up = request.FILES.get("certificado_pdf")
+    up = request.FILES.get("certificado") or request.FILES.get("certificado_pdf")
     if not up:
         messages.error(request, "Selecione um arquivo PDF para anexar.")
         return redirect("detalhe_instrumento", instrumento_id=inst_id)
 
     ctype = getattr(up, "content_type", "") or ""
-    if "pdf" not in ctype.lower():
+    if "pdf" not in ctype.lower() and not up.name.lower().endswith(".pdf"):
         messages.error(request, "Arquivo inválido. Envie um PDF.")
         return redirect("detalhe_instrumento", instrumento_id=inst_id)
 
     try:
         filename = f"Cert_{hist.numero_certificado}_{hist.instrumento.tag}.pdf" if hist.instrumento else up.name
+        if hist.certificado:  # substituição (a tela pede confirmação antes)
+            hist.certificado.delete(save=False)
         hist.certificado.save(filename, up, save=True)
         messages.success(request, "Certificado anexado com sucesso!")
     except Exception as e:
