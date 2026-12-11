@@ -128,10 +128,6 @@ function histToggleFaixaRejeitada(rfid) {
     document.getElementById('rf_det_' + rfid).style.display = on ? '' : 'none';
     document.getElementById('rf_row_' + rfid).classList.toggle('table-danger', on);
     document.getElementById('rej_texto_' + rfid).required = on;
-    ['erro_faixa_', 'incerteza_faixa_'].forEach(function (p) {
-        var el = document.getElementById(p + rfid);
-        if (el) { el.disabled = on; if (on) el.value = ''; }
-    });
     // com todas as faixas rejeitadas não há resultado do certificado a escolher
     var row = document.getElementById('rf_row_' + rfid);
     var form = row.closest('form'), crit = form && form.querySelector('select[name="criterio_resultado"]');

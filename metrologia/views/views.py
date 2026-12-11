@@ -1852,14 +1852,17 @@ def aplicar_edicao_historico_modal(request, hist):
             except Exception:
                 return None
         rf.rejeitada = f'rejeitada_faixa_{rf.id}' in post
-        if rf.rejeitada:  # não atende a faixa de trabalho: sem erro/incerteza, com justificativa e evidências
-            rf.erro = rf.incerteza = rf.eme = None
+        # erro/incerteza digitados são sempre preservados, mesmo em faixa que não atende
+        rf.erro = _dec('erro_faixa')
+        rf.incerteza = _dec('incerteza_faixa')
+        if rf.rejeitada:  # não atende a faixa de trabalho: com justificativa, tipo e evidências
             rf.resultado_encontrado = post.get(f'resultado_encontrado_{rf.id}', '').strip()[:300]
             rf.justificativa_rejeicao = post.get(f'justificativa_rejeicao_{rf.id}', '').strip()
+            tipo_rej = post.get(f'tipo_rejeicao_{rf.id}', '')
+            rf.tipo_rejeicao = tipo_rej if tipo_rej in ('RESTRICAO', 'REPROVACAO') else 'RESTRICAO'
         else:
             rf.resultado_encontrado = rf.justificativa_rejeicao = ''
-            rf.erro = _dec('erro_faixa')
-            rf.incerteza = _dec('incerteza_faixa')
+            rf.tipo_rejeicao = 'RESTRICAO'
         rf.save()  # dispara auto-cálculo de EMA, EME e resultado da faixa
         ids_rm = [int(i) for i in post.getlist(f'remover_evidencia_{rf.id}') if i.isdigit()]
         if ids_rm or not rf.rejeitada:
@@ -1870,7 +1873,12 @@ def aplicar_edicao_historico_modal(request, hist):
                 EvidenciaRejeicao.objects.create(historico=hist, resultado_faixa=rf, arquivo=arq, nome=arq.name[:255])
 
     resultados_list = list(hist.resultados_faixa.filter(rejeitada=False).values_list('resultado', flat=True))
-    if resultados_list:
+    reprovacao_por_faixa = hist.resultados_faixa.filter(rejeitada=True, tipo_rejeicao='REPROVACAO').exists()
+    if reprovacao_por_faixa:
+        # faixa que não atende com tipo "reprovação": o certificado inteiro fica reprovado
+        hist.resultado = 'REPROVADO'
+        hist.save(update_fields=['resultado'])
+    elif resultados_list:
         if 'REPROVADO' in resultados_list:
             hist.resultado = 'REPROVADO'
         elif 'APROVADO_COM_CORRECAO' in resultados_list:

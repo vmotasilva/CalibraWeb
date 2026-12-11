@@ -751,6 +751,29 @@ class PendenciasPreenchimentoTests(_Base):
         self.assertFalse(self.r.rejeitada)
         self.assertEqual((self.r.evidencias.count(), self.r.justificativa_rejeicao), (0, ''))
 
+    def test_nao_atende_preserva_erro_incerteza_e_reprovacao_reprova_certificado(self):
+        from django.test import RequestFactory
+        from metrologia.views.views import aplicar_edicao_historico_modal
+        rf = RequestFactory()
+        k = self.r.pk
+        dados = {'data_calibracao': '2026-01-10', f'rejeitada_faixa_{k}': 'on',
+                 f'justificativa_rejeicao_{k}': 'fora da faixa',
+                 f'erro_faixa_{k}': '2,52', f'incerteza_faixa_{k}': '17,2',
+                 f'tipo_rejeicao_{k}': 'RESTRICAO'}
+        aplicar_edicao_historico_modal(rf.post('/x', dados), self.h)
+        self.r.refresh_from_db()
+        self.h.refresh_from_db()
+        self.assertTrue(self.r.rejeitada)
+        self.assertEqual((str(self.r.erro), str(self.r.incerteza)), ('2.5200', '17.2000'))
+        self.assertEqual(self.r.tipo_rejeicao, 'RESTRICAO')
+        self.assertNotEqual(self.h.resultado, 'REPROVADO')
+        dados[f'tipo_rejeicao_{k}'] = 'REPROVACAO'
+        aplicar_edicao_historico_modal(rf.post('/x', dados), self.h)
+        self.r.refresh_from_db()
+        self.h.refresh_from_db()
+        self.assertEqual(self.r.tipo_rejeicao, 'REPROVACAO')
+        self.assertEqual(self.h.resultado, 'REPROVADO')
+
     def test_marcar_nao_atende_em_lote_pela_tela(self):
         url = reverse('metrologia:pendencias_preenchimento')
         r = self.client.post(url, {'tipo': 'erro', 'acao': 'nao_atende', 'sel': [self.r.pk]})
