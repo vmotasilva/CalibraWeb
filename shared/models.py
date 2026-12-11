@@ -71,6 +71,23 @@ class ComentarioAcao(models.Model):
         return f"{self.acao_id}: {self.texto[:40]}"
 
 
+class MencaoComentario(models.Model):
+    """Pessoa citada (@) num comentário do plano de ação; gera um alerta até ela abrir a ocorrência."""
+    comentario = models.ForeignKey(ComentarioAcao, on_delete=models.CASCADE, related_name="mencoes")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mencoes_ocorrencia")
+    criado_em = models.DateTimeField(default=timezone.now)
+    lida_em = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        unique_together = [("comentario", "usuario")]
+        ordering = ["criado_em", "id"]
+        verbose_name = "Menção em comentário"
+        verbose_name_plural = "Menções em comentários"
+
+    def __str__(self):
+        return f"{self.usuario_id} citado em {self.comentario_id}"
+
+
 class UnificacaoOcorrencia(models.Model):
     """Ocorrência unificada a outra (a principal) da mesma origem na Central de Ocorrências.
 

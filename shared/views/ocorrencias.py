@@ -143,6 +143,8 @@ def ocorrencias_central_view(request):
         ctx["restantes"] = len(ctx["itens_todos"]) - len(ctx["itens"])
         ctx["limite"] = len(ctx["itens"])
         ctx["proximo_limite"] = ctx["limite"] + PAGINA
+    if ctx["abrir"]:  # abrir a ocorrência dá baixa nos alertas de citação dela
+        central.marcar_mencoes_lidas(request.user, ctx["abrir"])
     ctx["next_qs"] = request.GET.urlencode()
     return render(request, "shared/ocorrencias_central.html", ctx)
 
@@ -234,6 +236,7 @@ def api_plano_acao_view(request):
         "responsaveis": request.POST.getlist("responsaveis"),
         "prazo": request.POST.get("prazo", ""),
         "acao_id": request.POST.get("acao_id", ""),
+        "mencoes": request.POST.getlist("mencoes"),
     })
     origem, _, pk = uid.partition(":")
     plano = central.plano_json(request.user, origem, int(pk)) if pk.isdigit() else None
