@@ -3,6 +3,21 @@ Plano de ação (várias ações, responsáveis e prazos) + histórico de mensag
 Parâmetros: oc (OcorrenciaInstrumento), uid (reservado). Os responsáveis são buscados por AJAX (shared/plano_acao.js).
 {% endcomment %}
 {% load static %}
+{% if oc.unificadas %}
+<div class="mb-3 p-2 rounded border border-info bg-info-subtle">
+    <div class="d-flex justify-content-between align-items-center mb-1">
+        <label class="form-label fw-bold small text-uppercase mb-0" style="font-size: 0.72rem;"><i class="bi bi-intersect me-1"></i> Ocorrências unificadas ({{ oc.unificadas|length }})</label>
+        <span class="badge bg-info text-dark font-monospace">{{ oc.codigo_unificacao }}</span>
+    </div>
+    <div class="small text-muted mb-2">Contam como uma só ocorrência; o plano de ação e o encerramento valem para todas.</div>
+    {% for u in oc.unificadas %}
+        <div class="p-2 mb-1 bg-white rounded border small">
+            <strong>{{ u.instrumento.tag|default:"Instrumento" }}</strong> · {{ u.get_tipo_display }} · {{ u.data_ocorrencia|date:"d/m/Y" }}
+            <div class="text-dark" style="white-space: pre-wrap;">{{ u.descricao }}</div>
+        </div>
+    {% endfor %}
+</div>
+{% endif %}
 <div class="mb-3 p-2 rounded bg-light border">
     <div class="d-flex justify-content-between align-items-center mb-2">
         <label class="form-label fw-bold small text-muted text-uppercase mb-0" style="font-size: 0.72rem;">

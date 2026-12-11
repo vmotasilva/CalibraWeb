@@ -717,7 +717,7 @@ class UnificacaoDeOcorrenciasTests(TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertIn(f"abrir=metrologia%3A{self.m1.pk}", r["Location"])
         resp = self.client.get(reverse("ocorrencias_central"), {"aba": "abertas"})
-        self.assertContains(resp, "Atende a 2 ocorrências")
+        self.assertContains(resp, "conta como 1 de 2 ocorrências")
         self.assertContains(resp, "data-oc-sel data-uid=", count=3)  # principal, m3 e laboratório (a unificada some)
         # origens misturadas são recusadas
         r = self.client.post(reverse("ocorrencias_unificar"), {
@@ -781,3 +781,48 @@ class CitacoesEmComentariosTests(TestCase):
         self._comentar("@Ana Souza veja", [self.ana.pk])
         plano = central.plano_json(self.admin, "laboratorio", self.oc.pk)
         self.assertEqual(plano["acoes"][0]["comentarios"][0]["mencoes"], ["Ana Souza"])
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class UnificadasContamComoUmaTests(TestCase):
+    """Grupo unificado = uma ocorrência só (selo "N RNC", caixa de entrada), com as informações de todas na principal."""
+
+    def setUp(self):
+        cache.clear()
+        from metrologia.models import Instrumento
+
+        self.admin = get_user_model().objects.create_user("admin", password="x", is_superuser=True, is_staff=True)
+        self.inst = Instrumento.objects.create(tag="AN-02", descricao="Analisador")
+        self.ocs = [OcorrenciaInstrumento.objects.create(instrumento=self.inst, tipo="CALIBRACAO", descricao=f"RNC {n}",
+                                                         usuario_responsavel=self.admin) for n in (1, 2, 3)]
+
+    def test_selo_de_rnc_e_inbox_contam_o_grupo_uma_vez(self):
+        from metrologia.models import Instrumento
+        from shared.inbox import get_user_inbox_items
+        from shared.ocorrencias import sem_unificadas
+
+        antes = [i for i in get_user_inbox_items(self.admin) if i.module == "Metrologia" and "ocorr" in i.id.lower()]
+        central.unificar(self.admin, "metrologia", self.ocs[0].pk, [self.ocs[1].pk, self.ocs[2].pk])
+        cache.clear()
+        depois = [i for i in get_user_inbox_items(self.admin) if i.module == "Metrologia" and "ocorr" in i.id.lower()]
+        self.assertEqual(len(antes) - len(depois), 2)
+        self.assertEqual(sem_unificadas("metrologia", OcorrenciaInstrumento.objects.filter(status="ABERTA")).count(), 1)
+
+    def test_principal_traz_as_informacoes_e_o_codigo_do_grupo(self):
+        central.unificar(self.admin, "metrologia", self.ocs[0].pk, [self.ocs[1].pk, self.ocs[2].pk])
+        principal = OcorrenciaInstrumento.objects.get(pk=self.ocs[0].pk)
+        self.assertEqual([u.descricao for u in principal.unificadas], ["RNC 2", "RNC 3"])
+        self.assertEqual(principal.codigo_unificacao, f"UNI-MET-{self.ocs[0].pk:04d}")
+        self.assertEqual(OcorrenciaInstrumento.objects.get(pk=self.ocs[1].pk).codigo_unificacao, "")
+        item = next(i for i in central.listar_ocorrencias(self.admin, "abertas") if i.uid == f"metrologia:{self.ocs[0].pk}")
+        self.assertEqual(item.codigo_unificacao, principal.codigo_unificacao)
+
+    def test_telas_da_metrologia_mostram_um_rnc_e_o_conteudo_das_tres(self):
+        central.unificar(self.admin, "metrologia", self.ocs[0].pk, [self.ocs[1].pk, self.ocs[2].pk])
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse("modulo_metrologia"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "1 RNC")
+        self.assertNotContains(resp, "3 RNC")
+        self.assertContains(resp, "Ocorrências unificadas (2)")
+        self.assertContains(resp, "RNC 3")
