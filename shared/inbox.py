@@ -297,9 +297,11 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
 
         # Só quem acessa o módulo e o Relatório de Ocorrências (destino do item)
         if _can(user, "metrologia", "metrologia:relatorio_ocorrencias"):
-            ocorrencias_abertas = OcorrenciaInstrumento.objects.filter(
+            from shared.ocorrencias import sem_unificadas
+
+            ocorrencias_abertas = sem_unificadas("metrologia", OcorrenciaInstrumento.objects.filter(
                 status="ABERTA"
-            ).select_related("instrumento", "instrumento__setor", "usuario_responsavel").order_by("-data_ocorrencia")
+            )).select_related("instrumento", "instrumento__setor", "usuario_responsavel").order_by("-data_ocorrencia")
         else:
             ocorrencias_abertas = OcorrenciaInstrumento.objects.none()
 

@@ -287,10 +287,11 @@ def modulo_metrologia_view(request):
     from django.db.models import Prefetch
     acompanhamento_map = acompanhamento_instrumentos()
     from qms.models import OcorrenciaInstrumento
+    from shared.ocorrencias import sem_unificadas
     instrumentos = Instrumento.objects.all().select_related('categoria','setor').prefetch_related(
         'historicos',
         # só as ocorrências ABERTAS: o selo "N RNC" e o modal da tela contam/mostram apenas estas
-        Prefetch('ocorrencias', queryset=OcorrenciaInstrumento.objects.filter(status='ABERTA'), to_attr='ocorrencias_abertas'),
+        Prefetch('ocorrencias', queryset=sem_unificadas('metrologia', OcorrenciaInstrumento.objects.filter(status='ABERTA')), to_attr='ocorrencias_abertas'),
     ).order_by("tag")
 
     # Filtro de status
@@ -1612,7 +1613,9 @@ def relatorio_ocorrencias_view(request):
     ocorrencia_id = request.GET.get('ocorrencia_id', '').strip()
     formato = request.GET.get('formato', '').strip()
 
-    qs = OcorrenciaInstrumento.objects.select_related(
+    from shared.ocorrencias import sem_unificadas
+
+    qs = sem_unificadas('metrologia', OcorrenciaInstrumento.objects).select_related(
         'instrumento',
         'instrumento__setor',
         'instrumento__categoria',
@@ -2053,6 +2056,7 @@ def get_metrologia_dashboard_data():
     from django.db.models import Prefetch
     from metrologia.models import Instrumento, SolicitacaoCotacao
     from qms.models import OcorrenciaInstrumento, SolicitacaoInstrumento
+    from shared.ocorrencias import sem_unificadas
 
     hoje = date.today()
     trinta_dias = hoje + timedelta(days=30)
@@ -2062,7 +2066,7 @@ def get_metrologia_dashboard_data():
     
     ocorrencias_abertas_prefetch = Prefetch(
         'ocorrencias',
-        queryset=OcorrenciaInstrumento.objects.filter(status='ABERTA').select_related('usuario_responsavel'),
+        queryset=sem_unificadas('metrologia', OcorrenciaInstrumento.objects.filter(status='ABERTA')).select_related('usuario_responsavel'),
         to_attr='ocorrencias_abertas'
     )
     
@@ -2206,6 +2210,13 @@ def get_metrologia_dashboard_data():
                     'tipo_display': o.get_tipo_display() if hasattr(o, 'get_tipo_display') else o.tipo,
                     'data_ocorrencia': o.data_ocorrencia.strftime('%d/%m/%Y') if o.data_ocorrencia else '-',
                     'descricao': o.descricao,
+                    'codigo_unificacao': o.codigo_unificacao,
+                    'unificadas': [
+                        {'instrumento': {'tag': (u.instrumento.tag if u.instrumento else '')},
+                         'get_tipo_display': u.get_tipo_display(), 'data_ocorrencia': u.data_ocorrencia,
+                         'descricao': u.descricao}
+                        for u in o.unificadas
+                    ],
                     'usuario_responsavel_id': o.usuario_responsavel_id,
                     'usuario_responsavel_nome': (o.usuario_responsavel.get_full_name() or o.usuario_responsavel.username) if o.usuario_responsavel else None,
                 }

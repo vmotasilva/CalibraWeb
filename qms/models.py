@@ -16,6 +16,7 @@
 
 from django.conf import settings
 from django.db import models
+from django.utils.functional import cached_property
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.utils import timezone
@@ -104,6 +105,23 @@ class OcorrenciaInstrumento(models.Model):
         return (
             f"{self.instrumento} - {self.get_tipo_display()} ({self.data_ocorrencia})"
         )
+
+    @cached_property
+    def unificadas(self):
+        """Ocorrências unificadas a esta (a principal), com as informações de cada uma."""
+        from shared.models import UnificacaoOcorrencia
+
+        ids = UnificacaoOcorrencia.objects.filter(origem="metrologia", principal_id=self.pk).values("ocorrencia_id")
+        return list(OcorrenciaInstrumento.objects.filter(pk__in=ids).select_related("instrumento").order_by("data_ocorrencia", "id"))
+
+    @property
+    def codigo_unificacao(self) -> str:
+        """Código do grupo unificado ("" se esta ocorrência não tem outras unificadas a ela)."""
+        if not self.unificadas:
+            return ""
+        from shared.ocorrencias import codigo_unificacao
+
+        return codigo_unificacao("metrologia", self.pk)
 
 
 class OcorrenciaMensagem(models.Model):
