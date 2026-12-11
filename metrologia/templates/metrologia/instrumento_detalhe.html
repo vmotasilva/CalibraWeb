@@ -344,14 +344,19 @@
                                 <tr class="js-anexo-row">
                                     <td class="fw-bold">{{ item.data_calibracao|date:"d/m/Y" }}</td>
                                     <td>
-                                        {% if item.link_certificado %}
-                                            <a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-primary text-decoration-none" title="Abrir certificado externo">
-                                                {{ item.numero_certificado }} <i class="bi bi-box-arrow-up-right small ms-0.5"></i>
+                                        {% if item.link_certificado or item.certificado or item.certificado_carimbado %}
+                                        <div class="dropdown d-inline-block">
+                                            <a href="#" class="fw-semibold text-primary text-decoration-none js-cert-dd" data-bs-toggle="dropdown" aria-expanded="false" title="Escolher como abrir o certificado">
+                                                {{ item.numero_certificado }}{% if item.link_certificado %} <i class="bi bi-box-arrow-up-right small ms-0.5"></i>{% endif %}{% if item.certificado or item.certificado_carimbado %} <i class="bi bi-file-earmark-pdf small ms-0.5"></i>{% endif %}{% if item.certificado_carimbado or item.carimbo_fisico %} <i class="bi bi-patch-check-fill text-success small" title="{% if item.carimbo_fisico %}Carimbo físico aplicado{% else %}Analisado / carimbado{% endif %}"></i>{% endif %} <i class="bi bi-caret-down-fill small text-muted"></i>
                                             </a>
-                                        {% elif item.certificado %}
-                                            <a href="{% url 'visualizar_certificado' item.id %}" class="fw-semibold text-primary text-decoration-none" title="Visualizar o certificado no sistema{% if item.certificado_carimbado %} (carimbado){% endif %}">
-                                                {{ item.numero_certificado }} <i class="bi bi-file-earmark-pdf small ms-0.5"></i>{% if item.certificado_carimbado or item.carimbo_fisico %} <i class="bi bi-patch-check-fill text-success small" title="{% if item.carimbo_fisico %}Carimbo físico aplicado{% else %}Analisado / carimbado{% endif %}"></i>{% endif %}
-                                            </a>
+                                            <ul class="dropdown-menu shadow-sm">
+                                                {% if item.link_certificado %}<li><a class="dropdown-item" href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-box-arrow-up-right text-primary me-2"></i>Abrir link externo</a></li>{% endif %}
+                                                {% if item.certificado or item.certificado_carimbado %}
+                                                <li><a class="dropdown-item" href="{% url 'visualizar_certificado' item.id %}"><i class="bi bi-eye text-info me-2"></i>Visualizar no sistema{% if item.certificado_carimbado %} (carimbado){% endif %}</a></li>
+                                                <li><a class="dropdown-item" href="{% url 'get_certificado_bytes' item.id %}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf text-danger me-2"></i>Abrir arquivo anexado (PDF)</a></li>
+                                                {% endif %}
+                                            </ul>
+                                        </div>
                                         {% else %}
                                             <small class="text-dark">{{ item.numero_certificado }}</small>
                                         {% endif %}
@@ -1462,7 +1467,7 @@ function toggleEditOcorrencia(id) {
                 </div>
                 <div class="ms-auto me-3 d-flex align-items-center gap-1">
                     {% if item.aguardando_certificado %}<span class="badge bg-secondary" title="O resultado só é definido após receber o certificado">⏳ Aguardando certificado</span>{% elif item.resultado == 'APROVADO_SEM_CORRECAO' %}<span class="badge bg-success">Aprovado sem Correção</span>{% elif item.resultado == 'APROVADO_COM_CORRECAO' %}<span class="badge bg-warning text-dark">Aprovado com Correção</span>{% elif item.resultado == 'REPROVADO' %}<span class="badge bg-danger">Reprovado / Restrição</span>{% endif %}
-                    {% if item.certificado %}<a href="{% url 'visualizar_certificado' item.id %}" class="btn btn-sm btn-light py-0"><i class="bi bi-file-pdf"></i> PDF</a>{% endif %}
+                    {% if item.link_certificado %}<a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-light py-0" title="Abrir link externo"><i class="bi bi-box-arrow-up-right"></i></a>{% endif %}{% if item.certificado or item.certificado_carimbado %}<a href="{% url 'visualizar_certificado' item.id %}" class="btn btn-sm btn-light py-0" title="Visualizar no sistema"><i class="bi bi-eye"></i></a> <a href="{% url 'get_certificado_bytes' item.id %}" target="_blank" rel="noopener" class="btn btn-sm btn-light py-0" title="Abrir arquivo anexado (PDF)"><i class="bi bi-file-pdf"></i></a>{% endif %}
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
@@ -1526,6 +1531,10 @@ function toggleEditOcorrencia(id) {
         });
     });
 })();
+
+document.querySelectorAll('.js-cert-dd').forEach(function (el) {
+    if (window.bootstrap) new bootstrap.Dropdown(el, {popperConfig: {strategy: 'fixed'}});
+});
 </script>
 {% include 'metrologia/_historico_calculo_script.html' %}
 
