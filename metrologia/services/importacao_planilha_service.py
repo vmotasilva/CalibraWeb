@@ -255,7 +255,8 @@ def ler_calibracoes(conteudo: bytes):
             lk = cel(row, 'link_certificado')
             if lk is not None and not item['link_certificado']:
                 alvo = (lk.hyperlink.target if lk.hyperlink else None) or _limpar(lk.value)
-                if alvo and str(alvo).lower().startswith(('http://', 'https://')):
+                if (alvo and str(alvo).lower().startswith(('http://', 'https://'))
+                        and '/certificado-bytes/' not in str(alvo)):  # link interno do Calibra não é link externo
                     item['link_certificado'] = str(alvo)[:500]
     return saida
 

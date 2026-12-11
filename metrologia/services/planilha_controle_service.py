@@ -252,7 +252,7 @@ def _fmt_faixa(fx):
     return f'{n(fx.valor_minimo)} a {n(fx.valor_maximo)}'
 
 
-def linhas_do_instrumento(inst):
+def linhas_do_instrumento(inst, base_url='', link_externo=False):
     """
     Linhas de dados (dict campo->valor) de um instrumento: uma por calibração × faixa,
     da mais antiga para a mais recente. Sem calibração: uma linha só com identificação.
@@ -308,7 +308,7 @@ def linhas_do_instrumento(inst):
             'status_equipamento': h.equip_status or base['status_equipamento'],
             'data_ultima': h.data_calibracao,
             'numero_certificado': h.numero_certificado if h.certificado_preenchido else None,
-            'link_certificado': h.link_certificado or None,
+            'link_certificado': _link_certificado(h, base_url, link_externo),
             'fornecedor': h.fornecedor or ('Interno' if h.tipo_calibracao == 'INTERNA' else None),
             'observacoes': h.observacoes or None,
             'resultado_escolhido': h.get_criterio_resultado_display() if h.criterio_resultado else None,
@@ -369,6 +369,17 @@ def _proxima_divergente(h, meses):
         return h.proxima_calibracao
     esperada = h.data_calibracao + relativedelta(months=int(meses))
     return h.proxima_calibracao if h.proxima_calibracao != esperada else None
+
+
+def _link_certificado(h, base_url='', link_externo=False):
+    """Link da coluna do certificado: por padrão o de visualização do Calibra (quando há arquivo);
+    com ``link_externo`` prioriza o link externo (Drive). Um serve de reserva do outro."""
+    externo = h.link_certificado or None
+    interno = None
+    if h.certificado or h.certificado_carimbado:
+        from django.urls import reverse
+        interno = f"{(base_url or '').rstrip('/')}{reverse('get_certificado_bytes', args=[h.pk])}"
+    return (externo or interno) if link_externo else (interno or externo)
 
 
 def _dados_faixa(fx):
@@ -530,6 +541,8 @@ def _escrever_linha(ws, row, linha, mapa):
         cell.value = valor
         if isinstance(valor, (date, datetime)):
             cell.number_format = 'dd/mm/yyyy'
+        elif key == 'link_certificado' and str(valor).lower().startswith(('http://', 'https://')):
+            cell.hyperlink = str(valor)
 
     letra_prox = mapa.get('data_proxima')
     letra_ult = mapa.get('data_ultima')
@@ -549,11 +562,14 @@ class SemCategoria:
     nome = 'Sem categoria'
 
 
-def gerar_planilha(template, categorias, preencher=True, incluir_sem_categoria=False):
+def gerar_planilha(template, categorias, preencher=True, incluir_sem_categoria=False,
+                   base_url='', link_externo=False):
     """
     Gera o .xlsx a partir do template: uma aba por categoria (clone da aba-modelo).
 
     ``categorias``: iterável de ``CategoriaInstrumento``.
+    ``base_url``: endereço do Calibra para montar o link de visualização do certificado;
+    ``link_externo=True`` troca a prioridade para o link externo (Drive).
     ``preencher=False`` devolve a planilha-padrão em branco (só as abas e o cabeçalho).
     Retorna ``(bytes, resumo)`` com ``resumo = {'abas': [...], 'linhas': int}``.
     """
@@ -599,7 +615,7 @@ def gerar_planilha(template, categorias, preencher=True, incluir_sem_categoria=F
             instrumentos = (Instrumento.objects.filter(**filtro)
                             .select_related('setor', 'categoria').order_by('tag'))
             for inst in instrumentos:
-                linhas.extend(linhas_do_instrumento(inst))
+                linhas.extend(linhas_do_instrumento(inst, base_url, link_externo))
 
         ultima = max(ultima_modelo, primeira + len(linhas) - 1)
         if ultima > ultima_modelo:

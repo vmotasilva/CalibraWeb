@@ -316,6 +316,30 @@ class GeracaoPlanilhaTests(_Base):
             svc.gerar_planilha(self.template, [])
 
 
+class LinkCertificadoPlanilhaTests(_Base):
+    def _links(self, **params):
+        from metrologia.services import planilha_controle_service as svc
+        inst = self.instrumento('LK-01', self.cat_bal)
+        h = HistoricoCalibracao.objects.create(
+            instrumento=inst, data_calibracao=date(2025, 7, 15), numero_certificado='X1',
+            link_certificado='https://drive.example/cert')
+        return inst, h, svc
+
+    def test_prioriza_link_do_calibra_e_flag_alterna_para_externo(self):
+        inst, h, svc = self._links()
+        h.certificado.save('c.pdf', SimpleUploadedFile('c.pdf', b'%PDF-1.4'))
+        interno = f'https://calibra.test/metrologia/historico/{h.pk}/certificado-bytes/'
+        l = svc.linhas_do_instrumento(inst, 'https://calibra.test')[0]
+        self.assertEqual(l['link_certificado'], interno)
+        l = svc.linhas_do_instrumento(inst, 'https://calibra.test', link_externo=True)[0]
+        self.assertEqual(l['link_certificado'], 'https://drive.example/cert')
+
+    def test_sem_arquivo_usa_link_externo(self):
+        inst, h, svc = self._links()
+        l = svc.linhas_do_instrumento(inst, 'https://calibra.test')[0]
+        self.assertEqual(l['link_certificado'], 'https://drive.example/cert')
+
+
 class ViewsPlanilhaTests(_Base):
     def test_lista(self):
         r = self.client.get(reverse('metrologia:templates_planilha_list'))

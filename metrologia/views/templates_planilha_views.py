@@ -176,7 +176,8 @@ def extrair_planilha_controle_view(request):
     Extrai a planilha de controle (FOR.139), uma aba por categoria.
 
     Parâmetros (GET): ``template_id`` (senão o padrão ativo), ``categorias`` (ids separados
-    por vírgula; vazio = todas) e ``modo`` = ``preenchida`` (padrão) ou ``branco``.
+    por vírgula; vazio = todas) ``modo`` = ``preenchida`` (padrão) ou ``branco`` e ``link_externo=1`` (coluna do certificado
+    prioriza o link externo em vez do de visualização do Calibra).
     """
     template = None
     tid = request.GET.get('template_id', '')
@@ -199,7 +200,9 @@ def extrair_planilha_controle_view(request):
 
     try:
         conteudo, resumo = svc.gerar_planilha(
-            template, categorias, preencher=preencher, incluir_sem_categoria=sem_cat)
+            template, categorias, preencher=preencher, incluir_sem_categoria=sem_cat,
+            base_url=request.build_absolute_uri('/').rstrip('/'),
+            link_externo=request.GET.get('link_externo') == '1')
     except svc.ErroPlanilhaMetrologia as exc:
         messages.error(request, str(exc))
         return redirect(LISTA)
