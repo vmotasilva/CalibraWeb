@@ -642,6 +642,14 @@ def debug_certificado_view(request, historico_id):
     return JsonResponse(data)
 
 
+def _assar_rotacao(page):
+    """Incorpora a rotação (/Rotate) ao conteúdo e às caixas da página, deixando /Rotate = 0.
+    Assim mediabox, coordenadas do carimbo e o que o visualizador mostra ficam sempre coerentes."""
+    if (page.get('/Rotate') or 0) % 360:
+        page.transfer_rotation_to_content()
+    return page
+
+
 def _voltar_carimbo(request, historico_id):
     """Volta à tela de origem do carimbo (campo 'next', só caminhos internos) ou à edição do histórico."""
     from django.utils.http import url_has_allowed_host_and_scheme
@@ -708,6 +716,8 @@ def aplicar_carimbo_certificado_view(request, historico_id):
             if original_pdf.is_encrypted:  # PDFs só com senha de proprietário abrem com senha vazia
                 if not original_pdf.decrypt(''):
                     raise Exception('O PDF está protegido por senha. Anexe uma versão sem senha para carimbar.')
+            for _pg in original_pdf.pages:  # páginas com /Rotate: incorpora ao conteúdo antes de medir e mesclar
+                _assar_rotacao(_pg)
             
             # Create stamp overlay using ReportLab
             stamp_buffer = BytesIO()
@@ -842,6 +852,59 @@ def aplicar_carimbo_certificado_view(request, historico_id):
         ]
     }
     return render(request, 'metrologia/certificado_preview.html', context)
+
+
+@login_required
+def rotacionar_certificado_view(request, historico_id):
+    """Rotaciona páginas do certificado (múltiplos de 90°) e salva o PDF já rotacionado.
+    POST 'rotacoes': JSON {"<pagina 1-based>": graus_horario}. Mantém anexo atual e carimbado coerentes."""
+    import json
+    from io import BytesIO
+    from django.core.files.base import ContentFile
+    try:
+        from pypdf import PdfReader, PdfWriter
+    except ImportError:  # produção usa PyPDF2
+        from PyPDF2 import PdfReader, PdfWriter
+
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    if request.method != 'POST':
+        return _voltar_carimbo(request, historico_id)
+    try:
+        bruto = json.loads(request.POST.get('rotacoes') or '{}')
+        rotacoes = {int(k): int(v) % 360 for k, v in bruto.items()}
+        if any(v % 90 for v in rotacoes.values()):
+            raise ValueError('Rotação inválida.')
+        rotacoes = {k: v for k, v in rotacoes.items() if v}
+        if not rotacoes:
+            messages.info(request, 'Nenhuma rotação para salvar.')
+            return _voltar_carimbo(request, historico_id)
+        fonte = historico.certificado or historico.certificado_carimbado
+        if not fonte:
+            messages.error(request, 'Nenhum certificado disponível para rotacionar.')
+            return _voltar_carimbo(request, historico_id)
+        with fonte.open('rb') as fh:
+            reader = PdfReader(BytesIO(fh.read()))
+        if reader.is_encrypted and not reader.decrypt(''):
+            raise ValueError('O PDF está protegido por senha. Anexe uma versão sem senha para rotacionar.')
+        if any(n < 1 or n > len(reader.pages) for n in rotacoes):
+            raise ValueError('Página inexistente.')
+        writer = PdfWriter()
+        for idx, page in enumerate(reader.pages, start=1):
+            if idx in rotacoes:
+                page.rotate(rotacoes[idx])
+            writer.add_page(_assar_rotacao(page))
+        out = BytesIO()
+        writer.write(out)
+        dados = out.getvalue()
+        historico.certificado.save(f"certificado_{historico_id}.pdf", ContentFile(dados), save=False)
+        if historico.certificado_carimbado:  # o carimbado é o mesmo documento: gira junto
+            historico.certificado_carimbado.save(f"certificado_carimbado_{historico_id}.pdf", ContentFile(dados), save=False)
+        historico.save()
+        messages.success(request, 'Rotação salva no certificado.')
+    except Exception as e:
+        logger.error(f'Erro ao rotacionar certificado {historico_id}: {e}', exc_info=True)
+        messages.error(request, f'Erro ao rotacionar certificado: {e}')
+    return _voltar_carimbo(request, historico_id)
 
 
 @login_required
