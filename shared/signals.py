@@ -21,3 +21,60 @@ def set_session_expiry(sender, request, user, **kwargs):
         else:
             request.session.set_expiry(0)
             logger.info(f"Session expiry set to 0 (browser close) for user {user.username} (Trusted Machine not checked)")
+
+
+# --- Limpeza de arquivos do banco (DatabaseStorage) ----------------------------------------
+# Ao excluir um registro ou substituir o arquivo, remove o antigo se ninguém mais o usa.
+# Só age em campos cujo storage é o do banco; com disco/S3 não muda nada.
+
+def _campos_no_banco(model, update_fields=None):
+    from shared.arquivos_db import campo_no_banco, campos_arquivo
+    return [
+        c for m, c in campos_arquivo()
+        if m is model and campo_no_banco(c) and (update_fields is None or c.name in update_fields)
+    ]
+
+
+def _arquivos_pre_save(sender, instance, raw=False, update_fields=None, **kwargs):
+    instance._arquivos_antigos = {}
+    if raw or instance._state.adding or instance.pk is None:
+        return
+    campos = _campos_no_banco(sender, update_fields)
+    if not campos:
+        return
+    antigo = sender._base_manager.filter(pk=instance.pk).values(*[c.attname for c in campos]).first()
+    if antigo:
+        instance._arquivos_antigos = {c: antigo[c.attname] for c in campos}
+
+
+def _arquivos_post_save(sender, instance, created=False, **kwargs):
+    from shared.arquivos_db import apagar_se_sem_uso
+    antigos = getattr(instance, "_arquivos_antigos", None) or {}
+    instance._arquivos_antigos = {}
+    itens = []
+    for campo, nome_antigo in antigos.items():
+        atual = getattr(instance, campo.attname)
+        nome_atual = getattr(atual, "name", atual) or ""
+        if nome_antigo and nome_antigo != nome_atual:
+            itens.append((campo.storage, nome_antigo))
+    apagar_se_sem_uso(itens)
+
+
+def _arquivos_post_delete(sender, instance, **kwargs):
+    from shared.arquivos_db import apagar_se_sem_uso
+    itens = []
+    for campo in _campos_no_banco(sender):
+        valor = getattr(instance, campo.attname)
+        itens.append((campo.storage, getattr(valor, "name", valor)))
+    apagar_se_sem_uso(itens)
+
+
+def conectar_limpeza_de_arquivos():
+    """Chamado em ``AppConfig.ready`` (todos os models já carregados)."""
+    from django.db.models.signals import post_delete, post_save, pre_save
+    from shared.arquivos_db import campos_arquivo
+
+    for model in {m for m, _ in campos_arquivo()}:
+        pre_save.connect(_arquivos_pre_save, sender=model, dispatch_uid=f"arq_pre_save_{model._meta.label}")
+        post_save.connect(_arquivos_post_save, sender=model, dispatch_uid=f"arq_post_save_{model._meta.label}")
+        post_delete.connect(_arquivos_post_delete, sender=model, dispatch_uid=f"arq_post_delete_{model._meta.label}")
