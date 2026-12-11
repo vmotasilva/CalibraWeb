@@ -642,6 +642,14 @@ def debug_certificado_view(request, historico_id):
     return JsonResponse(data)
 
 
+def _assar_rotacao(page):
+    """Incorpora a rotação (/Rotate) ao conteúdo e às caixas da página, deixando /Rotate = 0.
+    Assim mediabox, coordenadas do carimbo e o que o visualizador mostra ficam sempre coerentes."""
+    if (page.get('/Rotate') or 0) % 360:
+        page.transfer_rotation_to_content()
+    return page
+
+
 def _voltar_carimbo(request, historico_id):
     """Volta à tela de origem do carimbo (campo 'next', só caminhos internos) ou à edição do histórico."""
     from django.utils.http import url_has_allowed_host_and_scheme
@@ -708,6 +716,8 @@ def aplicar_carimbo_certificado_view(request, historico_id):
             if original_pdf.is_encrypted:  # PDFs só com senha de proprietário abrem com senha vazia
                 if not original_pdf.decrypt(''):
                     raise Exception('O PDF está protegido por senha. Anexe uma versão sem senha para carimbar.')
+            for _pg in original_pdf.pages:  # páginas com /Rotate: incorpora ao conteúdo antes de medir e mesclar
+                _assar_rotacao(_pg)
             
             # Create stamp overlay using ReportLab
             stamp_buffer = BytesIO()
@@ -882,7 +892,7 @@ def rotacionar_certificado_view(request, historico_id):
         for idx, page in enumerate(reader.pages, start=1):
             if idx in rotacoes:
                 page.rotate(rotacoes[idx])
-            writer.add_page(page)
+            writer.add_page(_assar_rotacao(page))
         out = BytesIO()
         writer.write(out)
         dados = out.getvalue()
