@@ -34,6 +34,22 @@
       </div>
 
       {% if pode_carimbar %}
+      <div class="card shadow-sm mb-3" id="rotacaoCard">
+        <div class="card-header py-2 fw-bold small"><i class="bi bi-arrow-clockwise"></i> Rotacionar páginas</div>
+        <div class="card-body">
+          <p class="small text-muted mb-2">Gire as páginas em 90° (use os botões sobre cada página ou os de baixo para todas) e salve: o PDF é gravado já rotacionado.</p>
+          <div class="d-flex gap-2 mb-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm flex-fill" onclick="girarTodas(-90)"><i class="bi bi-arrow-counterclockwise"></i> Todas</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm flex-fill" onclick="girarTodas(90)"><i class="bi bi-arrow-clockwise"></i> Todas</button>
+          </div>
+          <form method="post" action="{% url 'rotacionar_certificado' historico.id %}" id="rotacaoForm">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <input type="hidden" name="rotacoes" id="rotacoes" value="{}">
+            <button type="submit" id="btnRotacao" class="btn btn-primary btn-sm w-100" disabled><i class="bi bi-save"></i> Salvar rotação</button>
+          </form>
+        </div>
+      </div>
       <div class="card shadow-sm mb-3">
         <div class="card-header py-2 fw-bold small"><i class="bi bi-paperclip"></i> Arquivo do certificado</div>
         <div class="card-body">
@@ -108,10 +124,14 @@
   const dt = document.getElementById('data_validacao');
   if (dt) dt.value = new Date().toISOString().slice(0, 10);
   let marca = null;
+  const rot = {};          // página -> graus extras (horário) ainda não salvos
+  const paginas = [];      // {n, page, wrap, cv}
+  const PODE_ROTAR = {% if pode_carimbar %}true{% else %}false{% endif %};
 
   function posicionar(wrap, pagina, xPx, yPx, w, h) {
     const form = document.getElementById('carimboForm');
     if (!form) return;
+    if (temRotacao()) return;  // salve a rotação antes de posicionar o carimbo
     if (marca) marca.remove();
     marca = document.createElement('div');
     marca.style.cssText = 'position:absolute;border:2px dashed #d97706;background:rgba(251,191,36,.25);pointer-events:none;' +
@@ -127,22 +147,66 @@
     b.disabled = false; b.innerHTML = '<i class="bi bi-stamp"></i> Aplicar carimbo (página ' + pagina + ')';
   }
 
+  function temRotacao() { return Object.keys(rot).some(function (k) { return rot[k] % 360 !== 0; }); }
+  async function desenhar(item) {
+    const extra = rot[item.n] || 0, base = item.page.rotate || 0;
+    item.v1 = item.page.getViewport({scale: 1, rotation: (base + extra + 360) % 360});
+    item.v = item.page.getViewport({scale: SCALE, rotation: (base + extra + 360) % 360});
+    item.cv.width = item.v.width; item.cv.height = item.v.height;
+    item.wrap.style.width = item.v.width + 'px';
+    await item.page.render({canvasContext: item.cv.getContext('2d'), viewport: item.v}).promise;
+  }
+  function atualizarRotacao() {
+    const f = {};
+    Object.keys(rot).forEach(function (k) { const g = ((rot[k] % 360) + 360) % 360; if (g) f[k] = g; });
+    document.getElementById('rotacoes').value = JSON.stringify(f);
+    const b = document.getElementById('btnRotacao');
+    if (b) b.disabled = !Object.keys(f).length;
+    if (Object.keys(f).length && marca) { marca.remove(); marca = null; }
+    const bc = document.getElementById('btnCarimbo');
+    if (bc) {
+      if (Object.keys(f).length) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-stamp"></i> Salve a rotação antes de carimbar'; }
+      else { bc.disabled = true; bc.innerHTML = '<i class="bi bi-stamp"></i> Aplicar carimbo (clique no PDF primeiro)'; }
+    }
+  }
+  async function girar(item, graus) {
+    rot[item.n] = (((rot[item.n] || 0) + graus) % 360 + 360) % 360;
+    await desenhar(item);
+    atualizarRotacao();
+  }
+  window.girarTodas = async function (graus) {
+    for (const it of paginas) { rot[it.n] = (((rot[it.n] || 0) + graus) % 360 + 360) % 360; }
+    await Promise.all(paginas.map(desenhar));
+    atualizarRotacao();
+  };
+
   pdfjsLib.getDocument({url: "{% url 'get_certificado_bytes' historico.id %}?tipo={{ tipo }}"}).promise.then(async function (pdf) {
     area.innerHTML = '';
     for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
-      const v1 = page.getViewport({scale: 1}), v = page.getViewport({scale: SCALE});
       const wrap = document.createElement('div');
-      wrap.style.cssText = 'position:relative;margin:0 auto 12px;width:' + v.width + 'px;box-shadow:0 1px 4px rgba(0,0,0,.3);' + ({% if pode_carimbar %}'cursor:crosshair;'{% else %}''{% endif %});
+      wrap.style.cssText = 'position:relative;margin:0 auto 12px;box-shadow:0 1px 4px rgba(0,0,0,.3);' + (PODE_ROTAR ? 'cursor:crosshair;' : '');
       const cv = document.createElement('canvas');
-      cv.width = v.width; cv.height = v.height; cv.style.display = 'block';
+      cv.style.display = 'block';
       wrap.appendChild(cv); area.appendChild(wrap);
-      await page.render({canvasContext: cv.getContext('2d'), viewport: v}).promise;
+      const item = {n: n, page: page, wrap: wrap, cv: cv, v: null, v1: null};
+      paginas.push(item);
+      if (PODE_ROTAR) {
+        const bar = document.createElement('div');
+        bar.style.cssText = 'position:absolute;top:6px;right:6px;z-index:2;display:flex;gap:4px;cursor:default;';
+        bar.innerHTML = '<button type="button" class="btn btn-dark btn-sm opacity-75" title="Girar 90° anti-horário"><i class="bi bi-arrow-counterclockwise"></i></button>' +
+                        '<button type="button" class="btn btn-dark btn-sm opacity-75" title="Girar 90° horário"><i class="bi bi-arrow-clockwise"></i></button>';
+        bar.addEventListener('click', function (e) { e.stopPropagation(); });
+        bar.children[0].addEventListener('click', function () { girar(item, -90); });
+        bar.children[1].addEventListener('click', function () { girar(item, 90); });
+        wrap.appendChild(bar);
+      }
+      await desenhar(item);
       wrap.addEventListener('click', function (e) {
         const r = wrap.getBoundingClientRect();
-        const x = Math.max(0, Math.min(e.clientX - r.left, v.width - STAMP_W * SCALE));
-        const y = Math.max(0, Math.min(e.clientY - r.top, v.height - STAMP_H * SCALE));
-        posicionar(wrap, n, x, y, v1.width, v1.height);
+        const x = Math.max(0, Math.min(e.clientX - r.left, item.v.width - STAMP_W * SCALE));
+        const y = Math.max(0, Math.min(e.clientY - r.top, item.v.height - STAMP_H * SCALE));
+        posicionar(wrap, n, x, y, item.v1.width, item.v1.height);
       });
     }
   }).catch(function (e) {

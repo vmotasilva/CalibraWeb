@@ -370,6 +370,19 @@ class AssociarCertificadoTests(TestCase):
             h.refresh_from_db()
             self.assertFalse(h.certificado_validado)
             self.assertFalse(h.certificado_carimbado)
+            # rotação: grava o PDF já rotacionado (anexo atual e carimbado, se houver)
+            from PyPDF2 import PdfReader
+            h.refresh_from_db()
+            self.client.post(reverse("anexar_certificado_historico", args=[h.id]),
+                             {"certificado": SimpleUploadedFile("n.pdf", buf.getvalue(), content_type="application/pdf")})
+            h.refresh_from_db()
+            rr = self.client.post(reverse("rotacionar_certificado", args=[h.id]), {"rotacoes": '{"1": 90}'})
+            self.assertEqual(rr.status_code, 302)
+            h.refresh_from_db()
+            self.assertEqual(PdfReader(h.certificado.open("rb")).pages[0].get("/Rotate"), 90)
+            self.client.post(reverse("rotacionar_certificado", args=[h.id]), {"rotacoes": '{"1": -90}'})
+            h.refresh_from_db()
+            self.assertEqual(PdfReader(h.certificado.open("rb")).pages[0].get("/Rotate"), 0)
             # na tela da cotação aparece o link de visualização
             html = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
             self.assertIn(reverse("visualizar_certificado", args=[h.id]), html)
