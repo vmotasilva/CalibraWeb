@@ -11,6 +11,9 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Central de Ocorrências — Ctrl+Enter)
+- Nos formulários do plano de ação (comentário, nova ação, concluir...), **Ctrl+Enter** na caixa de texto aciona o botão de envio.
+
 ### ✨ Adicionado (Central de Ocorrências — citações com @)
 - Nos **comentários do plano de ação**, digitar `@` abre a busca de pessoas; a pessoa citada aparece em destaque no comentário e recebe um **alerta no sino** ("Fulano citou você em uma ocorrência"). O alerta some quando ela abre a ocorrência. Só é avisado quem tem acesso à ocorrência (os demais são informados ao autor). Migração `shared 0012`.
 
