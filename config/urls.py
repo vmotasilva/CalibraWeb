@@ -270,18 +270,8 @@ urlpatterns = [
 
 # Arquivos enviados guardados no banco (storage de banco): servidos só a usuários logados
 if getattr(settings, "DEFAULT_FILE_STORAGE", "").endswith("DatabaseStorage"):
-    from django.contrib.auth.decorators import login_required as _login_required
-    from django.core.files.storage import default_storage as _storage
-    from django.http import FileResponse as _FileResponse, Http404 as _Http404
     from django.urls import re_path as _re_path
-    import mimetypes as _mt
-
-    @_login_required
-    def _servir_media(request, path):
-        if not _storage.exists(path):
-            raise _Http404("Arquivo não encontrado")
-        tipo = _mt.guess_type(path)[0] or "application/octet-stream"
-        return _FileResponse(_storage.open(path), content_type=tipo)
+    from shared.media_views import servir_media as _servir_media
 
     urlpatterns += [_re_path(r"^media/(?P<path>.+)$", _servir_media)]
 
