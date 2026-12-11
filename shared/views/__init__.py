@@ -1,5 +1,5 @@
 from .ocorrencias import (
-    ocorrencias_central_view, ocorrencias_acao_view, api_usuarios_view, api_plano_view, api_plano_acao_view,
+    ocorrencias_central_view, ocorrencias_acao_view, ocorrencias_unificar_view, ocorrencias_separar_view, api_usuarios_view, api_plano_view, api_plano_acao_view,
 )
 from .views import (
     home_view,

@@ -37,6 +37,12 @@
     .oc-resumo .item { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; padding: .4rem .8rem; font-size: .85rem; color: #475569; }
     .oc-resumo .item strong { font-size: 1.15rem; color: #0f172a; margin-right: .3rem; }
     .oc-resumo .item.perigo strong { color: #b91c1c; }
+    .oc-unif-bar:not(.d-none) { display: flex; }
+    .oc-sel-box { display: inline-flex; align-items: center; gap: .35rem; padding: 2px 4px; margin: -2px 0; cursor: pointer; }
+    .oc-sel-box input { width: 1.1rem; height: 1.1rem; cursor: pointer; }
+    .oc-card.marcada { box-shadow: 0 0 0 2px #2563eb; }
+    .oc-unif-bar { position: sticky; bottom: 12px; z-index: 20; background: #0f172a; color: #fff; border-radius: 12px; padding: .6rem .9rem; box-shadow: 0 8px 24px rgba(15,23,42,.35); }
+    .oc-unif-item { border: 1px solid #e2e8f0; border-radius: 8px; padding: .4rem .6rem; background: #f8fafc; font-size: .88rem; }
     .oc-pill.zero { opacity: .55; }
     .oc-pill.atraso { border-color: #fecaca; color: #b91c1c; background: #fef2f2; }
     .oc-pill.atraso.active { background: #dc2626; border-color: #dc2626; color: #fff; }
@@ -108,9 +114,11 @@
         <div class="oc-card mb-3 p-3 {% if oc.envolve_usuario and oc.status == 'aberta' %}mine{% endif %} {% if oc.vencida %}vencida{% endif %} {% if oc.status == 'encerrada' %}fechada{% endif %}"
              role="button" tabindex="0" data-oc-abrir="{{ oc.uid }}" title="Clique para abrir" aria-label="Abrir ocorrência: {{ oc.titulo }}{% if oc.vencida %} (em atraso){% endif %}">
             <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                {% if oc.status == 'aberta' %}<label class="oc-sel-box" data-oc-selwrap title="Marcar para unificar com outras ocorrências da mesma origem"><input type="checkbox" class="form-check-input m-0" data-oc-sel data-uid="{{ oc.uid }}" data-origem="{{ oc.origem }}" data-origem-nome="{{ oc.origem_nome }}" data-titulo="{{ oc.titulo }}" aria-label="Marcar para unificar: {{ oc.titulo }}"></label>{% endif %}
                 {% if not origem %}<span class="badge text-bg-dark"><i class="bi {{ oc.icon }} me-1"></i>{{ oc.origem_nome }}</span>{% endif %}
                 {% if oc.envolve_usuario %}<span class="badge text-bg-warning"><i class="bi bi-person-fill me-1"></i>{{ oc.papel }}</span>{% endif %}
                 {% if oc.status == 'encerrada' %}<span class="badge text-bg-success">Encerrada</span>{% else %}<span class="badge text-bg-primary">Em aberto</span>{% endif %}
+                {% if oc.unificadas %}<span class="badge text-bg-info" title="Esta ocorrência atende também a outras, unificadas a ela"><i class="bi bi-intersect me-1"></i>Atende a {{ oc.unificadas|length|add:1 }} ocorrências</span>{% endif %}
                 {% if oc.vencida %}<span class="badge text-bg-danger"><i class="bi bi-alarm me-1"></i>{% if oc.dias_atraso %}Atrasada há {{ oc.dias_atraso }} dia{{ oc.dias_atraso|pluralize }}{% else %}Em atraso{% endif %}</span>{% endif %}
                 <span class="oc-muted small">{{ oc.data|date:"d/m/Y" }}{% if oc.prazo %} · prazo {{ oc.prazo|date:"d/m/Y" }}{% endif %}</span>
             </div>
@@ -155,6 +163,33 @@
                 <dt>Responsáveis</dt>
                 <dd>{% if oc.responsaveis %}{{ oc.responsaveis|join:", " }}{% else %}<span class="text-muted">Sem responsável definido</span>{% endif %}</dd>
             </dl>
+
+            {% if oc.unificadas %}
+            <div class="oc-plano">
+                <div class="fw-bold mb-1"><i class="bi bi-intersect me-1"></i>Ocorrências unificadas nesta ({{ oc.unificadas|length }})</div>
+                <div class="small text-muted mb-2">O plano de ação abaixo atende a todas. {% if oc.status != 'encerrada' %}Ao encerrar esta ocorrência, as unificadas são encerradas junto.{% endif %}</div>
+                {% for u in oc.unificadas %}
+                <div class="oc-unif-item d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
+                    <div style="min-width:0;">
+                        <div class="fw-semibold">{{ u.titulo }}</div>
+                        <div class="text-muted">{{ u.data|date:"d/m/Y" }}{% if u.descricao %} · {{ u.descricao|truncatechars:160 }}{% endif %}</div>
+                    </div>
+                    <div class="d-flex gap-1 flex-shrink-0">
+                        {% if u.url %}<a class="btn btn-sm btn-outline-secondary" href="{{ u.url }}" title="Abrir na tela de origem"><i class="bi bi-box-arrow-up-right"></i></a>{% endif %}
+                        {% if oc.status != 'encerrada' %}
+                        <form method="post" action="{% url 'ocorrencias_separar' %}" onsubmit="return confirm('Separar esta ocorrência? Ela volta a aparecer sozinha na lista; as ações já movidas continuam no plano desta.');">
+                            {% csrf_token %}
+                            <input type="hidden" name="uid" value="{{ u.uid }}">
+                            <input type="hidden" name="principal" value="{{ oc.uid }}">
+                            <input type="hidden" name="next_qs" value="{{ next_qs }}">
+                            <button class="btn btn-sm btn-outline-danger" title="Desfazer a unificação desta ocorrência"><i class="bi bi-scissors me-1"></i>Separar</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
 
             <div class="oc-plano" data-plano-mount><div class="small text-muted">Carregando plano de ação…</div></div>
 
@@ -204,6 +239,34 @@
             </a>
         </div>
     {% endif %}
+</div>
+
+<div class="oc-unif-bar d-none flex-wrap align-items-center gap-2" id="ocUnifBar" role="region" aria-label="Unificar ocorrências">
+    <i class="bi bi-intersect"></i>
+    <span id="ocUnifTxt" class="me-auto"></span>
+    <button type="button" class="btn btn-sm btn-outline-light" id="ocUnifLimpar">Limpar seleção</button>
+    <button type="button" class="btn btn-sm btn-warning fw-bold" id="ocUnifBtn" disabled><i class="bi bi-intersect me-1"></i>Unificar</button>
+</div>
+
+<div class="modal fade" id="ocUnificarModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <form method="post" action="{% url 'ocorrencias_unificar' %}" class="modal-content" id="ocUnificarForm">
+            {% csrf_token %}
+            <input type="hidden" name="next_qs" value="{{ next_qs }}">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-intersect me-2"></i>Unificar ocorrências</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-2">Escolha a ocorrência <strong>principal</strong>. As demais deixam de aparecer na lista e passam a ser atendidas pelo plano de ação da principal: as ações em aberto delas são movidas para ela, uma nova ação vale para todas e, ao encerrar a principal, todas são encerradas. Nada é apagado e a unificação pode ser desfeita (Separar).</p>
+                <div id="ocUnifLista"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Voltar</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-intersect me-1"></i>Unificar</button>
+            </div>
+        </form>
+    </div>
 </div>
 
 <div class="modal fade" id="ocDetalheModal" tabindex="-1" aria-hidden="true">
@@ -326,7 +389,43 @@ document.addEventListener('DOMContentLoaded', function () {
         const corpo = $('ocDetCorpo'), btn = corpo.querySelector('[data-oc-nota-acao]');
         if (btn) btn.disabled = !corpo.querySelector('.oc-nota-sel:checked');
     });
+    // ---- seleção para unificar (somente ocorrências da mesma origem) ----
+    const bar = $('ocUnifBar'), unifModal = new bootstrap.Modal($('ocUnificarModal'));
+    const marcadas = () => Array.from(document.querySelectorAll('[data-oc-sel]:checked'));
+    function atualizarSelecao() {
+        const sel = marcadas(), origens = new Set(sel.map(c => c.dataset.origem));
+        document.querySelectorAll('[data-oc-sel]').forEach(c => c.closest('.oc-card').classList.toggle('marcada', c.checked));
+        bar.classList.toggle('d-none', !sel.length);
+        const misto = origens.size > 1;
+        $('ocUnifTxt').textContent = !sel.length ? '' : misto
+            ? sel.length + ' selecionadas de origens diferentes: só é possível unificar ocorrências da mesma origem.'
+            : sel.length + ' selecionada' + (sel.length > 1 ? 's' : '') + (sel.length < 2 ? ' · marque ao menos mais uma da mesma origem para unificar.' : ' · pronto para unificar.');
+        $('ocUnifBtn').disabled = misto || sel.length < 2;
+    }
+    document.addEventListener('change', e => { if (e.target.matches('[data-oc-sel]')) atualizarSelecao(); });
+    $('ocUnifLimpar').addEventListener('click', () => { marcadas().forEach(c => { c.checked = false; }); atualizarSelecao(); });
+    $('ocUnifBtn').addEventListener('click', () => {
+        const lista = $('ocUnifLista');
+        lista.replaceChildren();
+        marcadas().forEach((c, i) => {
+            const row = document.createElement('label');
+            row.className = 'oc-unif-item d-flex gap-2 align-items-start mb-2';
+            const radio = document.createElement('input');
+            radio.type = 'radio'; radio.name = 'principal'; radio.value = c.dataset.uid; radio.required = true;
+            radio.className = 'form-check-input mt-1'; radio.checked = i === 0;
+            const hid = document.createElement('input');
+            hid.type = 'hidden'; hid.name = 'uids'; hid.value = c.dataset.uid;
+            const txt = document.createElement('span');
+            txt.textContent = c.dataset.titulo;
+            row.append(radio, hid, txt);
+            lista.appendChild(row);
+        });
+        unifModal.show();
+    });
+    atualizarSelecao();
+
     document.addEventListener('click', e => {
+        if (e.target.closest('[data-oc-selwrap]')) return;  // marcar para unificar não abre o detalhe
         const n = e.target.closest('[data-oc-nota-acao]');
         if (n) {  // ações a partir de anotações/comentários (podem ser várias agrupadas)
             const textos = Array.from($('ocDetCorpo').querySelectorAll('.oc-nota-sel:checked')).map(c => c.dataset.texto);

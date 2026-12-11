@@ -11,6 +11,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Central de Ocorrências — unificar ocorrências)
+- **Unificar ocorrências** da mesma origem (ex.: várias de Metrologia sobre a mesma solicitação): marque as ocorrências em aberto nos cards, clique em *Unificar* na barra inferior e escolha a **principal**. As demais saem da lista e são atendidas pelo plano de ação da principal.
+- As ações em aberto das unificadas são movidas para a principal; uma nova ação passa a valer para todas, e **encerrar/resolver/reabrir a principal acompanha as unificadas**. A principal mostra o selo "Atende a N ocorrências" e a lista das unificadas no detalhe, com botão **Separar** para desfazer. Nada é apagado.
+
 ### ✨ Adicionado (Treinamentos — revisão antes de importar)
 - A importação de treinamentos (Excel) agora valida a planilha **antes de gravar**. Havendo problemas, abre a tela *Revisar importação* (`listas-presenca/importar/revisar/`), onde o usuário corrige matrícula, tipo, código do procedimento, título e data, ignora linhas, aplica sugestões (ex.: tratar como `OUTRO` as linhas sem procedimento) e só então confirma. Também é possível importar apenas as linhas válidas ou cancelar sem gravar nada.
 - Mensagens de erro passam a citar a linha original do Excel mesmo após correções/descartes.

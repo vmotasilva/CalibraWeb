@@ -71,6 +71,30 @@ class ComentarioAcao(models.Model):
         return f"{self.acao_id}: {self.texto[:40]}"
 
 
+class UnificacaoOcorrencia(models.Model):
+    """Ocorrência unificada a outra (a principal) da mesma origem na Central de Ocorrências.
+
+    A unificada deixa de aparecer na lista e passa a ser atendida pelo plano de ação da principal; as ações em
+    aberto que ela tinha foram movidas para a principal. Encerrar ou reabrir a principal vale para todas.
+    Nada é apagado: separar a ocorrência desfaz o vínculo.
+    """
+    origem = models.CharField("Origem", max_length=20)
+    ocorrencia_id = models.PositiveIntegerField("Ocorrência unificada")
+    principal_id = models.PositiveIntegerField("Ocorrência principal", db_index=True)
+    criado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    criado_em = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        unique_together = [("origem", "ocorrencia_id")]
+        indexes = [models.Index(fields=["origem", "principal_id"])]
+        ordering = ["criado_em", "id"]
+        verbose_name = "Unificação de ocorrência"
+        verbose_name_plural = "Unificações de ocorrências"
+
+    def __str__(self):
+        return f"{self.origem}:{self.ocorrencia_id} → {self.principal_id}"
+
+
 class ModeloApresentacao(models.Model):
     """Modelo de apresentação (playlist do telão) criado pelos usuários: quais módulos entram, em que ordem e por quanto tempo.
 

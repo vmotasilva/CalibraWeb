@@ -623,3 +623,108 @@ class ComentariosDaAcaoTests(TestCase):
         self.assertEqual(self._comentar("  ").status_code, 400)
         self.client.post(reverse("ocorrencias_api_plano_acao"), {"uid": self.uid, "acao": "concluir_acao", "acao_id": self.aid})
         self.assertEqual(self._comentar("Obrigado").status_code, 200)
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class UnificacaoDeOcorrenciasTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        U = get_user_model()
+        self.admin = U.objects.create_user("admin", password="x", is_superuser=True, is_staff=True)
+        self.ana = U.objects.create_user("ana", password="x", is_superuser=True, is_staff=True)
+        self.c_admin, self.c_ana = colab(self.admin), colab(self.ana)
+        self.m1, self.m2, self.m3 = (
+            OcorrenciaInstrumento.objects.create(tipo="AVARIA", descricao=f"quebrou {n}", usuario_responsavel=self.admin)
+            for n in (1, 2, 3))
+        self.lab = OcorrenciaLaboratorio.objects.create(assunto="Lab", detalhamento="d", criado_por=self.admin)
+
+    def _uids(self, user=None):
+        return [i.uid for i in central.listar_ocorrencias(user or self.admin, "abertas")]
+
+    def test_unificadas_somem_da_lista_e_aparecem_na_principal(self):
+        r = central.unificar(self.admin, "metrologia", self.m1.pk, [self.m2.pk, self.m3.pk])
+        self.assertTrue(r.ok, r.msg)
+        self.assertEqual(sorted(u for u in self._uids() if u.startswith("metrologia")), [f"metrologia:{self.m1.pk}"])
+        principal = next(i for i in central.listar_ocorrencias(self.admin, "abertas") if i.uid == f"metrologia:{self.m1.pk}")
+        self.assertEqual(sorted(u["uid"] for u in principal.unificadas), [f"metrologia:{self.m2.pk}", f"metrologia:{self.m3.pk}"])
+        self.assertEqual(central.contar_ocorrencias(self.admin)["abertas"], 2)  # principal + laboratório
+
+    def test_exige_mesma_origem_e_ocorrencias_em_aberto(self):
+        self.assertFalse(central.unificar(self.admin, "metrologia", self.m1.pk, [self.lab.pk]).ok)  # outro id inexistente nesta origem
+        self.assertFalse(central.unificar(self.admin, "metrologia", self.m1.pk, []).ok)
+        self.assertFalse(central.unificar(self.admin, "metrologia", self.m1.pk, [self.m1.pk]).ok)
+        central.executar_acao(self.admin, f"metrologia:{self.m2.pk}", "encerrar", {})
+        self.assertFalse(central.unificar(self.admin, "metrologia", self.m1.pk, [self.m2.pk]).ok)  # encerrada
+        sem = get_user_model().objects.create_user("sem", password="x")
+        self.assertFalse(central.unificar(sem, "metrologia", self.m1.pk, [self.m3.pk]).ok)  # sem acesso
+
+    def test_acoes_das_unificadas_vao_para_o_plano_da_principal(self):
+        central.executar_acao(self.admin, f"metrologia:{self.m2.pk}", "nova_acao",
+                              {"texto": "Enviar para calibrar", "responsavel": str(self.c_ana.pk)})
+        self.assertTrue(central.unificar(self.admin, "metrologia", self.m1.pk, [self.m2.pk]).ok)
+        principal = next(i for i in central.listar_ocorrencias(self.ana, "abertas") if i.uid == f"metrologia:{self.m1.pk}")
+        self.assertEqual([p.descricao for p in principal.plano], ["Enviar para calibrar"])
+        self.assertTrue(principal.envolve_usuario)
+        # uma única ação nova atende a todas
+        self.assertTrue(central.executar_acao(self.admin, f"metrologia:{self.m1.pk}", "nova_acao",
+                                              {"texto": "Reagendar", "responsavel": str(self.c_admin.pk)}).ok)
+        # tratar pela unificada é recusado
+        r = central.executar_acao(self.admin, f"metrologia:{self.m2.pk}", "nova_acao",
+                                  {"texto": "x", "responsavel": str(self.c_admin.pk)})
+        self.assertFalse(r.ok)
+        self.assertIn("unificada", r.msg)
+
+    def test_encerrar_e_reabrir_a_principal_vale_para_todas(self):
+        central.unificar(self.admin, "metrologia", self.m1.pk, [self.m2.pk, self.m3.pk])
+        r = central.executar_acao(self.admin, f"metrologia:{self.m1.pk}", "encerrar", {})
+        self.assertTrue(r.ok)
+        self.assertIn("2 ocorrência(s) unificada(s)", r.msg)
+        for m in (self.m1, self.m2, self.m3):
+            m.refresh_from_db()
+            self.assertEqual(m.status, "ENCERRADA")
+        self.assertTrue(central.executar_acao(self.admin, f"metrologia:{self.m1.pk}", "reabrir", {}).ok)
+        for m in (self.m1, self.m2, self.m3):
+            m.refresh_from_db()
+            self.assertEqual(m.status, "ABERTA")
+        # encerradas também ficam agrupadas na principal
+        central.executar_acao(self.admin, f"metrologia:{self.m1.pk}", "encerrar", {})
+        self.assertEqual([i.uid for i in central.listar_ocorrencias(self.admin, "encerradas")], [f"metrologia:{self.m1.pk}"])
+
+    def test_separar_devolve_a_ocorrencia_a_lista(self):
+        central.unificar(self.admin, "metrologia", self.m1.pk, [self.m2.pk])
+        self.assertNotIn(f"metrologia:{self.m2.pk}", self._uids())
+        self.assertTrue(central.separar(self.admin, "metrologia", self.m2.pk).ok)
+        self.assertIn(f"metrologia:{self.m2.pk}", self._uids())
+        self.assertFalse(central.separar(self.admin, "metrologia", self.m2.pk).ok)
+
+    def test_unificar_uma_principal_leva_as_unificadas_dela(self):
+        central.unificar(self.admin, "metrologia", self.m2.pk, [self.m3.pk])
+        self.assertTrue(central.unificar(self.admin, "metrologia", self.m1.pk, [self.m2.pk]).ok)
+        principal = next(i for i in central.listar_ocorrencias(self.admin, "abertas") if i.uid == f"metrologia:{self.m1.pk}")
+        self.assertEqual(len(principal.unificadas), 2)
+        self.assertFalse(central.unificar(self.admin, "metrologia", self.m3.pk, [self.m1.pk]).ok)  # m3 já é unificada
+
+    def test_excluir_a_principal_na_origem_desfaz_o_vinculo(self):
+        central.unificar(self.admin, "metrologia", self.m1.pk, [self.m2.pk])
+        central.limpar_acoes("metrologia", [self.m1.pk])
+        self.assertIn(f"metrologia:{self.m2.pk}", self._uids())
+
+    def test_telas_de_unificar_e_separar(self):
+        self.client.force_login(self.admin)
+        r = self.client.post(reverse("ocorrencias_unificar"), {
+            "uids": [f"metrologia:{self.m1.pk}", f"metrologia:{self.m2.pk}"], "principal": f"metrologia:{self.m1.pk}",
+            "next_qs": "aba=abertas"})
+        self.assertEqual(r.status_code, 302)
+        self.assertIn(f"abrir=metrologia%3A{self.m1.pk}", r["Location"])
+        resp = self.client.get(reverse("ocorrencias_central"), {"aba": "abertas"})
+        self.assertContains(resp, "Atende a 2 ocorrências")
+        self.assertContains(resp, "data-oc-sel data-uid=", count=3)  # principal, m3 e laboratório (a unificada some)
+        # origens misturadas são recusadas
+        r = self.client.post(reverse("ocorrencias_unificar"), {
+            "uids": [f"metrologia:{self.m3.pk}", f"laboratorio:{self.lab.pk}"], "principal": f"metrologia:{self.m3.pk}"})
+        self.assertEqual(r.status_code, 302)
+        from shared.models import UnificacaoOcorrencia
+        self.assertEqual(UnificacaoOcorrencia.objects.count(), 1)
+        r = self.client.post(reverse("ocorrencias_separar"), {"uid": f"metrologia:{self.m2.pk}", "principal": f"metrologia:{self.m1.pk}"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(UnificacaoOcorrencia.objects.count(), 0)

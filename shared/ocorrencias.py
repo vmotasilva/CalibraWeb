@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
 from django.core.cache import cache
+from django.db import transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -87,6 +88,8 @@ class OcorrenciaItem:
     url_origem: str = ""
     acoes: list[Acao] = field(default_factory=list)
     plano: list[AcaoPlano] = field(default_factory=list)
+    # Ocorrências unificadas a esta (a principal): [{"uid", "titulo", "descricao", "data", "url", "status"}]
+    unificadas: list[dict] = field(default_factory=list)
     # Valores dos filtros específicos da origem: {chave: (valor exibido, chave de ordenação)}
     facetas: dict = field(default_factory=dict)
 
@@ -737,6 +740,7 @@ ORIGENS: dict[str, _Origem] = {o.key: o for o in (
 # ---------------------------------------------------------------------------
 ACOES_PLANO = {"nova_acao", "concluir_acao", "redirecionar_acao", "cancelar_acao", "comentar_acao"}
 ACOES_QUE_ENCERRAM = {"resolver", "encerrar", "tratar"}  # exigem o plano sem ações em aberto
+ACOES_QUE_PROPAGAM = ACOES_QUE_ENCERRAM | {"reabrir"}      # valem também para as ocorrências unificadas
 
 
 def _eh_admin(user) -> bool:
@@ -950,9 +954,12 @@ def limpar_acoes(origem: str, ocorrencia_ids) -> None:
     """Remove o plano das ocorrências excluídas na origem (evita ações órfãs)."""
     from shared.models import AcaoOcorrencia
 
+    from shared.models import UnificacaoOcorrencia
+
     ids = [i for i in ocorrencia_ids if i]
     if ids:
         AcaoOcorrencia.objects.filter(origem=origem, ocorrencia_id__in=ids).delete()
+        UnificacaoOcorrencia.objects.filter(origem=origem).filter(Q(ocorrencia_id__in=ids) | Q(principal_id__in=ids)).delete()
 
 
 def criar_acao_inicial(origem: str, ocorrencia_id: int, descricao: str, responsaveis, prazo, criado_por) -> None:
@@ -997,7 +1004,7 @@ def contar_ocorrencias(user: Any) -> dict[str, int]:
     minhas = abertas = 0
     for origem in ORIGENS.values():
         try:
-            qs = origem.base_qs(user).filter(origem.aberta_q())
+            qs = _sem_unificadas(origem, user, origem.base_qs(user).filter(origem.aberta_q()))
             abertas += qs.distinct().count()
             minhas += qs.filter(_mine_filter(origem, user)).distinct().count()
         except Exception:
@@ -1018,8 +1025,11 @@ def listar_ocorrencias(user: Any, status: str = "abertas", origem: str = "") -> 
         try:
             qs = orig.base_qs(user)
             qs = qs.filter(orig.aberta_q()) if status != "encerradas" else qs.exclude(orig.aberta_q())
+            qs = _sem_unificadas(orig, user, qs)
             mine_ids = set(qs.filter(_mine_filter(orig, user)).values_list("pk", flat=True))
             objs = list(qs.order_by("-pk")[:300])
+            unificadas = _unificadas_dos(orig, user, [o.pk for o in objs])
+            mine_ids |= {pk for pk, filhas in unificadas.items() if any(f["envolve_usuario"] for f in filhas)}
             lote = orig.facetas_lote(objs)
             planos: dict[int, list] = {}
             for a in AcaoOcorrencia.objects.filter(origem=key, ocorrencia_id__in=[o.pk for o in objs]).select_related(
@@ -1032,6 +1042,7 @@ def listar_ocorrencias(user: Any, status: str = "abertas", origem: str = "") -> 
                 if item.envolve_usuario and not item.papel:
                     item.papel = "Envolvido"
                 _aplicar_plano(item, planos.get(obj.pk, []), user)
+                item.unificadas = unificadas.get(obj.pk, [])
                 itens.append(item)
         except Exception:
             continue
@@ -1050,6 +1061,8 @@ def executar_acao(user: Any, uid: str, acao: str, dados: dict) -> ResultadoAcao:
     obj = visiveis.filter(pk=int(pk)).first()
     if obj is None:
         return ResultadoAcao(False, "Ocorrência não encontrada ou sem acesso.")
+    if _principal_de(key, obj.pk):
+        return ResultadoAcao(False, "Esta ocorrência foi unificada a outra. Trate-a pela ocorrência principal.")
     if acao in ACOES_PLANO:
         if acao == "nova_acao" and not visiveis.filter(orig.aberta_q(), pk=obj.pk).exists():
             return ResultadoAcao(False, "Só é possível atribuir ações a ocorrências em aberto.")
@@ -1059,10 +1072,129 @@ def executar_acao(user: Any, uid: str, acao: str, dados: dict) -> ResultadoAcao:
             return ResultadoAcao(
                 False, "Conclua, redirecione ou cancele as ações em aberto do plano antes de encerrar a ocorrência.")
         res = orig.executar(user, obj, acao, dados)
+        if res.ok and acao in ACOES_QUE_PROPAGAM:
+            res.msg += _propagar_para_unificadas(user, orig, visiveis, obj, acao, dados)
     if res.ok:
         invalidar_counts()
         _invalidar_usuarios(user)
     return res
+
+
+# ---------------------------------------------------------------------------
+# Unificação: várias ocorrências da mesma origem atendidas por um único plano de ação
+# ---------------------------------------------------------------------------
+def _principal_de(key: str, pk: int) -> Optional[int]:
+    """Pk da ocorrência principal à qual `pk` foi unificada (None se não foi)."""
+    from shared.models import UnificacaoOcorrencia
+
+    return UnificacaoOcorrencia.objects.filter(origem=key, ocorrencia_id=pk).values_list("principal_id", flat=True).first()
+
+
+def _sem_unificadas(orig: _Origem, user, qs):
+    """Tira da lista as ocorrências unificadas a outra que o usuário também enxerga (a principal as representa)."""
+    from shared.models import UnificacaoOcorrencia
+
+    ocultas = UnificacaoOcorrencia.objects.filter(
+        origem=orig.key, principal_id__in=orig.base_qs(user).values("pk")).values("ocorrencia_id")
+    return qs.exclude(pk__in=ocultas)
+
+
+def _unificadas_dos(orig: _Origem, user, principais: list[int]) -> dict[int, list[dict]]:
+    """{pk da principal: [dados das ocorrências unificadas a ela]} (somente as que o usuário enxerga)."""
+    from shared.models import UnificacaoOcorrencia
+
+    if not principais:
+        return {}
+    vinculos = list(UnificacaoOcorrencia.objects.filter(origem=orig.key, principal_id__in=principais))
+    if not vinculos:
+        return {}
+    ids = [v.ocorrencia_id for v in vinculos]
+    visiveis = orig.base_qs(user).filter(pk__in=ids)
+    mine = set(visiveis.filter(_mine_filter(orig, user)).values_list("pk", flat=True))
+    objs = {o.pk: o for o in visiveis}
+    out: dict[int, list[dict]] = {}
+    for v in vinculos:
+        o = objs.get(v.ocorrencia_id)
+        if o is None:
+            continue
+        try:
+            it = orig.to_item(o, user, mine)
+        except Exception:
+            continue
+        out.setdefault(v.principal_id, []).append({
+            "uid": it.uid, "pk": o.pk, "titulo": it.titulo, "descricao": it.descricao, "data": it.data,
+            "url": it.url_origem, "status": it.status, "envolve_usuario": o.pk in mine,
+        })
+    return out
+
+
+def _propagar_para_unificadas(user, orig: _Origem, visiveis, principal, acao: str, dados: dict) -> str:
+    """Repete encerrar/resolver/tratar/reabrir da principal nas ocorrências unificadas a ela."""
+    from shared.models import UnificacaoOcorrencia
+
+    filhas = UnificacaoOcorrencia.objects.filter(origem=orig.key, principal_id=principal.pk).values_list("ocorrencia_id", flat=True)
+    feitas = 0
+    for o in visiveis.filter(pk__in=list(filhas)):
+        try:
+            if orig.executar(user, o, acao, dados).ok:
+                feitas += 1
+        except Exception:
+            continue
+    return f" {feitas} ocorrência(s) unificada(s) acompanharam." if feitas else ""
+
+
+def unificar(user: Any, key: str, principal_pk: int, outros_pks) -> ResultadoAcao:
+    """Unifica ocorrências em aberto da mesma origem na principal: as ações em aberto delas passam para o plano da principal."""
+    from shared.models import AcaoOcorrencia, UnificacaoOcorrencia
+
+    orig = ORIGENS.get(key)
+    if orig is None:
+        return ResultadoAcao(False, "Origem inválida.")
+    try:
+        principal_pk = int(principal_pk)
+    except (TypeError, ValueError):
+        return ResultadoAcao(False, "Indique a ocorrência principal.")
+    outros = list(dict.fromkeys(int(x) for x in outros_pks if str(x).isdigit() and int(x) != principal_pk))
+    if not outros:
+        return ResultadoAcao(False, "Selecione ao menos duas ocorrências para unificar.")
+    todas = {principal_pk, *outros}
+    visiveis = orig.base_qs(user)
+    abertas = set(visiveis.filter(orig.aberta_q(), pk__in=todas).values_list("pk", flat=True))
+    if abertas != todas:
+        return ResultadoAcao(False, "Só é possível unificar ocorrências em aberto que você pode acessar.")
+    if _principal_de(key, principal_pk):
+        return ResultadoAcao(False, "A ocorrência principal já foi unificada a outra.")
+    movidas_para = []
+    with transaction.atomic():
+        for pk in outros:
+            # quem já era principal de outras leva as suas unificadas junto
+            UnificacaoOcorrencia.objects.filter(origem=key, principal_id=pk).update(principal_id=principal_pk)
+            UnificacaoOcorrencia.objects.update_or_create(
+                origem=key, ocorrencia_id=pk, defaults={"principal_id": principal_pk, "criado_por": user})
+            acoes = AcaoOcorrencia.objects.filter(origem=key, ocorrencia_id=pk)
+            for a in acoes.prefetch_related("responsaveis__user_django"):
+                movidas_para.extend(_users_dos(a.responsaveis.all()))
+            acoes.update(ocorrencia_id=principal_pk)
+    invalidar_counts()
+    _invalidar_usuarios(user, *movidas_para)
+    return ResultadoAcao(True, f"{len(outros)} ocorrência(s) unificada(s) em uma só. As ações do plano valem para todas.")
+
+
+def separar(user: Any, key: str, pk: int) -> ResultadoAcao:
+    """Desfaz a unificação de uma ocorrência (as ações já movidas continuam no plano da principal)."""
+    from shared.models import UnificacaoOcorrencia
+
+    orig = ORIGENS.get(key)
+    if orig is None:
+        return ResultadoAcao(False, "Origem inválida.")
+    v = UnificacaoOcorrencia.objects.filter(origem=key, ocorrencia_id=pk).first()
+    if v is None or not orig.base_qs(user).filter(pk=v.principal_id).exists():
+        return ResultadoAcao(False, "Ocorrência unificada não encontrada ou sem acesso.")
+    v.delete()
+    invalidar_counts()
+    _invalidar_usuarios(user)
+    return ResultadoAcao(True, "Ocorrência separada: volta a aparecer sozinha na lista.")
+
 
 
 def _tem_acao_aberta(key: str, pk: int) -> bool:

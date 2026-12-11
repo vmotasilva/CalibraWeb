@@ -94,7 +94,7 @@ def _lista_para(request):
     if q:
         itens = [
             i for i in itens
-            if q in f"{i.titulo} {i.descricao} {i.origem_nome} {' '.join(i.responsaveis)}".lower()
+            if q in f"{i.titulo} {i.descricao} {i.origem_nome} {' '.join(i.responsaveis)} {' '.join(u['titulo'] + ' ' + u['descricao'] for u in i.unificadas)}".lower()
         ]
     por_origem = {}
     for i in todas_abertas:
@@ -163,18 +163,47 @@ def ocorrencias_acao_view(request):
             "acao_id": request.POST.get("acao_id", ""),
         },
     )
+    return _voltar(request, res, request.POST.get("uid", ""))
+
+
+def _voltar(request, res, uid_abrir: str):
+    """Mostra o resultado e volta para a lista com os mesmos filtros, reabrindo o pop-up da ocorrência tratada."""
+    from urllib.parse import parse_qsl
+
     (messages.success if res.ok else messages.error)(request, res.msg)
     qs = (request.POST.get("next_qs") or "").strip()
     # next_qs vem do próprio formulário; mantém apenas parâmetros conhecidos da listagem
-    from urllib.parse import parse_qsl
-
     permitido = {"aba", "origem", "q", "atraso", "resp", "ordem", "limite"}
     params = [(k, v) for k, v in parse_qsl(qs) if k in permitido or k.startswith("f_")]
-    if res.ok or request.POST.get("uid"):
-        params.append(("abrir", request.POST.get("uid", "")))  # reabre o pop-up da ocorrência tratada
+    if uid_abrir:
+        params.append(("abrir", uid_abrir))
     qs = urlencode(params)
-    url = reverse("ocorrencias_central") + (f"?{qs}" if qs else "")
-    return redirect(url)
+    return redirect(reverse("ocorrencias_central") + (f"?{qs}" if qs else ""))
+
+
+@login_required
+@require_POST
+def ocorrencias_unificar_view(request):
+    """Unifica as ocorrências marcadas (mesma origem) na principal escolhida."""
+    uids = [u for u in request.POST.getlist("uids") if ":" in u]
+    principal = request.POST.get("principal", "")
+    origens = {u.partition(":")[0] for u in uids} | {principal.partition(":")[0]}
+    pk_principal = principal.partition(":")[2]
+    if len(origens) != 1 or principal not in uids or not pk_principal.isdigit():
+        res = central.ResultadoAcao(False, "Selecione ocorrências de uma mesma origem e indique a principal.")
+    else:
+        res = central.unificar(request.user, origens.pop(), int(pk_principal), [u.partition(":")[2] for u in uids])
+    return _voltar(request, res, principal if res.ok else "")
+
+
+@login_required
+@require_POST
+def ocorrencias_separar_view(request):
+    """Desfaz a unificação de uma ocorrência; reabre o pop-up da principal."""
+    uid = request.POST.get("uid", "")
+    origem, _, pk = uid.partition(":")
+    res = central.separar(request.user, origem, int(pk)) if pk.isdigit() else central.ResultadoAcao(False, "Ocorrência inválida.")
+    return _voltar(request, res, request.POST.get("principal", "") if res.ok else "")
 
 
 @login_required
