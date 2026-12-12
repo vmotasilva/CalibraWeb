@@ -454,7 +454,6 @@ def modulo_rh_view(request):
     ).select_related(
         'setor', 'centro_custo', 'lider', 'supervisor', 'gerente'
     ).prefetch_related(
-        'treinamentos__procedimento',
         prefetch_ferias
     ).order_by("nome_completo")
 
@@ -2596,8 +2595,6 @@ def api_colaboradores_filtrados(request):
         id__in=list(ids_permitidos)
     ).select_related(
         'setor', 'centro_custo', 'lider', 'supervisor', 'gerente'
-    ).prefetch_related(
-        'treinamentos__procedimento'
     ).order_by("nome_completo")
 
     # Busca por nome/matrícula/ID
