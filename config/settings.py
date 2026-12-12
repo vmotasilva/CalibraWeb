@@ -427,6 +427,11 @@ else:
 if os.environ.get("VERCEL") and not os.environ.get("PERSIST_MEDIA_PATH"):
     DEFAULT_FILE_STORAGE = "shared.storage.DatabaseStorage"
 
+# Supabase Storage (bucket privado): tem prioridade sobre o storage no banco. Só liga quando as 3
+# variáveis existem; sem elas nada muda. A chave service_role é secreta (variável de ambiente).
+if all(os.environ.get(_k) for _k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_STORAGE_BUCKET")):
+    DEFAULT_FILE_STORAGE = "shared.supabase_storage.SupabaseStorage"
+
 # Algoritmo de compressão e cache do WhiteNoise
 # Use manifest storage only in production; in development, use regular storage
 STATICFILES_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"

@@ -11,6 +11,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ⚡ Melhorado (Certificados em PDF muito menores)
+- Todo PDF anexado como certificado (original, carimbado e arquivos de padrões) passa a ser **comprimido automaticamente ao salvar**: imagens reduzidas a 150 dpi e recomprimidas em JPEG; texto e vetores preservados. Se não ficar menor, o original é mantido.
+- Novo comando `python manage.py comprimir_certificados` (simulação) e `--aplicar` para recomprimir os certificados já existentes, sem precisar apagá-los.
+
 ### 🐛 Corrigido (Ocorrências unificadas contam como uma só)
 - Ocorrências unificadas deixam de ser contadas individualmente: o selo "N RNC" dos instrumentos, o dashboard da Metrologia, o Relatório de Ocorrências, o detalhe do instrumento e os alertas da caixa de entrada passam a considerar **o grupo como 1 ocorrência** (a principal).
 - O grupo ganha um **código** (ex.: `UNI-MET-0007`), exibido na Central e nas telas da Metrologia, e a principal mostra as **informações de todas as unificadas** (instrumento, tipo, data e descrição).
