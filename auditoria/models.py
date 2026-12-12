@@ -847,7 +847,23 @@ class JustificativaAuditoria(models.Model):
 # MODELOS PARA AUDITORIA MODO ENTREVISTA (ISO)
 # ==========================================
 
+class NormaSemTemplatesManager(models.Manager):
+    """Base manager de Norma: não traz os templates DOCX/XLSX (base64) quando a norma é buscada por FK.
+
+    Sem isso, ``auditoria.norma`` (e qualquer acesso a uma norma por ForeignKey) baixava centenas de KB
+    do banco só para ler o código da norma. Quem precisa dos templates continua lendo normalmente:
+    o campo adiado é carregado numa consulta extra no primeiro acesso.
+    """
+
+    def get_queryset(self):
+        return super().get_queryset().defer("template_docx_base64", "template_xlsx_base64")
+
+
 class Norma(models.Model):
+    # O primeiro manager é o padrão (Norma.objects traz tudo, como sempre); o segundo é o base manager.
+    objects = models.Manager()
+    base_sem_templates = NormaSemTemplatesManager()
+
     codigo = models.CharField(max_length=50, unique=True, verbose_name="Código da Norma (ex: ISO 13485:2016)")
     descricao = models.TextField(blank=True, verbose_name="Descrição")
     ativa = models.BooleanField(default=True)
@@ -905,6 +921,7 @@ class Norma(models.Model):
     class Meta:
         verbose_name = "Norma"
         verbose_name_plural = "Normas"
+        base_manager_name = "base_sem_templates"
 
     def __str__(self):
         return self.codigo
