@@ -25,13 +25,13 @@ def set_session_expiry(sender, request, user, **kwargs):
 
 # --- Limpeza de arquivos do banco (DatabaseStorage) ----------------------------------------
 # Ao excluir um registro ou substituir o arquivo, remove o antigo se ninguém mais o usa.
-# Só age em campos cujo storage é o do banco; com disco/S3 não muda nada.
+# Só age em campos cujo storage é o do banco ou o Supabase; com disco local não muda nada.
 
 def _campos_no_banco(model, update_fields=None):
-    from shared.arquivos_db import campo_no_banco, campos_arquivo
+    from shared.arquivos_db import campo_com_limpeza, campos_arquivo
     return [
         c for m, c in campos_arquivo()
-        if m is model and campo_no_banco(c) and (update_fields is None or c.name in update_fields)
+        if m is model and campo_com_limpeza(c) and (update_fields is None or c.name in update_fields)
     ]
 
 

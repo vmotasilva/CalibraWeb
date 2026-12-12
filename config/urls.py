@@ -269,7 +269,7 @@ urlpatterns = [
 ]
 
 # Arquivos enviados guardados no banco (storage de banco): servidos só a usuários logados
-if getattr(settings, "DEFAULT_FILE_STORAGE", "").endswith("DatabaseStorage"):
+if getattr(settings, "DEFAULT_FILE_STORAGE", "").endswith(("DatabaseStorage", "SupabaseStorage")):
     from django.urls import re_path as _re_path
     from shared.media_views import servir_media as _servir_media
 

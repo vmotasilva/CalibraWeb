@@ -9,6 +9,7 @@ from django.apps import apps
 from django.db import models, transaction
 
 from shared.storage import DatabaseStorage
+from shared.supabase_storage import SupabaseStorage
 
 
 @lru_cache(maxsize=1)
@@ -24,8 +25,9 @@ def campos_arquivo():
     return tuple(resultado)
 
 
-def campo_no_banco(campo):
-    return isinstance(campo.storage, DatabaseStorage)
+def campo_com_limpeza(campo):
+    """Só limpamos arquivos em storages que gerenciamos (banco ou Supabase); disco local fica como está."""
+    return isinstance(campo.storage, (DatabaseStorage, SupabaseStorage))
 
 
 def nome_em_uso(nome):
