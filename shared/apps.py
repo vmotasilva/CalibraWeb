@@ -8,4 +8,5 @@ class SharedConfig(AppConfig):
 
     def ready(self):
         import shared.signals
+        shared.signals.conectar_limpeza_de_arquivos()
 

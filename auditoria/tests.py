@@ -2456,6 +2456,37 @@ class AuditoriaIsoListaGestaoTests(TestCase):
         self.assertIn("Copiar como nova auditoria", html)
         self.assertIn(reverse("auditoria:iso_auditoria_archive", args=[self.aud.id]), html)
 
+    def test_list_nao_carrega_templates_da_norma_e_nao_tem_n_mais_1(self):
+        """Listagem: sem as colunas base64 da norma e com nº de consultas independente do nº de auditorias."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from .models import AuditoriaIso, PlanoAcaoMagicLink
+
+        self.norma.template_xlsx_base64 = "QUJD" * 1000
+        self.norma.save()
+        PlanoAcaoMagicLink.objects.create(auditoria=self.aud, criado_por=self.user)
+        url = reverse("auditoria:iso_auditoria_list")
+        self.client.get(url)  # aquece caches (ex.: inbox do sino) para comparar só a view
+
+        with CaptureQueriesContext(connection) as uma:
+            r = self.client.get(url)
+        self.assertEqual(r.status_code, 200)
+        aud = r.context["auditorias"][0]
+        self.assertIn("template_xlsx_base64", aud.norma.get_deferred_fields())
+        self.assertIn("template_docx_base64", aud.norma.get_deferred_fields())
+        self.assertTrue(aud.tem_link_capa)
+        self.assertTrue(aud.link_capa_url)
+
+        for i in range(5):
+            AuditoriaIso.objects.create(
+                norma=self.norma, unidade=f"Planta {i}", data_inicio=date(2026, 9, 1),
+                data_fim=date(2026, 9, 2), status="PLANEJADA",
+            )
+        with CaptureQueriesContext(connection) as seis:
+            r = self.client.get(url)
+        self.assertEqual(len(r.context["auditorias"]), 6)
+        self.assertEqual(len(seis), len(uma))
+
 
 class AuditoriaIsoWizardEArquivadasTests(TestCase):
     def setUp(self):

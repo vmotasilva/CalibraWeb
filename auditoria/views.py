@@ -4699,60 +4699,75 @@ def iso_auditoria_list(request):
 
     mostrar_arquivadas = request.GET.get("arquivadas") == "1"
     total_arquivadas = AuditoriaIso.objects.filter(arquivada=True).count()
-    auditorias_qs = AuditoriaIso.objects.filter(arquivada=mostrar_arquivadas).select_related("norma").order_by("-data_inicio")
-    auditorias = []
+    # defer: os templates DOCX/XLSX da norma (base64) são pesados e não são usados na listagem.
+    auditorias = list(
+        AuditoriaIso.objects.filter(arquivada=mostrar_arquivadas)
+        .select_related("norma")
+        .defer(*(f"norma__{c}" for c in Norma.CAMPOS_BASE64))
+        .order_by("-data_inicio")
+    )
+    ids = [a.pk for a in auditorias]
 
-    for aud in auditorias_qs:
-        # Consulta de links ativos de CAPA
-        links_capa = PlanoAcaoMagicLink.objects.filter(auditoria=aud)
-        tem_link_capa = links_capa.filter(ativo=True).exists()
-        ultimo_link_capa = links_capa.first()
+    # Agregações em lote (uma consulta por tipo, em vez de várias por auditoria).
+    ultimo_link_capa, com_link_capa_ativo = {}, set()
+    for link in PlanoAcaoMagicLink.objects.filter(auditoria_id__in=ids).only("auditoria_id", "token", "ativo", "criado_em"):
+        ultimo_link_capa.setdefault(link.auditoria_id, link)  # ordering = -criado_em
+        if link.ativo:
+            com_link_capa_ativo.add(link.auditoria_id)
 
-        # Consulta de desvios e status de CAPA
-        desvios_capa = SolicitacaoEvidenciaIso.objects.filter(
-            resposta__auditoria=aud,
-            conclusao__in=['NC', 'OBS', 'OM']
+    capa_por_aud = {}
+    desvios = (
+        SolicitacaoEvidenciaIso.objects
+        .filter(resposta__auditoria_id__in=ids, conclusao__in=['NC', 'OBS', 'OM'])
+        .values("resposta__auditoria_id", "capa_status").order_by().annotate(n=Count("id"))
+    )
+    for d in desvios:
+        cont = capa_por_aud.setdefault(d["resposta__auditoria_id"], {})
+        cont[d["capa_status"]] = cont.get(d["capa_status"], 0) + d["n"]
+
+    ultimo_token_av, com_link_av_ativo = {}, set()
+    for tk in TokenAvaliacaoIso.objects.filter(auditoria_id__in=ids).only("auditoria_id", "token", "ativo", "criado_em"):
+        ultimo_token_av.setdefault(tk.auditoria_id, tk)  # ordering = -criado_em
+        if tk.ativo:
+            com_link_av_ativo.add(tk.auditoria_id)
+
+    aval_por_aud = {
+        r["auditoria_id"]: r
+        for r in AvaliacaoAuditorIso.objects.filter(auditoria_id__in=ids)
+        .values("auditoria_id").order_by()
+        .annotate(
+            total=Count("id"),
+            m_pont=Avg("nota_pontualidade"),
+            m_clar=Avg("nota_clareza"),
+            m_cord=Avg("nota_cordialidade"),
         )
-        total_desvios_capa = desvios_capa.count()
-        capa_pendentes = desvios_capa.filter(capa_status='PENDENTE').count()
-        capa_aguardando = desvios_capa.filter(capa_status='AGUARDANDO_REVISAO').count()
-        capa_aprovados = desvios_capa.filter(capa_status='APROVADO').count()
-        capa_rejeitados = desvios_capa.filter(capa_status='REJEITADO').count()
+    }
 
-        # Consulta de Avaliação do Auditor
-        tokens_av = TokenAvaliacaoIso.objects.filter(auditoria=aud)
-        tem_link_avaliacao = tokens_av.filter(ativo=True).exists()
-        ultimo_token_av = tokens_av.first()
+    for aud in auditorias:
+        link_capa = ultimo_link_capa.get(aud.pk)
+        capa = capa_por_aud.get(aud.pk, {})
+        token_av = ultimo_token_av.get(aud.pk)
+        aval = aval_por_aud.get(aud.pk)
 
-        avaliacoes_auditor = AvaliacaoAuditorIso.objects.filter(auditoria=aud)
-        total_avaliacoes = avaliacoes_auditor.count()
-        
         media_avaliacao = 0
-        if total_avaliacoes > 0:
-            stats = avaliacoes_auditor.aggregate(
-                m_pont=Avg('nota_pontualidade'),
-                m_clar=Avg('nota_clareza'),
-                m_cord=Avg('nota_cordialidade'),
-            )
-            p = stats['m_pont'] or 0
-            c = stats['m_clar'] or 0
-            co = stats['m_cord'] or 0
+        if aval and aval["total"] > 0:
+            p = aval["m_pont"] or 0
+            c = aval["m_clar"] or 0
+            co = aval["m_cord"] or 0
             media_avaliacao = round((p + c + co) / 3, 1)
 
-        aud.tem_link_capa = tem_link_capa
-        aud.link_capa_url = request.build_absolute_uri(reverse('auditoria:capa_portal_publico', kwargs={'token': ultimo_link_capa.token})) if ultimo_link_capa else None
-        aud.total_desvios_capa = total_desvios_capa
-        aud.capa_pendentes = capa_pendentes
-        aud.capa_aguardando = capa_aguardando
-        aud.capa_aprovados = capa_aprovados
-        aud.capa_rejeitados = capa_rejeitados
+        aud.tem_link_capa = aud.pk in com_link_capa_ativo
+        aud.link_capa_url = request.build_absolute_uri(reverse('auditoria:capa_portal_publico', kwargs={'token': link_capa.token})) if link_capa else None
+        aud.total_desvios_capa = sum(capa.values())
+        aud.capa_pendentes = capa.get('PENDENTE', 0)
+        aud.capa_aguardando = capa.get('AGUARDANDO_REVISAO', 0)
+        aud.capa_aprovados = capa.get('APROVADO', 0)
+        aud.capa_rejeitados = capa.get('REJEITADO', 0)
 
-        aud.tem_link_avaliacao = tem_link_avaliacao
-        aud.link_avaliacao_url = request.build_absolute_uri(reverse('auditoria:avaliacao_portal_publico', kwargs={'token': ultimo_token_av.token})) if ultimo_token_av else None
-        aud.total_avaliacoes = total_avaliacoes
+        aud.tem_link_avaliacao = aud.pk in com_link_av_ativo
+        aud.link_avaliacao_url = request.build_absolute_uri(reverse('auditoria:avaliacao_portal_publico', kwargs={'token': token_av.token})) if token_av else None
+        aud.total_avaliacoes = aval["total"] if aval else 0
         aud.media_avaliacao = media_avaliacao
-
-        auditorias.append(aud)
 
     return render(request, "auditoria/iso_auditoria_list.html", {
         "auditorias": auditorias,
@@ -8094,7 +8109,7 @@ def iso_auditoria_wizard(request):
                 AuditoriaIso.objects.filter(
                     unidade__iexact=unidade_txt, arquivada=False,
                     data_inicio__lte=data_fim, data_fim__gte=data_inicio,
-                ).select_related("norma").order_by("data_inicio")
+                ).select_related("norma").defer(*(f"norma__{c}" for c in Norma.CAMPOS_BASE64)).order_by("data_inicio")
             )
             if conflitos:
                 ctx["conflitos"] = conflitos

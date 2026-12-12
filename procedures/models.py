@@ -17,6 +17,7 @@ from core.models import TURNOS_CHOICES
 # ==============================================================================
 # PROCEDIMENTOS E TREINAMENTOS
 # ==============================================================================
+from shared.campos import ArquivoBase64Field
 
 class MatrizProcedimento(models.Model):
     """Matriz funcional para classificação de procedimentos."""
@@ -1409,7 +1410,7 @@ class TemplateDocumentoTreinamento(models.Model):
         null=True, blank=True,
         verbose_name="Arquivo do Template"
     )
-    arquivo_base64 = models.TextField(
+    arquivo_base64 = ArquivoBase64Field(
         blank=True, default="",
         verbose_name="Conteúdo em Base64",
         help_text="Persistência em banco de dados para compatibilidade serverless / nuvem"
