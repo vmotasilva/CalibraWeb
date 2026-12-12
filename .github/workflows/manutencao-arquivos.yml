@@ -1,0 +1,107 @@
+name: Manutenção de arquivos (Supabase)
+
+# Execução MANUAL (Actions > Manutenção de arquivos (Supabase) > Run workflow).
+# Roda os comandos de redução de tamanho do banco contra a produção, a partir do GitHub, que alcança o Supabase.
+#
+# Segredo necessário (Settings > Secrets and variables > Actions):
+#   SUPABASE_PASSWORD  senha do banco do Supabase (o mesmo usado em "Migrar Neon -> Supabase")
+#
+# ATENÇÃO: o repositório é PÚBLICO, então os logs desta execução são públicos. Por isso os comandos rodam sem
+# listar nomes de arquivo (só ids e totais) e nada é publicado como artefato. NUNCA faça dump do banco aqui.
+#
+# Ações:
+#   simular-orfaos      somente leitura: quantos arquivos órfãos existem e quanto ocupam
+#   simular-compressao  somente leitura: lê os PDFs, comprime em memória e mostra o ganho (gera egress: lê os PDFs)
+#   aplicar-compressao  GRAVA os PDFs comprimidos e apaga os originais. Exige confirmação "COMPRIMIR" e backup prévio.
+
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "O que executar"
+        type: choice
+        options: [simular-orfaos, simular-compressao, aplicar-compressao]
+        default: simular-orfaos
+      limite:
+        description: "Máximo de arquivos processados na compressão (0 = todos). Comece com 5."
+        required: false
+        default: "5"
+      confirmacao:
+        description: 'Para "aplicar-compressao" digite COMPRIMIR (faça o backup antes)'
+        required: false
+        default: ""
+
+concurrency:
+  group: manutencao-arquivos
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  executar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SUPABASE_PASSWORD: ${{ secrets.SUPABASE_PASSWORD }}
+      SUPABASE_HOST: aws-0-us-east-2.pooler.supabase.com
+      SUPABASE_PORT: "5432"
+      SUPABASE_USER: postgres.wxrklurleqqnryobanud
+      SUPABASE_DB: postgres
+      VERCEL: "1"   # usa o storage no banco, como na produção
+      SECRET_KEY: manutencao-arquivos-ci
+      ACAO: ${{ inputs.acao }}
+      LIMITE: ${{ inputs.limite }}
+      CONFIRMACAO: ${{ inputs.confirmacao }}
+    steps:
+      - name: Validar entradas
+        run: |
+          [ -n "$SUPABASE_PASSWORD" ] || { echo "::error::Segredo SUPABASE_PASSWORD não cadastrado."; exit 1; }
+          case "$LIMITE" in ''|*[!0-9]*) echo "::error::limite deve ser um número."; exit 1;; esac
+          if [ "$ACAO" = "aplicar-compressao" ] && [ "$CONFIRMACAO" != "COMPRIMIR" ]; then
+            echo "::error::Para aplicar digite COMPRIMIR no campo de confirmação (e faça o backup antes)."; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Montar DATABASE_URL (só no runner)
+        run: |
+          url="$(python - <<'PY'
+          import os
+          from urllib.parse import quote
+          e = os.environ
+          print(f"postgresql://{quote(e['SUPABASE_USER'], safe='')}:{quote(e['SUPABASE_PASSWORD'], safe='')}"
+                f"@{e['SUPABASE_HOST']}:{e['SUPABASE_PORT']}/{e['SUPABASE_DB']}")
+          PY
+          )"
+          echo "::add-mask::$url"
+          echo "DATABASE_URL=$url" >> "$GITHUB_ENV"
+
+      - name: Conferir o banco de destino
+        run: |
+          python manage.py shell -c "
+          from django.db import connection as c
+          h = c.settings_dict['HOST']
+          assert h.endswith('supabase.com') or h.endswith('supabase.co'), 'destino inesperado'
+          print('destino: supabase | banco:', c.settings_dict['NAME'])
+          "
+
+      - name: Órfãos (simulação)
+        if: env.ACAO == 'simular-orfaos'
+        run: python manage.py limpar_arquivos_orfaos --listar 0
+
+      - name: Compressão (simulação)
+        if: env.ACAO == 'simular-compressao'
+        run: python manage.py comprimir_certificados --limite "$LIMITE"
+
+      - name: Compressão (GRAVA)
+        if: env.ACAO == 'aplicar-compressao'
+        run: python manage.py comprimir_certificados --aplicar --limite "$LIMITE"
