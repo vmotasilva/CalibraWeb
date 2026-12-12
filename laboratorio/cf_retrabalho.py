@@ -349,7 +349,7 @@ def por_hora(dia):
 
 def retrabalho_motivo(inicio, fim):
     itens = RetrabalhoCFItem.objects.filter(registro__data__gte=inicio, registro__data__lte=fim)
-    turnos = sorted({t for t in _base(inicio, fim).values_list("turno_nome", flat=True).distinct() if t})
+    turnos = sorted({t for t in _base(inicio, fim).order_by().values_list("turno_nome", flat=True).distinct() if t})
     por = defaultdict(int)
     for r in itens.values("motivo_id", "registro__turno_nome").annotate(q=Sum("quantidade")):
         por[(r["motivo_id"], r["registro__turno_nome"])] += r["q"]
@@ -379,7 +379,7 @@ def _filtro_pessoa(papel, chave):
 def lista_colaboradores(papel):
     fk, nome = f"colaborador_{papel}", f"colaborador_{papel}_nome"
     out = {}
-    for r in RetrabalhoCFRegistro.objects.values(f"{fk}_id", f"{fk}__nome_completo", nome).distinct():
+    for r in RetrabalhoCFRegistro.objects.order_by().values(f"{fk}_id", f"{fk}__nome_completo", nome).distinct():
         if r[f"{fk}_id"]:
             out[f"id:{r[f'{fk}_id']}"] = r[f"{fk}__nome_completo"]
         elif r[nome]:
@@ -451,7 +451,7 @@ def colaborador_x_tratamento(papel, inicio, fim):
 
 def opcoes_dimensao(dimensao):
     campo = f"{dimensao}_nome"
-    nomes = [n or "Não informado" for n in RetrabalhoCFRegistro.objects.values_list(campo, flat=True).distinct()]
+    nomes = [n or "Não informado" for n in RetrabalhoCFRegistro.objects.order_by().values_list(campo, flat=True).distinct()]
     return sorted(set(nomes), key=norm)
 
 

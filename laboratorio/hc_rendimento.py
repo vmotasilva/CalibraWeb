@@ -536,7 +536,7 @@ def analise_diaria(dia):
 def retrabalho_motivo(inicio, fim):
     """Matriz motivo x turno (quantidade e % sobre o retrabalho total do período)."""
     itens = RendimentoHCItem.objects.filter(tipo=RendimentoHCItem.RET_MOTIVO, registro__data__gte=inicio, registro__data__lte=fim)
-    turnos = sorted({t for t in _base(inicio, fim).values_list("turno_nome", flat=True).distinct() if t})
+    turnos = sorted({t for t in _base(inicio, fim).order_by().values_list("turno_nome", flat=True).distinct() if t})
     por = defaultdict(int)
     for r in itens.values("cadastro_id", "registro__turno_nome").annotate(q=Sum("quantidade")):
         por[(r["cadastro_id"], r["registro__turno_nome"])] += r["q"]
@@ -563,7 +563,7 @@ def _filtro_colaborador(chave):
 
 def lista_colaboradores():
     out = {}
-    for r in RendimentoHCRegistro.objects.values("colaborador_id", "colaborador__nome_completo", "colaborador_nome").distinct():
+    for r in RendimentoHCRegistro.objects.order_by().values("colaborador_id", "colaborador__nome_completo", "colaborador_nome").distinct():
         if r["colaborador_id"]:
             out[f"id:{r['colaborador_id']}"] = r["colaborador__nome_completo"]
         elif r["colaborador_nome"]:

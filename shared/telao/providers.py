@@ -926,7 +926,7 @@ def slides_laboratorio(user, resumo=False, filtros=None):
 def _opts_lab_turnos(user):
     from laboratorio.models import RendimentoHCRegistro
 
-    return [(t, t) for t in sorted(set(RendimentoHCRegistro.objects.exclude(turno_nome="").values_list("turno_nome", flat=True).distinct()))]
+    return [(t, t) for t in sorted(set(RendimentoHCRegistro.objects.exclude(turno_nome="").order_by().values_list("turno_nome", flat=True).distinct()))]
 
 
 # ---------------------------------------------------------------------------
@@ -1136,7 +1136,7 @@ def _opts_trein_proc(campo):
     def _f(user):
         from procedures.models import Procedimento
 
-        vals = Procedimento.objects.exclude(**{f"{campo}__isnull": True}).exclude(**{campo: ""}).values_list(campo, flat=True).distinct()
+        vals = Procedimento.objects.exclude(**{f"{campo}__isnull": True}).exclude(**{campo: ""}).order_by().values_list(campo, flat=True).distinct()
         return [(v, v) for v in sorted(set(vals))]
     return _f
 

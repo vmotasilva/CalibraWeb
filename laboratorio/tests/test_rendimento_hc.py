@@ -597,3 +597,25 @@ class ParadaMaquinaTests(RendimentoHCBase):
         self.post_registro()
         resp = self.client.get(reverse("laboratorio:hc_exportar"))
         self.assertEqual(resp.status_code, 200)
+
+
+class ListaColaboradoresSemOrdenacaoTests(TestCase):
+    """O DISTINCT precisa ser feito no banco: com a ordenação padrão do modelo (-data, -id) o Django
+    inclui essas colunas no SELECT DISTINCT e a consulta devolve a tabela inteira (egress alto)."""
+
+    def test_consulta_distinta_nao_traz_uma_linha_por_registro(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        ana = _colab("1", "ANA PAULA SOUZA")
+        for dia in range(1, 21):
+            RendimentoHCRegistro.objects.create(data=date(2026, 10, dia), colaborador=ana, colaborador_nome=ana.nome_completo, qtd_lentes=1)
+            RendimentoHCRegistro.objects.create(data=date(2026, 10, dia), colaborador_nome="Aninha", qtd_lentes=1)
+
+        with CaptureQueriesContext(connection) as ctx:
+            lista = hc.lista_colaboradores()
+
+        self.assertEqual(len(lista), 2)
+        sql = ctx.captured_queries[0]["sql"].upper()
+        self.assertNotIn("ORDER BY", sql)
+        self.assertNotIn('"DATA"', sql)
