@@ -34,6 +34,7 @@ from .forms import (
     EtapaProcessoTMSForm,
 )
 from django.db.models import Q
+from . import coating_cache
 from .models import (
     CategoriaLaboratorio, 
     OcorrenciaLaboratorio, 
@@ -1167,6 +1168,157 @@ def _links_ordenacao_coating(request, ordem, direcao):
     return links, sufixo
 
 
+def _simular_historico_coating(maquina, ciclos):
+    """Percorre TODO o histórico de lotes e manutenções de uma máquina para calcular contadores e
+    status dos ciclos de manutenção. É a parte cara da tela de coating (centenas de linhas por máquina);
+    o resultado só contém tipos simples e é guardado em cache por pouco tempo (ver coating_cache)."""
+    # Busca todo o historico de lotes da maquina para simular os contadores
+    lotes_historico = list(RegistroCoating.objects.filter(maquina=maquina).order_by('turno_coating__data', 'lote', 'id').values('id', 'lote', 'turno_coating__data', 'tratamento_id'))
+    
+    manutencoes = list(ManutencaoRealizadaCoating.objects.filter(registro__maquina=maquina).annotate(
+        total_itens=Count('ciclo__itens_checklist'),
+        itens_feitos=Count('respostas_checklist', filter=Q(respostas_checklist__feito=True))
+    ).values('registro_id', 'ciclo_id', 'total_itens', 'itens_feitos', 'ciclo__tipo', 'valor_aferido', 'ciclo__valor_minimo', 'ciclo__valor_maximo'))
+    
+    manut_map = {}
+    for m in manutencoes:
+        if m['ciclo__tipo'] == 'VERIFICACAO':
+            valor = m['valor_aferido']
+            vmin = m['ciclo__valor_minimo']
+            vmax = m['ciclo__valor_maximo']
+            status_m = 'OK'
+            if valor is not None:
+                if vmin is not None and valor < vmin:
+                    status_m = 'FORA_LIMITE'
+                if vmax is not None and valor > vmax:
+                    status_m = 'FORA_LIMITE'
+            else:
+                # Se não informaram o valor, mas deveriam
+                if vmin is not None or vmax is not None:
+                    status_m = 'NOK'
+        else:
+            status_m = 'PARCIAL' if m['total_itens'] > 0 and m['itens_feitos'] < m['total_itens'] else 'OK'
+        
+        manut_map.setdefault(m['registro_id'], []).append((m['ciclo_id'], status_m))
+        
+    # Agrupa registros (CC/CX) do mesmo lote. Um lote que atravessa a virada
+    # de dia (turno 2 -> turno 3) tem registros em datas de turno diferentes;
+    # nesse caso deve continuar contando como UM único lote.
+    lotes_agrupados = {}
+    ultimo_key = None
+    for reg_dict in lotes_historico:
+        data_reg = reg_dict['turno_coating__data']
+        lote_key = (data_reg, reg_dict['lote'])
+        if (ultimo_key is not None and ultimo_key[1] == reg_dict['lote']
+                and data_reg is not None and ultimo_key[0] is not None
+                and 0 <= (data_reg - ultimo_key[0]).days <= 1):
+            lote_key = ultimo_key
+        grupo = lotes_agrupados.setdefault(lote_key, {'rids': [], 'tratamentos': set()})
+        grupo['rids'].append(reg_dict['id'])
+        if reg_dict['tratamento_id']:
+            grupo['tratamentos'].add(reg_dict['tratamento_id'])
+        ultimo_key = lote_key
+        
+    counters = {c.id: 0 for c in ciclos}
+    never_done = {c.id: True for c in ciclos}
+    last_period = {c.id: None for c in ciclos}
+    last_maint_date = {c.id: None for c in ciclos}
+    registro_status = {}
+    
+    # Pre-fetch tratamentos_especificos for cycles
+    ciclos_tratamentos_map = {c.id: set(c.tratamentos_especificos.values_list('id', flat=True)) for c in ciclos}
+    
+    first_lote_date = lotes_historico[0]['turno_coating__data'] if lotes_historico else None
+
+    for lote_key, lote_data in lotes_agrupados.items():
+        data_lote = lote_key[0]
+        rids = lote_data['rids']
+        tratamentos_lote = lote_data['tratamentos']
+        
+        for cid, c_trats in ciclos_tratamentos_map.items():
+            if not c_trats or c_trats.intersection(tratamentos_lote):
+                counters[cid] += 1
+            
+        m_cids_lote = {}
+        for rid in rids:
+            for cid, m_status in manut_map.get(rid, []):
+                m_cids_lote[cid] = m_status
+            
+        ciclos_status_lote = {}
+        for c in ciclos:
+            # Determinar período atual baseado na data do lote
+            if c.criterio == 'DIARIO':
+                curr_period = f"{data_lote.year}-{data_lote.month:02d}-{data_lote.day:02d}"
+            elif c.criterio == 'SEMANAL':
+                curr_period = f"{data_lote.isocalendar()[0]}-W{data_lote.isocalendar()[1]}"
+            elif c.criterio == 'QUINZENAL':
+                curr_period = f"{data_lote.year}-{data_lote.month:02d}-Q{1 if data_lote.day <= 15 else 2}"
+            elif c.criterio == 'MENSAL':
+                curr_period = f"{data_lote.year}-{data_lote.month:02d}"
+            else:
+                curr_period = None
+
+            estourou = False
+            if c.id in m_cids_lote:
+                status = m_cids_lote[c.id] # OK or PARCIAL
+                counters[c.id] = 0
+                never_done[c.id] = False
+                last_period[c.id] = curr_period
+                last_maint_date[c.id] = data_lote
+                lotes_passados_val = 0
+            else:
+                if c.criterio == 'LOTES':
+                    lotes_passados_val = counters[c.id]
+                    if counters[c.id] >= c.limite_lotes:
+                        status = 'PENDENTE'
+                        estourou = True
+                    else:
+                        status = 'S_FAROL'
+                elif c.criterio == 'DIAS':
+                    if last_maint_date[c.id] is not None:
+                        dias_passados = (data_lote - last_maint_date[c.id]).days
+                    elif first_lote_date is not None:
+                        dias_passados = (data_lote - first_lote_date).days
+                    else:
+                        dias_passados = 0
+                    lotes_passados_val = dias_passados
+                    if dias_passados >= c.limite_lotes:
+                        status = 'PENDENTE'
+                        estourou = True
+                    else:
+                        status = 'S_FAROL'
+                elif c.criterio == 'LIVRE':
+                    status = 'S_FAROL'
+                    lotes_passados_val = 0
+                else: # Criterio Calendário
+                    lotes_passados_val = 0
+                    if last_period[c.id] == curr_period:
+                        status = 'S_FAROL'
+                    else:
+                        status = 'PENDENTE'
+                        estourou = True
+                        
+            ciclos_status_lote[c.id] = {
+                'status': status,
+                'estourou': estourou,
+                'lotes_passados': lotes_passados_val
+            }
+            
+        for rid in rids:
+            registro_status[rid] = ciclos_status_lote
+
+    return {
+        'registro_status': registro_status,
+        'counters': counters,
+        'never_done': never_done,
+        'last_period': last_period,
+        'last_maint_date': last_maint_date,
+        'first_lote_date': first_lote_date,
+        'ultimo_lote': lotes_historico[-1]['lote'] if lotes_historico else None,
+        'ultima_data': lotes_historico[-1]['turno_coating__data'] if lotes_historico else None,
+    }
+
+
 @login_required
 def coating_painel(request):
     from django.core.paginator import Paginator
@@ -1389,141 +1541,16 @@ def coating_painel(request):
         status_maquinas[maquina.id] = []
         maquina.em_alerta = False
         
-        # Busca todo o historico de lotes da maquina para simular os contadores
-        lotes_historico = list(RegistroCoating.objects.filter(maquina=maquina).order_by('turno_coating__data', 'lote', 'id').values('id', 'lote', 'turno_coating__data', 'tratamento_id'))
-        
-        manutencoes = list(ManutencaoRealizadaCoating.objects.filter(registro__maquina=maquina).annotate(
-            total_itens=Count('ciclo__itens_checklist'),
-            itens_feitos=Count('respostas_checklist', filter=Q(respostas_checklist__feito=True))
-        ).values('registro_id', 'ciclo_id', 'total_itens', 'itens_feitos', 'ciclo__tipo', 'valor_aferido', 'ciclo__valor_minimo', 'ciclo__valor_maximo'))
-        
-        manut_map = {}
-        for m in manutencoes:
-            if m['ciclo__tipo'] == 'VERIFICACAO':
-                valor = m['valor_aferido']
-                vmin = m['ciclo__valor_minimo']
-                vmax = m['ciclo__valor_maximo']
-                status_m = 'OK'
-                if valor is not None:
-                    if vmin is not None and valor < vmin:
-                        status_m = 'FORA_LIMITE'
-                    if vmax is not None and valor > vmax:
-                        status_m = 'FORA_LIMITE'
-                else:
-                    # Se não informaram o valor, mas deveriam
-                    if vmin is not None or vmax is not None:
-                        status_m = 'NOK'
-            else:
-                status_m = 'PARCIAL' if m['total_itens'] > 0 and m['itens_feitos'] < m['total_itens'] else 'OK'
-            
-            manut_map.setdefault(m['registro_id'], []).append((m['ciclo_id'], status_m))
-            
-        # Agrupa registros (CC/CX) do mesmo lote. Um lote que atravessa a virada
-        # de dia (turno 2 -> turno 3) tem registros em datas de turno diferentes;
-        # nesse caso deve continuar contando como UM único lote.
-        lotes_agrupados = {}
-        ultimo_key = None
-        for reg_dict in lotes_historico:
-            data_reg = reg_dict['turno_coating__data']
-            lote_key = (data_reg, reg_dict['lote'])
-            if (ultimo_key is not None and ultimo_key[1] == reg_dict['lote']
-                    and data_reg is not None and ultimo_key[0] is not None
-                    and 0 <= (data_reg - ultimo_key[0]).days <= 1):
-                lote_key = ultimo_key
-            grupo = lotes_agrupados.setdefault(lote_key, {'rids': [], 'tratamentos': set()})
-            grupo['rids'].append(reg_dict['id'])
-            if reg_dict['tratamento_id']:
-                grupo['tratamentos'].add(reg_dict['tratamento_id'])
-            ultimo_key = lote_key
-            
-        counters = {c.id: 0 for c in ciclos}
-        never_done = {c.id: True for c in ciclos}
-        last_period = {c.id: None for c in ciclos}
-        last_maint_date = {c.id: None for c in ciclos}
-        registro_status = {}
-        
-        # Pre-fetch tratamentos_especificos for cycles
-        ciclos_tratamentos_map = {c.id: set(c.tratamentos_especificos.values_list('id', flat=True)) for c in ciclos}
-        
-        first_lote_date = lotes_historico[0]['turno_coating__data'] if lotes_historico else None
+        hist = coating_cache.obter(maquina, ciclos, _simular_historico_coating)
+        registro_status = hist['registro_status']
+        counters = hist['counters']
+        never_done = hist['never_done']
+        last_period = hist['last_period']
+        last_maint_date = hist['last_maint_date']
+        first_lote_date = hist['first_lote_date']
+        ultimo_lote = hist['ultimo_lote']
+        ultima_data = hist['ultima_data']
 
-        for lote_key, lote_data in lotes_agrupados.items():
-            data_lote = lote_key[0]
-            rids = lote_data['rids']
-            tratamentos_lote = lote_data['tratamentos']
-            
-            for cid, c_trats in ciclos_tratamentos_map.items():
-                if not c_trats or c_trats.intersection(tratamentos_lote):
-                    counters[cid] += 1
-                
-            m_cids_lote = {}
-            for rid in rids:
-                for cid, m_status in manut_map.get(rid, []):
-                    m_cids_lote[cid] = m_status
-                
-            ciclos_status_lote = {}
-            for c in ciclos:
-                # Determinar período atual baseado na data do lote
-                if c.criterio == 'DIARIO':
-                    curr_period = f"{data_lote.year}-{data_lote.month:02d}-{data_lote.day:02d}"
-                elif c.criterio == 'SEMANAL':
-                    curr_period = f"{data_lote.isocalendar()[0]}-W{data_lote.isocalendar()[1]}"
-                elif c.criterio == 'QUINZENAL':
-                    curr_period = f"{data_lote.year}-{data_lote.month:02d}-Q{1 if data_lote.day <= 15 else 2}"
-                elif c.criterio == 'MENSAL':
-                    curr_period = f"{data_lote.year}-{data_lote.month:02d}"
-                else:
-                    curr_period = None
-
-                estourou = False
-                if c.id in m_cids_lote:
-                    status = m_cids_lote[c.id] # OK or PARCIAL
-                    counters[c.id] = 0
-                    never_done[c.id] = False
-                    last_period[c.id] = curr_period
-                    last_maint_date[c.id] = data_lote
-                    lotes_passados_val = 0
-                else:
-                    if c.criterio == 'LOTES':
-                        lotes_passados_val = counters[c.id]
-                        if counters[c.id] >= c.limite_lotes:
-                            status = 'PENDENTE'
-                            estourou = True
-                        else:
-                            status = 'S_FAROL'
-                    elif c.criterio == 'DIAS':
-                        if last_maint_date[c.id] is not None:
-                            dias_passados = (data_lote - last_maint_date[c.id]).days
-                        elif first_lote_date is not None:
-                            dias_passados = (data_lote - first_lote_date).days
-                        else:
-                            dias_passados = 0
-                        lotes_passados_val = dias_passados
-                        if dias_passados >= c.limite_lotes:
-                            status = 'PENDENTE'
-                            estourou = True
-                        else:
-                            status = 'S_FAROL'
-                    elif c.criterio == 'LIVRE':
-                        status = 'S_FAROL'
-                        lotes_passados_val = 0
-                    else: # Criterio Calendário
-                        lotes_passados_val = 0
-                        if last_period[c.id] == curr_period:
-                            status = 'S_FAROL'
-                        else:
-                            status = 'PENDENTE'
-                            estourou = True
-                            
-                ciclos_status_lote[c.id] = {
-                    'status': status,
-                    'estourou': estourou,
-                    'lotes_passados': lotes_passados_val
-                }
-                
-            for rid in rids:
-                registro_status[rid] = ciclos_status_lote
-                
         # Anexa o status calculated a cada registro renderizado na pagina
         import json
         for reg in registros:
@@ -1647,8 +1674,8 @@ def coating_painel(request):
                 alertas_ciclos[maquina.id]["alertas"].append({
                     "ciclo": ciclo,
                     "lotes_passados": lotes_passados,
-                    "ultimo_lote": lotes_historico[-1]['lote'] if lotes_historico else "N/A",
-                    "data": last_maint_date[ciclo.id] if last_maint_date[ciclo.id] else (lotes_historico[-1]['turno_coating__data'] if lotes_historico else None),
+                    "ultimo_lote": ultimo_lote if ultimo_lote is not None else "N/A",
+                    "data": last_maint_date[ciclo.id] if last_maint_date[ciclo.id] else ultima_data,
                     "estourou_agora": estourou_agora,
                     "nunca_feito": never_done[ciclo.id]
                 })
