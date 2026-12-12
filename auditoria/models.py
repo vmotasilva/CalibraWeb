@@ -70,7 +70,7 @@ def get_pergunta_resposta_preset(key: str) -> dict | None:
         "exibir_grafico": bool(raw.get("exibir_grafico", True)),
         "aplicar_no_grid": bool(raw.get("aplicar_no_grid", True)),
     }
-
+from shared.campos import ArquivoBase64Field
 
 class ModeloAuditoria(models.Model):
     PERIODICIDADE_CHOICES = [
@@ -870,7 +870,7 @@ class Norma(models.Model):
         blank=True,
         verbose_name="Data de Atualização do DOCX"
     )
-    template_docx_base64 = models.TextField(
+    template_docx_base64 = ArquivoBase64Field(
         blank=True,
         default="",
         verbose_name="Conteúdo Base64 Template DOCX"
@@ -893,7 +893,7 @@ class Norma(models.Model):
         blank=True,
         verbose_name="Data de Atualização do XLSX"
     )
-    template_xlsx_base64 = models.TextField(
+    template_xlsx_base64 = ArquivoBase64Field(
         blank=True,
         default="",
         verbose_name="Conteúdo Base64 Template XLSX"
@@ -1338,7 +1338,7 @@ class EvidenciaPlanoAcaoIso(models.Model):
         null=True,
         verbose_name="Arquivo Comprovante",
     )
-    arquivo_base64 = models.TextField(
+    arquivo_base64 = ArquivoBase64Field(
         blank=True,
         default="",
         verbose_name="Dados Base64",
@@ -1464,7 +1464,7 @@ class ImagemSolicitacaoIso(models.Model):
         null=True,
         verbose_name="Arquivo de Imagem",
     )
-    arquivo_base64 = models.TextField(
+    arquivo_base64 = ArquivoBase64Field(
         blank=True,
         default="",
         verbose_name="Dados Base64",
@@ -1945,7 +1945,7 @@ class SolicitacaoLivre(models.Model):
 class ImagemSolicitacaoLivre(models.Model):
     """Foto anexada a uma evidência da Auditoria Livre (guardada no banco, como na ISO)."""
     solicitacao = models.ForeignKey(SolicitacaoLivre, on_delete=models.CASCADE, related_name="imagens")
-    arquivo_base64 = models.TextField(blank=True, default="", help_text="JPEG em base64 (já redimensionado).")
+    arquivo_base64 = ArquivoBase64Field(blank=True, default="", help_text="JPEG em base64 (já redimensionado).")
     nome_arquivo = models.CharField(max_length=255, blank=True, default="")
     legenda = models.CharField(max_length=255, blank=True, default="")
     criado_em = models.DateTimeField(auto_now_add=True)
@@ -1966,7 +1966,7 @@ class ImagemSolicitacaoLivre(models.Model):
 class EvidenciaPlanoAcaoLivre(models.Model):
     """Anexo (comprovante) do Plano de Ação de uma evidência da Auditoria Livre. Guardado no banco."""
     solicitacao = models.ForeignKey(SolicitacaoLivre, on_delete=models.CASCADE, related_name="evidencias_capa")
-    arquivo_base64 = models.TextField(blank=True, default="")
+    arquivo_base64 = ArquivoBase64Field(blank=True, default="")
     nome_arquivo = models.CharField(max_length=255, blank=True, default="")
     tipo_arquivo = models.CharField(max_length=100, blank=True, default="")
     criado_em = models.DateTimeField(auto_now_add=True)

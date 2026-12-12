@@ -107,13 +107,16 @@ class SupabaseStorage(Storage):
             "last_modified": cab.get("Last-Modified") or "",
         }
 
-    def _open(self, name, mode="rb"):
-        status, _, corpo = self._req("GET", "object/authenticated", name)
+    def baixar(self, nome):
+        status, _, corpo = self._req("GET", "object/authenticated", nome)
         if status in (400, 404):
-            raise FileNotFoundError(name)
+            raise FileNotFoundError(nome)
         if status != 200:
-            raise SupabaseStorageError(f"Supabase respondeu {status} ao baixar {name!r}")
-        return File(BytesIO(corpo), name=os.path.basename(name))
+            raise SupabaseStorageError(f"Supabase respondeu {status} ao baixar {nome!r}")
+        return corpo
+
+    def _open(self, name, mode="rb"):
+        return File(BytesIO(self.baixar(name)), name=os.path.basename(name))
 
     def _save(self, name, content):
         content.seek(0)

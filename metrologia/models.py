@@ -7,6 +7,7 @@ from decimal import Decimal
 # ==============================================================================
 # METROLOGIA - CALIBRAÇÃO E INSTRUMENTOS
 # ==============================================================================
+from shared.campos import ArquivoBase64Field
 
 class CategoriaInstrumento(models.Model):
     TRATATIVA_CHOICES = [
@@ -2198,7 +2199,7 @@ class TemplateEtiquetaInstrumento(models.Model):
         null=True, blank=True,
         verbose_name="Arquivo do Template (.xlsx)"
     )
-    arquivo_base64 = models.TextField(
+    arquivo_base64 = ArquivoBase64Field(
         blank=True, default="",
         verbose_name="Conteúdo em Base64",
         help_text="Persistência do binário em banco de dados para ambiente serverless/nuvem"
@@ -2271,7 +2272,7 @@ class TemplatePlanilhaMetrologia(models.Model):
     arquivo = models.FileField(
         upload_to='templates_planilha_metrologia/', null=True, blank=True,
         verbose_name="Arquivo do template (.xlsx)")
-    arquivo_base64 = models.TextField(
+    arquivo_base64 = ArquivoBase64Field(
         blank=True, default="", verbose_name="Conteúdo em Base64",
         help_text="Persistência do binário em banco para ambiente serverless/nuvem")
     nome_arquivo_original = models.CharField(max_length=255, blank=True, default="")

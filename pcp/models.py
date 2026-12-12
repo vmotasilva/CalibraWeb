@@ -5,7 +5,7 @@ from django.db import models
 from django.utils import timezone
 
 from organization.models import Setor
-
+from shared.campos import ArquivoBase64Field
 
 class Turno(models.Model):
     nome = models.CharField(max_length=60, unique=True)
@@ -398,7 +398,7 @@ class TemplatePagina(models.Model):
     pagina_nome = models.CharField('Página', max_length=120, blank=True,
                                    help_text='Em branco: o template serve para qualquer página do formulário.')
     nome_arquivo_original = models.CharField(max_length=255, blank=True)
-    arquivo_base64 = models.TextField(blank=True, default='')
+    arquivo_base64 = ArquivoBase64Field(blank=True, default='')
     analise = models.JSONField(default=dict, blank=True, help_text='Tags reconhecidas/desconhecidas, modo e avisos detectados no upload.')
     ativo = models.BooleanField(default=True)
     criado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
