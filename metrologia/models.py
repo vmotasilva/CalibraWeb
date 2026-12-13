@@ -65,6 +65,15 @@ class CategoriaInstrumento(models.Model):
     )
 
 
+    link_pasta_certificados = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        verbose_name='Link da pasta de certificados',
+        help_text='Link geral (Drive/pasta) onde ficam os certificados carimbados dos instrumentos desta categoria. '
+                  'Usado quando o registro de calibração não tem link específico do arquivo.',
+    )
+
     def __str__(self):
         return self.nome
 
@@ -709,6 +718,17 @@ class HistoricoCalibracao(models.Model):
     )
     observacoes = models.TextField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def link_certificado_efetivo(self):
+        """(url, origem) do link externo do certificado.
+        origem: 'arquivo' (link específico do registro), 'categoria' (pasta geral da categoria) ou '' (nenhum)."""
+        if self.link_certificado:
+            return self.link_certificado, 'arquivo'
+        cat = getattr(getattr(self, 'instrumento', None), 'categoria', None)
+        if cat is not None and cat.link_pasta_certificados:
+            return cat.link_pasta_certificados, 'categoria'
+        return '', ''
 
     @property
     def todas_faixas_rejeitadas(self):

@@ -28,6 +28,7 @@ from qms.views import (
     get_certificado_bytes_view, certificado_publico_view, debug_certificado_view, atualizar_datas_calibracao_view,
     editar_historico_calibracao_view,
     anexar_certificado_historico_view, remover_certificado_historico_view, aplicar_carimbo_certificado_view,
+    carimbo_temporario_gerar_view, carimbo_temporario_salvar_link_view, apagar_pdf_certificado_view,
     remover_carimbo_certificado_view, marcar_carimbo_fisico_certificado_view, rotacionar_certificado_view, remover_arquivo_padrao_view, download_arquivo_padrao_view,
     imp_colab_view, imp_hierarquia_view, imp_ferias_view, novo_instrumento_view, substituir_instrumento_view,
     listar_substitucoes_view
@@ -214,6 +215,9 @@ urlpatterns = [
     path("metrologia/historico/<int:historico_id>/anexar-certificado/", anexar_certificado_historico_view, name="anexar_certificado_historico"),
     path("metrologia/historico/<int:historico_id>/remover-certificado/", remover_certificado_historico_view, name="remover_certificado_historico"),
     path("metrologia/historico/<int:historico_id>/aplicar-carimbo/", aplicar_carimbo_certificado_view, name="aplicar_carimbo_certificado"),
+    path("metrologia/historico/<int:historico_id>/carimbo-temporario/gerar/", carimbo_temporario_gerar_view, name="carimbo_temporario_gerar"),
+    path("metrologia/historico/<int:historico_id>/carimbo-temporario/salvar-link/", carimbo_temporario_salvar_link_view, name="carimbo_temporario_salvar_link"),
+    path("metrologia/historico/<int:historico_id>/apagar-pdf/", apagar_pdf_certificado_view, name="apagar_pdf_certificado"),
     path("metrologia/historico/<int:historico_id>/remover-carimbo/", remover_carimbo_certificado_view, name="remover_carimbo_certificado"),
     path("metrologia/historico/<int:historico_id>/rotacionar-certificado/", rotacionar_certificado_view, name="rotacionar_certificado"),
     path("metrologia/historico/<int:historico_id>/carimbo-fisico/", marcar_carimbo_fisico_certificado_view, name="marcar_carimbo_fisico_certificado"),

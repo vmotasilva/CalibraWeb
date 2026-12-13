@@ -347,6 +347,23 @@ class LinkCertificadoPlanilhaTests(_Base):
         l = svc.linhas_do_instrumento(inst, 'https://calibra.test')[0]
         self.assertEqual(l['link_certificado'], 'https://drive.example/cert')
 
+    def test_sem_link_definitivo_usa_a_pasta_da_categoria(self):
+        inst, h, svc = self._links()
+        HistoricoCalibracao.objects.filter(pk=h.pk).update(link_certificado='')
+        # nem arquivo nem link, e a categoria ainda sem pasta: coluna vazia
+        l = svc.linhas_do_instrumento(inst, 'https://calibra.test')[0]
+        self.assertFalse(l['link_certificado'])
+        self.cat_bal.link_pasta_certificados = 'https://drive.example/pasta-balancas'
+        self.cat_bal.save()
+        inst = type(inst).objects.get(pk=inst.pk)
+        l = svc.linhas_do_instrumento(inst, 'https://calibra.test')[0]
+        self.assertEqual(l['link_certificado'], 'https://drive.example/pasta-balancas')
+        # o link específico do arquivo continua tendo prioridade sobre a pasta
+        HistoricoCalibracao.objects.filter(pk=h.pk).update(link_certificado='https://drive.example/cert')
+        inst = type(inst).objects.get(pk=inst.pk)
+        l = svc.linhas_do_instrumento(inst, 'https://calibra.test')[0]
+        self.assertEqual(l['link_certificado'], 'https://drive.example/cert')
+
 
 class ViewsPlanilhaTests(_Base):
     def test_lista(self):

@@ -373,14 +373,17 @@ def _proxima_divergente(h, meses):
 
 def _link_certificado(h, base_url='', link_externo=False):
     """Link da coluna do certificado: por padrão o de visualização do Calibra (quando há arquivo);
-    com ``link_externo`` prioriza o link externo (Drive). Um serve de reserva do outro."""
+    com ``link_externo`` prioriza o link externo (Drive). Um serve de reserva do outro.
+    Sem nenhum dos dois, cai no link da pasta da categoria do instrumento."""
     externo = h.link_certificado or None
     interno = None
     if h.certificado or h.certificado_carimbado:
         from django.urls import reverse
         from qms.views import token_certificado_publico
         interno = f"{(base_url or '').rstrip('/')}{reverse('certificado_publico', args=[token_certificado_publico(h.pk)])}"
-    return (externo or interno) if link_externo else (interno or externo)
+    base = (externo or interno) if link_externo else (interno or externo)
+    # sem link definitivo do certificado: usa o link geral da pasta da categoria do instrumento (se houver)
+    return base or h.link_certificado_efetivo[0] or None
 
 
 def _dados_faixa(fx):

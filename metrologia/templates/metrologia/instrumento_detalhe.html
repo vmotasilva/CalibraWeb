@@ -344,10 +344,10 @@
                                 <tr class="js-anexo-row">
                                     <td class="fw-bold">{{ item.data_calibracao|date:"d/m/Y" }}</td>
                                     <td>
-                                        {% if item.link_certificado or item.certificado or item.certificado_carimbado %}
+                                        {% if item.link_certificado or item.certificado or item.certificado_carimbado or item.link_certificado_efetivo.0 %}
                                         <span class="fw-semibold text-dark me-1">{{ item.numero_certificado }}</span>
                                         <span class="text-nowrap">
-                                            {% if item.link_certificado %}<a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none me-1" title="Abrir link externo"><i class="bi bi-box-arrow-up-right"></i></a>{% endif %}
+                                            {% if item.link_certificado %}<a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none me-1" title="Link específico do arquivo"><i class="bi bi-link-45deg"></i><span class="badge bg-primary-subtle text-primary-emphasis ms-1">Arquivo</span></a>{% elif item.link_certificado_efetivo.1 == 'categoria' %}<a href="{{ item.link_certificado_efetivo.0 }}" target="_blank" rel="noopener noreferrer" class="text-secondary text-decoration-none me-1" title="Link geral da pasta da categoria (sem link específico do arquivo)"><i class="bi bi-folder2-open"></i><span class="badge bg-secondary-subtle text-secondary-emphasis ms-1">Pasta</span></a>{% endif %}
                                             {% if item.certificado or item.certificado_carimbado %}
                                             <a href="{% url 'visualizar_certificado' item.id %}" class="text-info text-decoration-none me-1" title="Visualizar no sistema{% if item.certificado_carimbado %} (carimbado){% endif %}"><i class="bi bi-eye"></i></a>
                                             <a href="{% url 'get_certificado_bytes' item.id %}" target="_blank" rel="noopener" class="text-danger text-decoration-none me-1" title="Abrir arquivo anexado (PDF)"><i class="bi bi-file-earmark-pdf"></i></a>

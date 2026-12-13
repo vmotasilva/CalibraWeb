@@ -679,6 +679,123 @@ def _voltar_carimbo(request, historico_id):
     return redirect('editar_historico_calibracao', historico_id=historico_id)
 
 
+def _carimbar_pdf_bytes(pdf_bytes, *, resultado, data_validacao, nome_validador,
+                        stamp_x, stamp_y, carimbo_page, frontend_pdf_width, frontend_pdf_height):
+    """Aplica o carimbo de validação em um PDF (bytes) e devolve os bytes do PDF carimbado.
+    Não grava nada; usada pelo carimbo do anexo salvo e pelo anexo temporário."""
+    try:
+        from pypdf import PdfReader, PdfWriter
+    except ImportError:  # produção usa PyPDF2 (requirements)
+        from PyPDF2 import PdfReader, PdfWriter
+    from reportlab.pdfgen import canvas
+    from io import BytesIO
+
+    pdf_buffer = BytesIO(pdf_bytes)
+    original_pdf = PdfReader(pdf_buffer)
+    if original_pdf.is_encrypted:  # PDFs só com senha de proprietário abrem com senha vazia
+        if not original_pdf.decrypt(''):
+            raise Exception('O PDF está protegido por senha. Anexe uma versão sem senha para carimbar.')
+    for _pg in original_pdf.pages:  # páginas com /Rotate: incorpora ao conteúdo antes de medir e mesclar
+        _assar_rotacao(_pg)
+
+    # Create stamp overlay using ReportLab
+    stamp_buffer = BytesIO()
+
+    # Get the original page to determine dimensions
+    original_page = original_pdf.pages[carimbo_page - 1]
+    page_width = float(original_page.mediabox.width)
+    page_height = float(original_page.mediabox.height)
+
+    logger.info(f"📐 Original page dimensions: {page_width}x{page_height} points")
+
+    # Create canvas with actual page dimensions
+    stamp_canvas = canvas.Canvas(stamp_buffer, pagesize=(page_width, page_height))
+
+    # If frontend's PDF dimensions differ from actual PDF, need to rescale coordinates
+    if abs(frontend_pdf_width - page_width) > 1 or abs(frontend_pdf_height - page_height) > 1:
+        logger.warning(f"⚠️  Dimension mismatch! Frontend: {frontend_pdf_width}x{frontend_pdf_height}, Actual: {page_width}x{page_height}")
+        # Rescale coordinates proportionally
+        stamp_x = (stamp_x / frontend_pdf_width) * page_width
+        stamp_y = (stamp_y / frontend_pdf_height) * page_height
+        logger.info(f"✏️ Rescaled coordinates to: x={stamp_x}, y={stamp_y}")
+    else:
+        logger.info(f"✅ Dimensions match, using coordinates as-is: x={stamp_x}, y={stamp_y}")
+
+    # CRITICAL: Frontend sends coordinates with TOP-origin (Y=0 at top, like canvas)
+    # PDF uses BOTTOM-origin (Y=0 at bottom)
+    # Convert Y from top-origin to bottom-origin
+    try:
+        stamp_y_pdf = page_height - stamp_y
+    except Exception as e:
+        logger.error(f"❌ Error converting Y coordinate: page_height={page_height}, stamp_y={stamp_y}, error={str(e)}")
+        stamp_y_pdf = 100  # Fallback value
+
+    # IMPORTANT: In canvas (preview), the stamp expands DOWN and RIGHT from the origin point
+    # In PDF, it expands UP and RIGHT from the origin point
+    # Stamp height is ~90 points, so we need to move the origin DOWN by that amount
+    # to compensate for the different expansion direction
+    stamp_y_pdf = stamp_y_pdf - 90  # Move down by stamp height to match preview origin
+
+    logger.info(f"🔄 Y-coordinate conversion: frontend Y={stamp_y} (top-origin) → PDF Y={stamp_y_pdf} (bottom-origin, adjusted for expansion direction)")
+
+    # Map resultado to display name and color
+    resultado_map = {
+        'APROVADO_SEM_CORRECAO': ('Aprovado sem Correção', (0, 0.7, 0)),  # Green
+        'APROVADO_COM_CORRECAO': ('Aprovado com Correção', (1, 0.8, 0)),  # Yellow/Orange
+        'REPROVADO': ('Reprovado/Restrição', (1, 0, 0))  # Red
+    }
+    resultado_display, (r, g, b) = resultado_map.get(resultado, (resultado, (0.5, 0.5, 0.5)))
+
+    # Draw colored text for resultado only (no background)
+    stamp_canvas.setLineWidth(0)
+    stamp_canvas.setFillColorRGB(r, g, b)  # Use color for text only
+    stamp_canvas.setFont("Helvetica-Bold", 9)
+
+    # NO line breaks - draw resultado in one line
+    stamp_canvas.drawString(stamp_x + 3, stamp_y_pdf + 65, resultado_display)
+
+    # Draw black text for data and validador
+    stamp_canvas.setFillColorRGB(0, 0, 0)  # Black text
+    stamp_canvas.setFont("Helvetica", 8)
+    stamp_canvas.drawString(stamp_x + 3, stamp_y_pdf + 45, f"{data_validacao}")
+
+    # Draw validador (validator) - no line breaks
+    stamp_canvas.setFont("Helvetica", 8)
+    validador_text = nome_validador[:25]  # Limit to 25 chars (was 18)
+    stamp_canvas.drawString(stamp_x + 3, stamp_y_pdf + 25, validador_text)
+
+    stamp_canvas.save()
+    stamp_buffer.seek(0)
+
+    logger.info(f"🎨 Stamp created with color: RGB({r}, {g}, {b}) for {resultado}")
+
+    try:
+        # Read stamp from buffer - convert to bytes
+        stamp_buffer_bytes = BytesIO(stamp_buffer.getvalue())
+        stamp_pdf = PdfReader(stamp_buffer_bytes)
+    except Exception as e:
+        logger.error(f"❌ Error reading stamp PDF from buffer: {str(e)}", exc_info=True)
+        raise Exception(f"Erro ao processar carimbo: {str(e)}")
+    stamp_page = stamp_pdf.pages[0]
+
+    # Apply stamp to specific page or all pages
+    try:
+        writer = PdfWriter()
+        for idx, page in enumerate(original_pdf.pages):
+            # Only apply stamp to the specified page
+            if idx == (carimbo_page - 1):  # carimbo_page is 1-indexed
+                page.merge_page(stamp_page)
+            writer.add_page(page)
+    except Exception as e:
+        logger.error(f"❌ Error merging stamp with original PDF: {str(e)}", exc_info=True)
+        raise Exception(f"Erro ao aplicar carimbo ao PDF: {str(e)}")
+
+    stamped_buffer = BytesIO()
+    writer.write(stamped_buffer)
+    stamped_buffer.seek(0)
+    return stamped_buffer.read()
+
+
 @login_required
 def aplicar_carimbo_certificado_view(request, historico_id):
     """Apply a stamp/seal to a certificate PDF."""
@@ -722,124 +839,19 @@ def aplicar_carimbo_certificado_view(request, historico_id):
                 messages.error(request, 'Nenhum certificado disponível para carimbar.')
                 return redirect('editar_historico_calibracao', historico_id=historico_id)
             
-            # Use the original certificate if available, otherwise use the stamped version
             cert_file = historico.certificado if historico.certificado else historico.certificado_carimbado
             logger.info(f"📄 Using certificate: {cert_file.name}")
-            
-            # Read original PDF - keep bytes in memory to avoid file closure issues
             pdf_file = cert_file.open('rb')
             pdf_bytes = pdf_file.read()
             pdf_file.close()
-            
-            pdf_buffer = BytesIO(pdf_bytes)
-            original_pdf = PdfReader(pdf_buffer)
-            if original_pdf.is_encrypted:  # PDFs só com senha de proprietário abrem com senha vazia
-                if not original_pdf.decrypt(''):
-                    raise Exception('O PDF está protegido por senha. Anexe uma versão sem senha para carimbar.')
-            for _pg in original_pdf.pages:  # páginas com /Rotate: incorpora ao conteúdo antes de medir e mesclar
-                _assar_rotacao(_pg)
-            
-            # Create stamp overlay using ReportLab
-            stamp_buffer = BytesIO()
-            
-            # Get the original page to determine dimensions
-            original_page = original_pdf.pages[carimbo_page - 1]
-            page_width = float(original_page.mediabox.width)
-            page_height = float(original_page.mediabox.height)
-            
-            logger.info(f"📐 Original page dimensions: {page_width}x{page_height} points")
-            
-            # Create canvas with actual page dimensions
-            stamp_canvas = canvas.Canvas(stamp_buffer, pagesize=(page_width, page_height))
-            
-            # If frontend's PDF dimensions differ from actual PDF, need to rescale coordinates
-            if abs(frontend_pdf_width - page_width) > 1 or abs(frontend_pdf_height - page_height) > 1:
-                logger.warning(f"⚠️  Dimension mismatch! Frontend: {frontend_pdf_width}x{frontend_pdf_height}, Actual: {page_width}x{page_height}")
-                # Rescale coordinates proportionally
-                stamp_x = (stamp_x / frontend_pdf_width) * page_width
-                stamp_y = (stamp_y / frontend_pdf_height) * page_height
-                logger.info(f"✏️ Rescaled coordinates to: x={stamp_x}, y={stamp_y}")
-            else:
-                logger.info(f"✅ Dimensions match, using coordinates as-is: x={stamp_x}, y={stamp_y}")
-            
-            # CRITICAL: Frontend sends coordinates with TOP-origin (Y=0 at top, like canvas)
-            # PDF uses BOTTOM-origin (Y=0 at bottom)
-            # Convert Y from top-origin to bottom-origin
-            try:
-                stamp_y_pdf = page_height - stamp_y
-            except Exception as e:
-                logger.error(f"❌ Error converting Y coordinate: page_height={page_height}, stamp_y={stamp_y}, error={str(e)}")
-                stamp_y_pdf = 100  # Fallback value
-            
-            # IMPORTANT: In canvas (preview), the stamp expands DOWN and RIGHT from the origin point
-            # In PDF, it expands UP and RIGHT from the origin point
-            # Stamp height is ~90 points, so we need to move the origin DOWN by that amount
-            # to compensate for the different expansion direction
-            stamp_y_pdf = stamp_y_pdf - 90  # Move down by stamp height to match preview origin
-            
-            logger.info(f"🔄 Y-coordinate conversion: frontend Y={stamp_y} (top-origin) → PDF Y={stamp_y_pdf} (bottom-origin, adjusted for expansion direction)")
-            
-            # Map resultado to display name and color
-            resultado_map = {
-                'APROVADO_SEM_CORRECAO': ('Aprovado sem Correção', (0, 0.7, 0)),  # Green
-                'APROVADO_COM_CORRECAO': ('Aprovado com Correção', (1, 0.8, 0)),  # Yellow/Orange
-                'REPROVADO': ('Reprovado/Restrição', (1, 0, 0))  # Red
-            }
-            resultado_display, (r, g, b) = resultado_map.get(resultado, (resultado, (0.5, 0.5, 0.5)))
-            
-            # Draw colored text for resultado only (no background)
-            stamp_canvas.setLineWidth(0)
-            stamp_canvas.setFillColorRGB(r, g, b)  # Use color for text only
-            stamp_canvas.setFont("Helvetica-Bold", 9)
-            
-            # NO line breaks - draw resultado in one line
-            stamp_canvas.drawString(stamp_x + 3, stamp_y_pdf + 65, resultado_display)
-            
-            # Draw black text for data and validador
-            stamp_canvas.setFillColorRGB(0, 0, 0)  # Black text
-            stamp_canvas.setFont("Helvetica", 8)
-            stamp_canvas.drawString(stamp_x + 3, stamp_y_pdf + 45, f"{data_validacao}")
-            
-            # Draw validador (validator) - no line breaks
-            stamp_canvas.setFont("Helvetica", 8)
-            validador_text = nome_validador[:25]  # Limit to 25 chars (was 18)
-            stamp_canvas.drawString(stamp_x + 3, stamp_y_pdf + 25, validador_text)
-            
-            stamp_canvas.save()
-            stamp_buffer.seek(0)
-            
-            logger.info(f"🎨 Stamp created with color: RGB({r}, {g}, {b}) for {resultado}")
-            
-            try:
-                # Read stamp from buffer - convert to bytes
-                stamp_buffer_bytes = BytesIO(stamp_buffer.getvalue())
-                stamp_pdf = PdfReader(stamp_buffer_bytes)
-            except Exception as e:
-                logger.error(f"❌ Error reading stamp PDF from buffer: {str(e)}", exc_info=True)
-                raise Exception(f"Erro ao processar carimbo: {str(e)}")
-            stamp_page = stamp_pdf.pages[0]
-            
-            # Apply stamp to specific page or all pages
-            try:
-                writer = PdfWriter()
-                for idx, page in enumerate(original_pdf.pages):
-                    # Only apply stamp to the specified page
-                    if idx == (carimbo_page - 1):  # carimbo_page is 1-indexed
-                        page.merge_page(stamp_page)
-                    writer.add_page(page)
-            except Exception as e:
-                logger.error(f"❌ Error merging stamp with original PDF: {str(e)}", exc_info=True)
-                raise Exception(f"Erro ao aplicar carimbo ao PDF: {str(e)}")
-            
-            # Save stamped PDF
-            stamped_buffer = BytesIO()
-            writer.write(stamped_buffer)
-            stamped_buffer.seek(0)
-            
+            dados_carimbados = _carimbar_pdf_bytes(
+                pdf_bytes, resultado=resultado, data_validacao=data_validacao, nome_validador=nome_validador,
+                stamp_x=stamp_x, stamp_y=stamp_y, carimbo_page=carimbo_page,
+                frontend_pdf_width=frontend_pdf_width, frontend_pdf_height=frontend_pdf_height)
+
             logger.info(f"🔄 Saving stamped PDF to model...")
             # Save to model
             filename = f"certificado_carimbado_{historico_id}.pdf"
-            dados_carimbados = stamped_buffer.read()
             historico.certificado_carimbado.save(filename, ContentFile(dados_carimbados), save=True)
             # a versão carimbada passa a ser o anexo atual do registro
             historico.certificado.save(f"certificado_{historico_id}.pdf", ContentFile(dados_carimbados), save=True)
@@ -872,6 +884,105 @@ def aplicar_carimbo_certificado_view(request, historico_id):
         ]
     }
     return render(request, 'metrologia/certificado_preview.html', context)
+
+
+def _ler_pdf_enviado(arquivo):
+    """Lê o PDF enviado pelo navegador e valida que é um PDF legível. Devolve os bytes."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        from PyPDF2 import PdfReader
+    from io import BytesIO
+    dados = arquivo.read()
+    if not dados.lstrip()[:5] == b'%PDF-':
+        raise ValueError('O arquivo enviado não é um PDF.')
+    leitor = PdfReader(BytesIO(dados))
+    if len(leitor.pages) < 1:
+        raise ValueError('O PDF enviado não tem páginas.')
+    return dados
+
+
+@login_required
+def carimbo_temporario_gerar_view(request, historico_id):
+    """Anexo temporário: recebe um PDF (não é gravado), aplica o carimbo e devolve o PDF carimbado
+    para download. Nada é gravado no registro; o armazenamento só acontece em 'confirmar'."""
+    from django.http import HttpResponse
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'erro': 'Método inválido.'}, status=405)
+    if historico.carimbo_fisico:
+        return JsonResponse({'ok': False, 'erro': 'Carimbo físico já aplicado: desmarque-o para carimbar digitalmente.'}, status=400)
+    arquivo = request.FILES.get('arquivo')
+    if not arquivo:
+        return JsonResponse({'ok': False, 'erro': 'Anexe o PDF a carimbar.'}, status=400)
+    try:
+        dados = _ler_pdf_enviado(arquivo)
+        carimbado = _carimbar_pdf_bytes(
+            dados,
+            resultado=request.POST.get('resultado', historico.resultado or ''),
+            data_validacao=request.POST.get('data_validacao', ''),
+            nome_validador=request.POST.get('nome_validador') or request.user.get_full_name() or request.user.username,
+            stamp_x=float(request.POST.get('carimbo_x', 450)),
+            stamp_y=float(request.POST.get('carimbo_y', 100)),
+            carimbo_page=int(request.POST.get('carimbo_page', 1)),
+            frontend_pdf_width=float(request.POST.get('carimbo_pdf_width', 595)),
+            frontend_pdf_height=float(request.POST.get('carimbo_pdf_height', 842)),
+        )
+    except Exception as e:
+        logger.error(f'Erro no carimbo temporário (histórico {historico_id}): {e}', exc_info=True)
+        return JsonResponse({'ok': False, 'erro': f'Erro ao aplicar carimbo: {e}'}, status=400)
+    resp = HttpResponse(carimbado, content_type='application/pdf')
+    resp['Content-Disposition'] = f'attachment; filename="certificado_{historico_id}_carimbado.pdf"'
+    resp['Cache-Control'] = 'no-store'
+    return resp
+
+
+@login_required
+def carimbo_temporario_salvar_link_view(request, historico_id):
+    """Registra no histórico o link do arquivo carimbado que o usuário salvou fora do sistema
+    (Drive ou pasta). O PDF em si não é armazenado aqui."""
+    from django.core.exceptions import ValidationError
+    from django.core.validators import URLValidator
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'erro': 'Método inválido.'}, status=405)
+    link = (request.POST.get('link') or '').strip()
+    try:
+        if not link.lower().startswith(('http://', 'https://')) or len(link) > 500:
+            raise ValidationError('link')
+        URLValidator(schemes=['http', 'https'])(link)
+    except ValidationError:
+        return JsonResponse({'ok': False, 'erro': 'Link inválido. Cole o endereço completo (https://...).'}, status=400)
+    historico.link_certificado = link
+    historico.save(update_fields=['link_certificado'])
+    messages.success(request, 'Link do certificado carimbado salvo no registro.')
+    return JsonResponse({'ok': True})
+
+
+@login_required
+def apagar_pdf_certificado_view(request, historico_id):
+    """Apaga do sistema os PDFs do certificado (original e carimbado) deste registro.
+    O registro de calibração e os links (do arquivo e da categoria) são mantidos."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    destino = redirect('detalhe_instrumento', instrumento_id=historico.instrumento_id)
+    if request.method != 'POST':
+        return destino
+    nxt = request.POST.get('next') or ''
+    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}) and '/certificado/' not in nxt:
+        destino = redirect(nxt)
+    if not historico.certificado and not historico.certificado_carimbado:
+        messages.info(request, 'Este registro não tem PDF armazenado.')
+        return destino
+    # os sinais de limpeza removem o arquivo do armazenamento quando nenhum outro registro o usa
+    historico.certificado = ''
+    historico.certificado_carimbado = ''
+    historico.save(update_fields=['certificado', 'certificado_carimbado'])
+    if historico.link_certificado_efetivo[0]:
+        messages.success(request, 'PDF apagado do sistema. O link do certificado foi mantido.')
+    else:
+        messages.warning(request, 'PDF apagado do sistema. Este registro ficou sem link: informe o link do arquivo ou o da pasta da categoria.')
+    return destino
 
 
 @login_required

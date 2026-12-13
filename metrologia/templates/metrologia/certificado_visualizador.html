@@ -3,6 +3,7 @@
 {% block content %}
 {% can_nav_view user 'aplicar_carimbo_certificado' 'metrologia' as pode_carimbar %}
 {% can_nav_view user 'download_certificado' 'metrologia' as pode_baixar %}
+{% can_nav_view user 'apagar_pdf_certificado' 'metrologia' as pode_apagar_pdf %}
 <div class="container-fluid py-3">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <a href="{% if voltar %}{{ voltar }}{% else %}{% url 'detalhe_instrumento' instrumento.id %}{% endif %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Voltar</a>
@@ -59,6 +60,14 @@
             <input type="file" name="certificado" accept="application/pdf" class="form-control form-control-sm mb-2" required>
             <button type="submit" class="btn btn-outline-primary btn-sm w-100"><i class="bi bi-upload"></i> Anexar novo PDF (substitui o atual)</button>
           </form>
+          {% if pode_apagar_pdf %}
+          <form method="post" action="{% url 'apagar_pdf_certificado' historico.id %}" class="mt-2">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-danger btn-sm w-100"
+                    onclick="return confirm('Apagar do sistema o PDF deste certificado (original e carimbado)? Esta ação não pode ser desfeita.{% if not historico.link_certificado_efetivo.0 %} ATENÇÃO: este registro não tem link do arquivo nem da pasta da categoria; depois disso não haverá como abrir o certificado.{% endif %}')"><i class="bi bi-trash"></i> Apagar PDF do sistema</button>
+            <div class="form-text">Mantém o registro e os links.</div>
+          </form>
+          {% endif %}
         </div>
       </div>
       <div class="card shadow-sm mb-3 {% if historico.carimbo_fisico %}border-success{% endif %}">
@@ -109,6 +118,26 @@
           </form>
         </div>
       </div>
+      <div class="card shadow-sm border-info mt-3" id="tmpCard">
+        <div class="card-header py-2 fw-bold small bg-info-subtle"><i class="bi bi-hourglass-split"></i> Anexo temporário (não salva)</div>
+        <div class="card-body">
+          <p class="small text-muted mb-2">1) Anexe o PDF (fica só nesta tela). 2) Clique no PDF para posicionar e gere o carimbado. 3) Salve o arquivo baixado na pasta/Drive. 4) Cole aqui o link para registrar. O sistema não guarda o PDF.</p>
+          <input type="file" id="tmpArquivo" accept="application/pdf" class="form-control form-control-sm mb-2">
+          <div id="tmpPasso1" class="d-none">
+            <button type="button" id="btnTmpGerar" class="btn btn-info btn-sm w-100 mb-1" disabled><i class="bi bi-stamp"></i> Gerar PDF carimbado (clique no PDF primeiro)</button>
+          </div>
+          <div id="tmpPasso2" class="d-none">
+            <div class="alert alert-success py-1 small mb-2"><i class="bi bi-check-circle"></i> PDF carimbado gerado e baixado. Salve-o na pasta ou no Drive e cole o link abaixo.</div>
+            <a id="tmpBaixar" class="btn btn-outline-success btn-sm w-100 mb-1" download="certificado_carimbado.pdf"><i class="bi bi-download"></i> Baixar novamente</a>
+            {% if historico.instrumento.categoria.link_pasta_certificados %}<a href="{{ historico.instrumento.categoria.link_pasta_certificados }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100 mb-1"><i class="bi bi-folder2-open"></i> Abrir pasta da categoria</a>{% endif %}
+            <input type="url" id="tmpLink" class="form-control form-control-sm mb-1" maxlength="500" placeholder="Cole aqui o link do arquivo salvo (https://...)" value="{{ historico.link_certificado|default:'' }}">
+            <button type="button" id="btnTmpSalvarLink" class="btn btn-success btn-sm w-100 mb-1"><i class="bi bi-link-45deg"></i> Salvar link no registro</button>
+            <div class="form-text mb-1">Sem link do arquivo, o registro usa o link da pasta da categoria{% if not historico.instrumento.categoria.link_pasta_certificados %} (ainda não cadastrado em Categorias){% endif %}.</div>
+          </div>
+          <button type="button" id="btnTmpDescartar" class="btn btn-outline-secondary btn-sm w-100 d-none"><i class="bi bi-x-circle"></i> Descartar anexo temporário</button>
+          <div id="tmpMsg" class="small text-danger mt-1"></div>
+        </div>
+      </div>
       {% endif %}
       {% endif %}
     </div>
@@ -132,6 +161,7 @@
     const form = document.getElementById('carimboForm');
     if (!form) return;
     if (temRotacao()) return;  // salve a rotação antes de posicionar o carimbo
+    if (modoTemp && tmpBlob) return;  // resultado gerado: só visualização
     if (marca) marca.remove();
     marca = document.createElement('div');
     marca.style.cssText = 'position:absolute;border:2px dashed #d97706;background:rgba(251,191,36,.25);pointer-events:none;' +
@@ -143,6 +173,7 @@
     document.getElementById('carimbo_page').value = pagina;
     document.getElementById('carimbo_pdf_width').value = w;
     document.getElementById('carimbo_pdf_height').value = h;
+    if (modoTemp) { if (window.__tmpPosicionou) window.__tmpPosicionou(); return; }
     const b = document.getElementById('btnCarimbo');
     b.disabled = false; b.innerHTML = '<i class="bi bi-stamp"></i> Aplicar carimbo (página ' + pagina + ')';
   }
@@ -180,7 +211,14 @@
     atualizarRotacao();
   };
 
-  pdfjsLib.getDocument({url: "{% url 'get_certificado_bytes' historico.id %}?tipo={{ tipo }}"}).promise.then(async function (pdf) {
+  const URL_SALVO = "{% url 'get_certificado_bytes' historico.id %}?tipo={{ tipo }}";
+  let modoTemp = false;      // true: o PDF aberto é o anexo temporário (não salvo)
+  let tmpArquivo = null, tmpBlob = null, tmpPosicionado = false;
+
+  function carregar(src) {
+    paginas.length = 0; marca = null; tmpPosicionado = false;
+    area.innerHTML = '<div class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</div>';
+    return pdfjsLib.getDocument(src).promise.then(async function (pdf) {
     area.innerHTML = '';
     for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
@@ -191,7 +229,7 @@
       wrap.appendChild(cv); area.appendChild(wrap);
       const item = {n: n, page: page, wrap: wrap, cv: cv, v: null, v1: null};
       paginas.push(item);
-      if (PODE_ROTAR) {
+      if (PODE_ROTAR && !modoTemp) {
         const bar = document.createElement('div');
         bar.style.cssText = 'position:absolute;top:6px;right:6px;z-index:2;display:flex;gap:4px;cursor:default;';
         bar.innerHTML = '<button type="button" class="btn btn-dark btn-sm opacity-75" title="Girar 90° anti-horário"><i class="bi bi-arrow-counterclockwise"></i></button>' +
@@ -209,12 +247,77 @@
         posicionar(wrap, n, x, y, item.v1.width, item.v1.height);
       });
     }
-  }).catch(function (e) {
-    const faltando = e && e.name === 'MissingPDFException';
-    area.innerHTML = '<div class="alert alert-danger m-3">' + (faltando
-      ? 'O arquivo deste certificado não foi encontrado no servidor. Anexe o PDF novamente pelo painel \"Arquivo do certificado\" ao lado para visualizar e carimbar.'
-      : 'Não foi possível abrir o certificado: ' + e.message) + '</div>';
-  });
+    }).catch(function (e) {
+      const faltando = e && e.name === 'MissingPDFException';
+      area.innerHTML = '<div class="alert alert-danger m-3">' + (faltando
+        ? 'O arquivo deste certificado não foi encontrado no servidor. Anexe o PDF novamente pelo painel \"Arquivo do certificado\" ao lado para visualizar e carimbar.'
+        : 'Não foi possível abrir o certificado: ' + e.message) + '</div>';
+    });
+  }
+  carregar({url: URL_SALVO});
+
+  // ---- Anexo temporário: o PDF só é lido no navegador; nada vai ao servidor até gerar/confirmar ----
+  const $ = function (id) { return document.getElementById(id); };
+  const tmpInput = $('tmpArquivo');
+  if (tmpInput) {
+    const csrf = function () { return document.querySelector('#carimboForm [name=csrfmiddlewaretoken]').value; };
+    const msg = function (t) { $('tmpMsg').textContent = t || ''; };
+    const mostrar = function (p1, p2, desc) {
+      $('tmpPasso1').classList.toggle('d-none', !p1); $('tmpPasso2').classList.toggle('d-none', !p2);
+      $('btnTmpDescartar').classList.toggle('d-none', !desc);
+    };
+    tmpInput.addEventListener('change', async function () {
+      msg('');
+      const f = tmpInput.files[0];
+      if (!f) return;
+      if (!/pdf$/i.test(f.name) && f.type !== 'application/pdf') { msg('Escolha um arquivo PDF.'); tmpInput.value = ''; return; }
+      tmpArquivo = f; tmpBlob = null; modoTemp = true;
+      const rc = $('rotacaoCard'); if (rc) rc.classList.add('d-none');
+      const bc = $('btnCarimbo'); if (bc) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-stamp"></i> Use o painel de anexo temporário'; }
+      const buf = await f.arrayBuffer();
+      await carregar({data: new Uint8Array(buf)});
+      $('btnTmpGerar').disabled = true;
+      $('btnTmpGerar').innerHTML = '<i class="bi bi-stamp"></i> Gerar PDF carimbado (clique no PDF primeiro)';
+      mostrar(true, false, true);
+    });
+    $('btnTmpDescartar').addEventListener('click', function () { location.reload(); });
+    $('btnTmpGerar').addEventListener('click', async function () {
+      msg('');
+      const form = $('carimboForm');
+      if (!form.reportValidity()) return;
+      const fd = new FormData();
+      fd.append('arquivo', tmpArquivo);
+      ['resultado', 'data_validacao', 'nome_validador', 'carimbo_x', 'carimbo_y', 'carimbo_page', 'carimbo_pdf_width', 'carimbo_pdf_height']
+        .forEach(function (k) { fd.append(k, form.elements[k].value); });
+      this.disabled = true;
+      try {
+        const r = await fetch("{% url 'carimbo_temporario_gerar' historico.id %}", {method: 'POST', body: fd, headers: {'X-CSRFToken': csrf()}});
+        if (!r.ok) { let j = {}; try { j = await r.json(); } catch (_) {} throw new Error(j.erro || ('Falha ' + r.status)); }
+        tmpBlob = await r.blob();
+        const url = URL.createObjectURL(tmpBlob);
+        const a = $('tmpBaixar'); a.href = url;
+        a.click();   // baixa o PDF carimbado
+        mostrar(false, true, true);
+        await carregar({data: new Uint8Array(await tmpBlob.arrayBuffer())});   // mostra o resultado (só visualização)
+      } catch (e) { msg(e.message); this.disabled = false; }
+    });
+    $('btnTmpSalvarLink').addEventListener('click', async function () {
+      const link = $('tmpLink').value.trim();
+      if (!/^https?:\/\//i.test(link)) { msg('Cole o link completo, começando com https://'); return; }
+      msg(''); this.disabled = true;
+      const fd = new FormData(); fd.append('link', link);
+      try {
+        const r = await fetch("{% url 'carimbo_temporario_salvar_link' historico.id %}", {method: 'POST', body: fd, headers: {'X-CSRFToken': csrf()}});
+        const j = await r.json().catch(function () { return {}; });
+        if (!r.ok || !j.ok) throw new Error(j.erro || ('Falha ' + r.status));
+        location.reload();
+      } catch (e) { msg(e.message); this.disabled = false; }
+    });
+    window.__tmpPosicionou = function () {
+      if (!modoTemp || tmpBlob) return;
+      const b = $('btnTmpGerar'); b.disabled = false; b.innerHTML = '<i class="bi bi-stamp"></i> Gerar PDF carimbado';
+    };
+  }
 })();
 function copiarLinkCert(btn) {
   const url = location.origin + location.pathname + (new URLSearchParams(location.search).get('tipo') ? '?tipo=' + new URLSearchParams(location.search).get('tipo') : '');

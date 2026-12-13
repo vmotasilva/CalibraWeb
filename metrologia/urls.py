@@ -33,6 +33,7 @@ urlpatterns = [
     path('categorias/<int:categoria_id>/', categorias.categoria_detail_view, name='categoria_detail'),
     path('categorias/<int:categoria_id>/editar/', categorias.categoria_update_view, name='categoria_update'),
     path('categorias/<int:categoria_id>/deletar/', categorias.categoria_delete_view, name='categoria_delete'),
+    path('categorias/<int:categoria_id>/link-pasta-certificados/', categorias.categoria_link_pasta_view, name='categoria_link_pasta'),
     path('categorias/<int:categoria_id>/atualizar-sigla-em-massa/', categorias.categoria_bulk_update_sigla_view, name='categoria_bulk_update_sigla'),
     path('categorias/<int:categoria_id>/atualizar-tratativa-em-massa/', categorias.categoria_bulk_update_tratativa_view, name='categoria_bulk_update_tratativa'),
     path('categorias/<int:categoria_id>/atualizar-local-em-massa/', categorias.categoria_bulk_update_local_view, name='categoria_bulk_update_local'),

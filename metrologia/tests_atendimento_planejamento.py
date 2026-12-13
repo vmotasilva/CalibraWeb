@@ -324,6 +324,149 @@ class AssociarCertificadoTests(TestCase):
             self.assertTrue(h.certificado)
             self.assertEqual(h.certificado.read(), b"%PDF-1.4 teste")
 
+    def test_carimbo_temporario_nao_grava_ate_confirmar(self):
+        import tempfile
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from reportlab.pdfgen import canvas
+        from metrologia.models import HistoricoCalibracao
+        self._preparar()
+        self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
+        buf = BytesIO(); c = canvas.Canvas(buf); c.drawString(50, 750, "cert"); c.save()
+        pdf = buf.getvalue()
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            self.client.post(
+                reverse("metrologia:atendimento_associar_certificado", args=[self.atends["RC-01"].id]),
+                {"numero_certificado": "C-9", "resultado": "APROVADO_SEM_CORRECAO", "tem_selo_rbc": "on",
+                 "criterio_resultado": "FAIXA_TRABALHO",
+                 "certificado": SimpleUploadedFile("cert.pdf", pdf, content_type="application/pdf")})
+            h = HistoricoCalibracao.objects.get()
+            original = h.certificado.name
+            dados = {"resultado": "APROVADO_SEM_CORRECAO", "data_validacao": "2026-12-13", "nome_validador": "X",
+                     "carimbo_x": "100", "carimbo_y": "100", "carimbo_page": "1",
+                     "carimbo_pdf_width": "595", "carimbo_pdf_height": "842"}
+            # gerar: devolve o PDF carimbado e não grava nada no registro
+            r = self.client.post(reverse("carimbo_temporario_gerar", args=[h.id]),
+                                 {**dados, "arquivo": SimpleUploadedFile("t.pdf", pdf, content_type="application/pdf")})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r["Content-Type"], "application/pdf")
+            self.assertTrue(r.content.startswith(b"%PDF-"))
+            self.assertNotEqual(r.content, pdf)
+            h.refresh_from_db()
+            self.assertEqual(h.certificado.name, original)
+            self.assertFalse(h.certificado_carimbado)
+            self.assertFalse(h.certificado_validado)
+            # arquivo que não é PDF é recusado
+            r2 = self.client.post(reverse("carimbo_temporario_gerar", args=[h.id]),
+                                  {**dados, "arquivo": SimpleUploadedFile("t.pdf", b"nao e pdf", content_type="application/pdf")})
+            self.assertEqual(r2.status_code, 400)
+            # salvar link: registra só o link; o PDF não é guardado
+            self.assertEqual(h.link_certificado_efetivo, ("", ""))
+            r3 = self.client.post(reverse("carimbo_temporario_salvar_link", args=[h.id]),
+                                  {"link": "https://drive.google.com/file/d/abc/view"})
+            self.assertEqual(r3.status_code, 200)
+            self.assertTrue(r3.json()["ok"])
+            h.refresh_from_db()
+            self.assertEqual(h.link_certificado, "https://drive.google.com/file/d/abc/view")
+            self.assertEqual(h.link_certificado_efetivo[1], "arquivo")
+            self.assertEqual(h.certificado.name, original)
+            self.assertFalse(h.certificado_carimbado)
+            # link inválido é recusado
+            for ruim in ("", "javascript:alert(1)", "drive.google.com/x", "ftp://x.com/a"):
+                r4 = self.client.post(reverse("carimbo_temporario_salvar_link", args=[h.id]), {"link": ruim})
+                self.assertEqual(r4.status_code, 400, ruim)
+
+    def test_link_da_pasta_da_categoria(self):
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from metrologia.models import HistoricoCalibracao
+        self._preparar()
+        self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            self.client.post(
+                reverse("metrologia:atendimento_associar_certificado", args=[self.atends["RC-01"].id]),
+                {"numero_certificado": "C-9", "resultado": "APROVADO_SEM_CORRECAO", "tem_selo_rbc": "on",
+                 "criterio_resultado": "FAIXA_TRABALHO",
+                 "certificado": SimpleUploadedFile("cert.pdf", b"%PDF-1.4 teste", content_type="application/pdf")})
+        from metrologia.models import CategoriaInstrumento
+        h = HistoricoCalibracao.objects.select_related("instrumento__categoria").get()
+        cat = h.instrumento.categoria
+        if cat is None:
+            cat = CategoriaInstrumento.objects.create(nome="CAT-LINK")
+            type(h.instrumento).objects.filter(pk=h.instrumento_id).update(categoria=cat)
+        pasta = "https://drive.google.com/drive/folders/XYZ"
+        r = self.client.post(reverse("metrologia:categoria_link_pasta", args=[cat.id]), {"link_pasta_certificados": pasta})
+        self.assertEqual(r.status_code, 302)
+        cat.refresh_from_db()
+        self.assertEqual(cat.link_pasta_certificados, pasta)
+        # sem link específico, vale o da categoria; com link específico, vale o do arquivo
+        h = HistoricoCalibracao.objects.select_related("instrumento__categoria").get()
+        self.assertEqual(h.link_certificado_efetivo, (pasta, "categoria"))
+        HistoricoCalibracao.objects.filter(pk=h.pk).update(link_certificado="https://x.com/arq")
+        h = HistoricoCalibracao.objects.select_related("instrumento__categoria").get()
+        self.assertEqual(h.link_certificado_efetivo, ("https://x.com/arq", "arquivo"))
+        # link inválido é recusado e não altera
+        self.client.post(reverse("metrologia:categoria_link_pasta", args=[cat.id]), {"link_pasta_certificados": "javascript:alert(1)"})
+        cat.refresh_from_db()
+        self.assertEqual(cat.link_pasta_certificados, pasta)
+        # lista de categorias mostra o campo e a tela do instrumento mostra o indicador
+        self.assertContains(self.client.get(reverse("metrologia:categorias_list")), pasta)
+        HistoricoCalibracao.objects.filter(pk=h.pk).update(link_certificado="")
+        html = self.client.get(reverse("detalhe_instrumento", args=[h.instrumento_id])).content.decode()
+        self.assertIn("Link geral da pasta da categoria", html)
+        # limpar o link
+        self.client.post(reverse("metrologia:categoria_link_pasta", args=[cat.id]), {"link_pasta_certificados": ""})
+        cat.refresh_from_db()
+        self.assertEqual(cat.link_pasta_certificados, "")
+
+    def test_apagar_pdf_mantem_registro_e_links(self):
+        import tempfile
+        from io import BytesIO
+        from django.core.files.base import ContentFile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from reportlab.pdfgen import canvas
+        from metrologia.models import HistoricoCalibracao
+        from shared.storage import DatabaseStorage
+        for nome_campo in ("certificado", "certificado_carimbado"):  # storage do banco, como na Vercel
+            campo = HistoricoCalibracao._meta.get_field(nome_campo)
+            original = campo.storage
+            campo.storage = DatabaseStorage()
+            self.addCleanup(setattr, campo, "storage", original)
+        self._preparar()
+        self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
+        buf = BytesIO(); c = canvas.Canvas(buf); c.drawString(50, 750, "cert"); c.save()
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            self.client.post(
+                reverse("metrologia:atendimento_associar_certificado", args=[self.atends["RC-01"].id]),
+                {"numero_certificado": "C-9", "resultado": "APROVADO_SEM_CORRECAO", "tem_selo_rbc": "on",
+                 "criterio_resultado": "FAIXA_TRABALHO",
+                 "certificado": SimpleUploadedFile("cert.pdf", buf.getvalue(), content_type="application/pdf")})
+            h = HistoricoCalibracao.objects.get()
+            h.certificado_carimbado.save("c.pdf", ContentFile(buf.getvalue()))
+            HistoricoCalibracao.objects.filter(pk=h.pk).update(link_certificado="https://drive.example/a")
+            nomes = [h.certificado.name, h.certificado_carimbado.name]
+            storage = h.certificado.storage
+            self.assertTrue(all(storage.exists(n) for n in nomes))
+            # GET não apaga nada
+            self.client.get(reverse("apagar_pdf_certificado", args=[h.id]))
+            h.refresh_from_db()
+            self.assertTrue(h.certificado and h.certificado_carimbado)
+            with self.captureOnCommitCallbacks(execute=True):
+                r = self.client.post(reverse("apagar_pdf_certificado", args=[h.id]))
+            self.assertEqual(r.status_code, 302)
+            h.refresh_from_db()
+            self.assertFalse(h.certificado)
+            self.assertFalse(h.certificado_carimbado)
+            self.assertEqual(h.numero_certificado, "C-9")
+            self.assertEqual(h.link_certificado, "https://drive.example/a")
+            # os arquivos também saíram do armazenamento
+            self.assertFalse(any(storage.exists(n) for n in nomes))
+            # repetir não quebra
+            self.assertEqual(self.client.post(reverse("apagar_pdf_certificado", args=[h.id])).status_code, 302)
+
     def test_visualizador_do_certificado(self):
         import tempfile
         from django.core.files.uploadedfile import SimpleUploadedFile
