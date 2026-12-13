@@ -1087,12 +1087,16 @@ def treinamentos_list_view(request):
     if not qs_is_list:
         qs = qs.order_by('-data_treinamento')
     
-    # Se houver filtro de status (property), aplicar em memória
+    # Filtro de status: no banco (evita carregar a tabela inteira só para filtrar em Python)
     if status:
-        if status == 'PENDENTE':
-            qs = [t for t in qs if t.status_treinamento in {'PENDENTE', 'NAO_INICIADO'}]
+        if isinstance(qs, list):
+            if status == 'PENDENTE':
+                qs = [t for t in qs if t.status_treinamento in {'PENDENTE', 'NAO_INICIADO'}]
+            else:
+                qs = [t for t in qs if t.status_treinamento == status]
         else:
-            qs = [t for t in qs if t.status_treinamento == status]
+            from procedures.utils.status_filters import filtrar_por_status_treinamento
+            qs = filtrar_por_status_treinamento(qs, status)
     
     # Contar total de registros
     total_registros = len(qs) if isinstance(qs, list) else qs.count()
@@ -1397,12 +1401,16 @@ def treinamentos_exportar_excel_view(request):
     if not qs_is_list:
         qs = qs.order_by('-data_treinamento')
     
-    # Filtro de status (aplicar por Python após converter para lista)
+    # Filtro de status: no banco quando possível (a lista em memória é só o modo "um colaborador pelo perfil")
     if status:
-        if status == 'PENDENTE':
-            qs = [t for t in qs if t.status_treinamento in {'PENDENTE', 'NAO_INICIADO'}]
+        if isinstance(qs, list):
+            if status == 'PENDENTE':
+                qs = [t for t in qs if t.status_treinamento in {'PENDENTE', 'NAO_INICIADO'}]
+            else:
+                qs = [t for t in qs if t.status_treinamento == status]
         else:
-            qs = [t for t in qs if t.status_treinamento == status]
+            from procedures.utils.status_filters import filtrar_por_status_treinamento
+            qs = filtrar_por_status_treinamento(qs, status)
     
     # Exportar
     exporter = PlanejamentoExcelExporter()
