@@ -733,3 +733,30 @@ def categoria_bulk_update_acao_view(request, categoria_id):
     
     messages.success(request, mensagem)
     return redirect('metrologia:categoria_update', categoria_id=categoria_id)
+
+
+@login_required
+@require_http_methods(["POST"])
+def categoria_link_pasta_view(request, categoria_id):
+    """Define (ou limpa) o link geral da pasta onde ficam os certificados carimbados da categoria."""
+    from django.core.exceptions import ValidationError
+    from django.core.validators import URLValidator
+    categoria = get_object_or_404(CategoriaInstrumento, id=categoria_id)
+    link = (request.POST.get('link_pasta_certificados') or '').strip()
+    if link:
+        try:
+            if not link.lower().startswith(('http://', 'https://')):
+                raise ValidationError('esquema')
+            URLValidator(schemes=['http', 'https'])(link)
+            if len(link) > 500:
+                raise ValidationError('tamanho')
+        except ValidationError:
+            messages.error(request, 'Link inválido. Cole o endereço completo da pasta (começando com https://).')
+            return redirect('metrologia:categorias_list')
+    categoria.link_pasta_certificados = link
+    categoria.save(update_fields=['link_pasta_certificados'])
+    if link:
+        messages.success(request, f'Link da pasta de certificados de "{categoria.nome}" salvo.')
+    else:
+        messages.success(request, f'Link da pasta de certificados de "{categoria.nome}" removido.')
+    return redirect('metrologia:categorias_list')

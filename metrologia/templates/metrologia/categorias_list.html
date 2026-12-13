@@ -39,9 +39,10 @@
                         <tr>
                             <th width="5%">#</th>
                             <th width="25%">Nome</th>
-                            <th width="35%">Descrição</th>
-                            <th width="15%">Instrumentos</th>
-                            <th width="20%">Ações</th>
+                            <th width="20%">Descrição</th>
+                            <th width="10%">Instrumentos</th>
+                            <th width="25%">Pasta de certificados</th>
+                            <th width="15%">Ações</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -64,6 +65,15 @@
                                 {% if categoria.total_faixas %}
                                 <br><small class="text-muted">{{ categoria.total_faixas }} faixa(s)</small>
                                 {% endif %}
+                            </td>
+                            <td>
+                                <form method="post" action="{% url 'metrologia:categoria_link_pasta' categoria.id %}" class="d-flex gap-1 align-items-center">
+                                    {% csrf_token %}
+                                    <input type="url" name="link_pasta_certificados" value="{{ categoria.link_pasta_certificados }}" maxlength="500"
+                                           class="form-control form-control-sm" placeholder="https://drive.google.com/..." {% if not can_categoria_update %}readonly{% endif %}>
+                                    {% if can_categoria_update %}<button type="submit" class="btn btn-sm btn-outline-success" title="Salvar link da pasta"><i class="bi bi-check2"></i></button>{% endif %}
+                                    {% if categoria.link_pasta_certificados %}<a href="{{ categoria.link_pasta_certificados }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary" title="Abrir pasta da categoria"><i class="bi bi-folder2-open"></i></a>{% endif %}
+                                </form>
                             </td>
                             <td>
                                 <div class="btn-group btn-group-sm">

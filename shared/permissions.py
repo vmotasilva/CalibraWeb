@@ -654,7 +654,7 @@ NAV_STRUCTURE = [
                     },
                     {"nome": "Remover Histórico de Calibração", "view_name": "remover_historico", "perm": "core.nav_metrologia_remover_historico"},
                     {"nome": "Certificado (Download/Visualizar)", "view_name": ["download_certificado", "get_certificado_bytes", "preview_certificado", "visualizar_certificado"], "perm": "core.nav_metrologia_download_certificado"},
-                    {"nome": "Certificado (Aplicar Carimbo)", "view_name": ["aplicar_carimbo_certificado", "marcar_carimbo_fisico_certificado", "rotacionar_certificado"], "perm": "core.nav_metrologia_aplicar_carimbo_certificado"},
+                    {"nome": "Certificado (Aplicar Carimbo)", "view_name": ["aplicar_carimbo_certificado", "carimbo_temporario_gerar", "carimbo_temporario_salvar_link", "marcar_carimbo_fisico_certificado", "rotacionar_certificado"], "perm": "core.nav_metrologia_aplicar_carimbo_certificado"},
                     {"nome": "Certificado (Remover Carimbo)", "view_name": "remover_carimbo_certificado", "perm": "core.nav_metrologia_remover_carimbo_certificado"},
                     {"nome": "Certificado (Remover)", "view_name": "remover_certificado_historico", "perm": "core.nav_metrologia_remover_certificado_historico"},
                     {"nome": "Importar Histórico", "view_name": ["qms:importar_historico", "dl_template_historico", "qms:dl_template_historico"], "perm": "core.nav_metrologia_importar_historico"},
@@ -667,7 +667,7 @@ NAV_STRUCTURE = [
                 "funcoes": [
                     {"nome": "Categorias", "view_name": ["metrologia:categorias_list", "metrologia:categoria_detail", "dl_template_categorias"], "perm": "core.nav_metrologia_categorias"},
                     {"nome": "Nova Categoria", "view_name": "metrologia:categoria_create", "perm": "core.nav_metrologia_categoria_create"},
-                    {"nome": "Editar Categoria", "view_name": "metrologia:categoria_update", "perm": "core.nav_metrologia_categoria_update"},
+                    {"nome": "Editar Categoria", "view_name": ["metrologia:categoria_update", "metrologia:categoria_link_pasta"], "perm": "core.nav_metrologia_categoria_update"},
                     {"nome": "Deletar Categoria", "view_name": "metrologia:categoria_delete", "perm": "core.nav_metrologia_categoria_delete"},
                     {
                         "nome": "Atualizações em Massa (Frequência, Sigla, Tratativa, Ação)",
