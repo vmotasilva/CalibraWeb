@@ -412,7 +412,9 @@ class AssociarCertificadoTests(TestCase):
         cat.refresh_from_db()
         self.assertEqual(cat.link_pasta_certificados, pasta)
         # lista de categorias mostra o campo e a tela do instrumento mostra o indicador
-        self.assertContains(self.client.get(reverse("metrologia:categorias_list")), pasta)
+        lista = self.client.get(reverse("metrologia:categorias_list"))
+        self.assertContains(lista, pasta)
+        self.assertContains(lista, "js-editar")  # botão de lápis para editar o link
         HistoricoCalibracao.objects.filter(pk=h.pk).update(link_certificado="")
         html = self.client.get(reverse("detalhe_instrumento", args=[h.instrumento_id])).content.decode()
         self.assertIn("Link geral da pasta da categoria", html)
