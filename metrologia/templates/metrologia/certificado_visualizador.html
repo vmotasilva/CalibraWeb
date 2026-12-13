@@ -3,6 +3,7 @@
 {% block content %}
 {% can_nav_view user 'aplicar_carimbo_certificado' 'metrologia' as pode_carimbar %}
 {% can_nav_view user 'download_certificado' 'metrologia' as pode_baixar %}
+{% can_nav_view user 'apagar_pdf_certificado' 'metrologia' as pode_apagar_pdf %}
 <div class="container-fluid py-3">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <a href="{% if voltar %}{{ voltar }}{% else %}{% url 'detalhe_instrumento' instrumento.id %}{% endif %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Voltar</a>
@@ -59,6 +60,14 @@
             <input type="file" name="certificado" accept="application/pdf" class="form-control form-control-sm mb-2" required>
             <button type="submit" class="btn btn-outline-primary btn-sm w-100"><i class="bi bi-upload"></i> Anexar novo PDF (substitui o atual)</button>
           </form>
+          {% if pode_apagar_pdf %}
+          <form method="post" action="{% url 'apagar_pdf_certificado' historico.id %}" class="mt-2">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-danger btn-sm w-100"
+                    onclick="return confirm('Apagar do sistema o PDF deste certificado (original e carimbado)? Esta ação não pode ser desfeita.{% if not historico.link_certificado_efetivo.0 %} ATENÇÃO: este registro não tem link do arquivo nem da pasta da categoria; depois disso não haverá como abrir o certificado.{% endif %}')"><i class="bi bi-trash"></i> Apagar PDF do sistema</button>
+            <div class="form-text">Mantém o registro e os links.</div>
+          </form>
+          {% endif %}
         </div>
       </div>
       <div class="card shadow-sm mb-3 {% if historico.carimbo_fisico %}border-success{% endif %}">

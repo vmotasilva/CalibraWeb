@@ -960,6 +960,32 @@ def carimbo_temporario_salvar_link_view(request, historico_id):
 
 
 @login_required
+def apagar_pdf_certificado_view(request, historico_id):
+    """Apaga do sistema os PDFs do certificado (original e carimbado) deste registro.
+    O registro de calibração e os links (do arquivo e da categoria) são mantidos."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    destino = redirect('detalhe_instrumento', instrumento_id=historico.instrumento_id)
+    if request.method != 'POST':
+        return destino
+    nxt = request.POST.get('next') or ''
+    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}) and '/certificado/' not in nxt:
+        destino = redirect(nxt)
+    if not historico.certificado and not historico.certificado_carimbado:
+        messages.info(request, 'Este registro não tem PDF armazenado.')
+        return destino
+    # os sinais de limpeza removem o arquivo do armazenamento quando nenhum outro registro o usa
+    historico.certificado = ''
+    historico.certificado_carimbado = ''
+    historico.save(update_fields=['certificado', 'certificado_carimbado'])
+    if historico.link_certificado_efetivo[0]:
+        messages.success(request, 'PDF apagado do sistema. O link do certificado foi mantido.')
+    else:
+        messages.warning(request, 'PDF apagado do sistema. Este registro ficou sem link: informe o link do arquivo ou o da pasta da categoria.')
+    return destino
+
+
+@login_required
 def rotacionar_certificado_view(request, historico_id):
     """Rotaciona páginas do certificado (múltiplos de 90°) e salva o PDF já rotacionado.
     POST 'rotacoes': JSON {"<pagina 1-based>": graus_horario}. Mantém anexo atual e carimbado coerentes."""

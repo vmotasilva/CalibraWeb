@@ -421,6 +421,52 @@ class AssociarCertificadoTests(TestCase):
         cat.refresh_from_db()
         self.assertEqual(cat.link_pasta_certificados, "")
 
+    def test_apagar_pdf_mantem_registro_e_links(self):
+        import tempfile
+        from io import BytesIO
+        from django.core.files.base import ContentFile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from reportlab.pdfgen import canvas
+        from metrologia.models import HistoricoCalibracao
+        from shared.storage import DatabaseStorage
+        for nome_campo in ("certificado", "certificado_carimbado"):  # storage do banco, como na Vercel
+            campo = HistoricoCalibracao._meta.get_field(nome_campo)
+            original = campo.storage
+            campo.storage = DatabaseStorage()
+            self.addCleanup(setattr, campo, "storage", original)
+        self._preparar()
+        self._salvar("NO_LOCAL", ["RC-01"], {"data_realizada": "2026-11-17"})
+        buf = BytesIO(); c = canvas.Canvas(buf); c.drawString(50, 750, "cert"); c.save()
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            self.client.post(
+                reverse("metrologia:atendimento_associar_certificado", args=[self.atends["RC-01"].id]),
+                {"numero_certificado": "C-9", "resultado": "APROVADO_SEM_CORRECAO", "tem_selo_rbc": "on",
+                 "criterio_resultado": "FAIXA_TRABALHO",
+                 "certificado": SimpleUploadedFile("cert.pdf", buf.getvalue(), content_type="application/pdf")})
+            h = HistoricoCalibracao.objects.get()
+            h.certificado_carimbado.save("c.pdf", ContentFile(buf.getvalue()))
+            HistoricoCalibracao.objects.filter(pk=h.pk).update(link_certificado="https://drive.example/a")
+            nomes = [h.certificado.name, h.certificado_carimbado.name]
+            storage = h.certificado.storage
+            self.assertTrue(all(storage.exists(n) for n in nomes))
+            # GET não apaga nada
+            self.client.get(reverse("apagar_pdf_certificado", args=[h.id]))
+            h.refresh_from_db()
+            self.assertTrue(h.certificado and h.certificado_carimbado)
+            with self.captureOnCommitCallbacks(execute=True):
+                r = self.client.post(reverse("apagar_pdf_certificado", args=[h.id]))
+            self.assertEqual(r.status_code, 302)
+            h.refresh_from_db()
+            self.assertFalse(h.certificado)
+            self.assertFalse(h.certificado_carimbado)
+            self.assertEqual(h.numero_certificado, "C-9")
+            self.assertEqual(h.link_certificado, "https://drive.example/a")
+            # os arquivos também saíram do armazenamento
+            self.assertFalse(any(storage.exists(n) for n in nomes))
+            # repetir não quebra
+            self.assertEqual(self.client.post(reverse("apagar_pdf_certificado", args=[h.id])).status_code, 302)
+
     def test_visualizador_do_certificado(self):
         import tempfile
         from django.core.files.uploadedfile import SimpleUploadedFile

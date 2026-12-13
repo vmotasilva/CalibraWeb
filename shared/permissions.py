@@ -656,7 +656,7 @@ NAV_STRUCTURE = [
                     {"nome": "Certificado (Download/Visualizar)", "view_name": ["download_certificado", "get_certificado_bytes", "preview_certificado", "visualizar_certificado"], "perm": "core.nav_metrologia_download_certificado"},
                     {"nome": "Certificado (Aplicar Carimbo)", "view_name": ["aplicar_carimbo_certificado", "carimbo_temporario_gerar", "carimbo_temporario_salvar_link", "marcar_carimbo_fisico_certificado", "rotacionar_certificado"], "perm": "core.nav_metrologia_aplicar_carimbo_certificado"},
                     {"nome": "Certificado (Remover Carimbo)", "view_name": "remover_carimbo_certificado", "perm": "core.nav_metrologia_remover_carimbo_certificado"},
-                    {"nome": "Certificado (Remover)", "view_name": "remover_certificado_historico", "perm": "core.nav_metrologia_remover_certificado_historico"},
+                    {"nome": "Certificado (Remover)", "view_name": ["remover_certificado_historico", "apagar_pdf_certificado"], "perm": "core.nav_metrologia_remover_certificado_historico"},
                     {"nome": "Importar Histórico", "view_name": ["qms:importar_historico", "dl_template_historico", "qms:dl_template_historico"], "perm": "core.nav_metrologia_importar_historico"},
                 ],
             },
