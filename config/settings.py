@@ -126,6 +126,7 @@ INSTALLED_APPS = [
     "maquinas",
     "boards.apps.BoardsConfig",
     "agenda.apps.AgendaConfig",
+    "compressor.apps.CompressorConfig",
     "kpi.apps.KpiConfig",
     "pcp.apps.PcpConfig",
     # Módulo legado (compatibilidade - mantém 3 cross-app models: SolicitacaoInstrumento, OcorrenciaInstrumento, ImportJob)

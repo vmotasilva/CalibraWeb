@@ -11,6 +11,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Compressor de PDF e imagens)
+- Nova ferramenta em **Ferramentas Auxiliares → Compressor** (`/compressor/`) para reduzir o tamanho de PDFs e imagens (JPEG, PNG, WebP), com três níveis (leve, equilibrado e forte) e opção de converter imagens para JPEG/WebP.
+- **Nada é armazenado**: imagens são comprimidas no próprio navegador (não vão ao servidor); PDFs são processados só na memória do servidor e devolvidos na hora, sem gravar em disco nem no banco. Nunca devolve um arquivo maior que o original.
+- Limite de PDF por envio de 4 MB (compatível com a Vercel); ajustável com `COMPRESSOR_MAX_PDF_MB`.
+- Novas permissões `nav_mod_compressor`, `nav_compressor_*`, concedidas por migration a quem já tem "Módulo Quadros"; ajustáveis no painel de permissões.
+
 ### ⚡ Melhorado (Certificados em PDF muito menores)
 - Todo PDF anexado como certificado (original, carimbado e arquivos de padrões) passa a ser **comprimido automaticamente ao salvar**: imagens reduzidas a 150 dpi e recomprimidas em JPEG; texto e vetores preservados. Se não ficar menor, o original é mantido.
 - Novo comando `python manage.py comprimir_certificados` (simulação) e `--aplicar` para recomprimir os certificados já existentes, sem precisar apagá-los.

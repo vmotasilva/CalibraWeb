@@ -263,6 +263,9 @@ urlpatterns = [
     # 10b. Agenda (ferramenta auxiliar)
     path("agenda/", include("agenda.urls")),
 
+    # 10c. Compressor de PDF e imagens (ferramenta auxiliar)
+    path("compressor/", include("compressor.urls")),
+
     # 11. KPI (indicadores)
     path("kpi/", include("kpi.urls")),
     path("pcp/", include("pcp.urls")),

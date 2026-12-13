@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+
+{% block title %}Compressor de PDF e imagens - Calibra QMS{% endblock %}
+{% block header_title %}Compressor de PDF e imagens{% endblock %}
+
+{% block content %}
+<div class="container py-3" style="max-width: 980px;">
+    <h4 class="mb-3"><i class="bi bi-file-earmark-zip me-2 text-primary"></i>Compressor de PDF e imagens</h4>
+    <div class="alert alert-info d-flex gap-2 align-items-start small mb-3">
+        <i class="bi bi-shield-check fs-5"></i>
+        <div>
+            <strong>Nada é armazenado.</strong> Imagens são reduzidas no seu próprio navegador (não são enviadas ao servidor).
+            PDFs são processados apenas na memória do servidor, devolvidos a você na mesma hora e descartados em seguida.
+            O arquivo original no seu computador não é alterado.
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body">
+            <div id="zona" class="border border-2 border-dashed rounded-3 text-center p-4 mb-3" style="border-style: dashed !important; cursor: pointer;">
+                <i class="bi bi-cloud-arrow-up fs-1 text-primary"></i>
+                <div class="fw-bold">Arraste PDFs ou imagens aqui, ou clique para escolher</div>
+                <div class="text-muted small">PDF (até {{ max_pdf_mb|floatformat:"-1" }} MB cada), JPEG, PNG e WebP</div>
+                <input type="file" id="arquivos" class="d-none" multiple accept="application/pdf,image/jpeg,image/png,image/webp">
+            </div>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-bold small mb-1" for="nivel">Nível de compressão</label>
+                    <select id="nivel" class="form-select form-select-sm">
+                        <option value="leve">Leve — melhor qualidade</option>
+                        <option value="equilibrado" {% if nivel_padrao == "equilibrado" %}selected{% endif %}>Equilibrado — recomendado</option>
+                        <option value="forte">Forte — menor tamanho</option>
+                    </select>
+                    <div class="form-text">Vale para PDFs e imagens. Textos e vetores do PDF são preservados.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-bold small mb-1" for="formato">Formato das imagens</label>
+                    <select id="formato" class="form-select form-select-sm">
+                        <option value="original">Manter o formato original</option>
+                        <option value="image/jpeg">Converter para JPEG</option>
+                        <option value="image/webp">Converter para WebP (menor)</option>
+                    </select>
+                    <div class="form-text">PNG com transparência ganha fundo branco ao virar JPEG.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm d-none" id="cartaoLista">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <strong id="resumo">Arquivos</strong>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-outline-secondary" id="btnLimpar" type="button"><i class="bi bi-x-circle me-1"></i>Limpar</button>
+                <button class="btn btn-sm btn-primary" id="btnBaixarTodos" type="button" disabled><i class="bi bi-download me-1"></i>Baixar todos</button>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead class="table-light">
+                    <tr><th>Arquivo</th><th class="text-end">Original</th><th class="text-end">Comprimido</th><th class="text-end">Redução</th><th style="width: 110px;"></th></tr>
+                </thead>
+                <tbody id="linhas"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    const MAX_PDF = {{ max_pdf_mb|stringformat:"f" }} * 1024 * 1024;
+    const URL_PDF = "{% url 'compressor:api_pdf' %}";
+    const CSRF = "{{ csrf_token }}";
+    // nível -> [lado máximo (px), qualidade 0-1] das imagens
+    const NIVEIS_IMG = { leve: [3000, 0.85], equilibrado: [2200, 0.72], forte: [1600, 0.55] };
+    const EXT = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/png': 'png' };
+
+    const zona = document.getElementById('zona'), entrada = document.getElementById('arquivos');
+    const linhas = document.getElementById('linhas'), cartao = document.getElementById('cartaoLista');
+    const btnTodos = document.getElementById('btnBaixarTodos');
+    const resultados = [];   // {nome, blob, url}
+
+    const fmt = n => n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+    zona.addEventListener('click', () => entrada.click());
+    entrada.addEventListener('change', () => { processar([...entrada.files]); entrada.value = ''; });
+    ['dragenter', 'dragover'].forEach(e => zona.addEventListener(e, ev => { ev.preventDefault(); zona.classList.add('bg-light'); }));
+    ['dragleave', 'drop'].forEach(e => zona.addEventListener(e, ev => { ev.preventDefault(); zona.classList.remove('bg-light'); }));
+    zona.addEventListener('drop', ev => processar([...ev.dataTransfer.files]));
+    document.getElementById('btnLimpar').addEventListener('click', () => {
+        resultados.forEach(r => URL.revokeObjectURL(r.url));
+        resultados.length = 0; linhas.innerHTML = ''; cartao.classList.add('d-none'); btnTodos.disabled = true;
+    });
+    btnTodos.addEventListener('click', () => resultados.forEach((r, i) => setTimeout(() => baixar(r), i * 350)));
+
+    function baixar(r) {
+        const a = document.createElement('a'); a.href = r.url; a.download = r.nome;
+        document.body.appendChild(a); a.click(); a.remove();
+    }
+
+    function nomeComprimido(nome, ext) {
+        const base = nome.replace(/\.[^.]+$/, '');
+        return base + '_comprimido.' + ext;
+    }
+
+    function carregarImagem(arquivo) {
+        return new Promise((ok, falha) => {
+            const url = URL.createObjectURL(arquivo), img = new Image();
+            img.onload = () => { URL.revokeObjectURL(url); ok(img); };
+            img.onerror = () => { URL.revokeObjectURL(url); falha(new Error('Imagem inválida')); };
+            img.src = url;
+        });
+    }
+
+    async function comprimirImagem(arquivo, nivel, formato) {
+        const [lado, qualidade] = NIVEIS_IMG[nivel];
+        const img = await carregarImagem(arquivo);
+        const fator = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * fator)), h = Math.max(1, Math.round(img.naturalHeight * fator));
+        const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        let tipo = formato === 'original' ? arquivo.type : formato;
+        if (tipo === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, w, h);
+        let blob = await new Promise(r => canvas.toBlob(r, tipo, qualidade));
+        if (!blob || blob.type !== tipo) { tipo = 'image/jpeg'; blob = await new Promise(r => { ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); canvas.toBlob(r, tipo, qualidade); }); }
+        return { blob, ext: EXT[tipo] };
+    }
+
+    async function comprimirPdf(arquivo, nivel) {
+        if (arquivo.size > MAX_PDF) throw new Error('PDF acima do limite de ' + fmt(MAX_PDF));
+        const fd = new FormData(); fd.append('arquivo', arquivo); fd.append('nivel', nivel);
+        const r = await fetch(URL_PDF, { method: 'POST', body: fd, headers: { 'X-CSRFToken': CSRF }, credentials: 'same-origin' });
+        if (!r.ok) {
+            let msg = 'Falha ao comprimir (' + r.status + ')';
+            try { msg = (await r.json()).erro || msg; } catch (e) { if (r.status === 413) msg = 'Arquivo grande demais para o servidor'; }
+            throw new Error(msg);
+        }
+        return { blob: await r.blob(), ext: 'pdf' };
+    }
+
+    async function processar(arquivos) {
+        const nivel = document.getElementById('nivel').value, formato = document.getElementById('formato').value;
+        for (const arq of arquivos) {
+            const ehPdf = arq.type === 'application/pdf' || /\.pdf$/i.test(arq.name);
+            const ehImg = /^image\/(jpeg|png|webp)$/.test(arq.type);
+            const tr = document.createElement('tr');
+            tr.innerHTML = '<td class="text-break">' + esc(arq.name) + '</td><td class="text-end text-nowrap">' + fmt(arq.size) +
+                '</td><td class="text-end" colspan="3"><span class="spinner-border spinner-border-sm me-1"></span><span class="small text-muted">Comprimindo…</span></td>';
+            linhas.appendChild(tr); cartao.classList.remove('d-none');
+            try {
+                if (!ehPdf && !ehImg) throw new Error('Formato não suportado');
+                const { blob, ext } = ehPdf ? await comprimirPdf(arq, nivel) : await comprimirImagem(arq, nivel, formato);
+                // Nunca devolve um arquivo maior que o original.
+                const final = blob.size < arq.size ? blob : arq;
+                const nome = nomeComprimido(arq.name, final === arq ? (arq.name.split('.').pop() || ext) : ext);
+                const r = { nome, blob: final, url: URL.createObjectURL(final) };
+                resultados.push(r);
+                const pct = Math.max(0, Math.round((1 - final.size / arq.size) * 100));
+                tr.children[2].outerHTML = '<td class="text-end text-nowrap">' + fmt(final.size) + '</td>' +
+                    '<td class="text-end"><span class="badge ' + (pct >= 5 ? 'bg-success' : 'bg-secondary') + '">' + (pct ? '−' + pct + '%' : 'já otimizado') + '</span></td>' +
+                    '<td class="text-end"><button class="btn btn-sm btn-outline-primary" type="button"><i class="bi bi-download me-1"></i>Baixar</button></td>';
+                tr.querySelector('button').addEventListener('click', () => baixar(r));
+                btnTodos.disabled = false;
+            } catch (e) {
+                tr.children[2].outerHTML = '<td class="text-danger small" colspan="3"><i class="bi bi-exclamation-triangle me-1"></i>' + esc(e.message || 'Erro') + '</td>';
+            }
+            document.getElementById('resumo').textContent = resultados.length + ' arquivo(s) comprimido(s)';
+        }
+    }
+})();
+</script>
+{% endblock %}
