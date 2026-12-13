@@ -70,7 +70,7 @@
                                 <form method="post" action="{% url 'metrologia:categoria_link_pasta' categoria.id %}" class="d-flex gap-1 align-items-center">
                                     {% csrf_token %}
                                     <input type="url" name="link_pasta_certificados" value="{{ categoria.link_pasta_certificados }}" maxlength="500"
-                                           class="form-control form-control-sm" placeholder="https://drive.google.com/..." {% if not can_categoria_update %}readonly{% endif %}>
+                                           class="form-control form-control-sm" placeholder="{% if can_categoria_update %}https://drive.google.com/...{% else %}Sem permissão para editar{% endif %}" {% if not can_categoria_update %}readonly title="Sem permissão para editar categorias. Peça a liberação de 'Editar Categoria'."{% endif %}>
                                     {% if can_categoria_update %}<button type="submit" class="btn btn-sm btn-outline-success" title="Salvar link da pasta"><i class="bi bi-check2"></i></button>{% endif %}
                                     {% if categoria.link_pasta_certificados %}<a href="{{ categoria.link_pasta_certificados }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary" title="Abrir pasta da categoria"><i class="bi bi-folder2-open"></i></a>{% endif %}
                                 </form>
