@@ -16,6 +16,9 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 - **Nada é armazenado**: imagens são comprimidas no próprio navegador (não vão ao servidor); PDFs são processados só na memória do servidor e devolvidos na hora, sem gravar em disco nem no banco. Nunca devolve um arquivo maior que o original.
 - Limite de PDF por envio de 4 MB (compatível com a Vercel); ajustável com `COMPRESSOR_MAX_PDF_MB`.
 - Novas permissões `nav_mod_compressor`, `nav_compressor_*`, concedidas por migration a quem já tem "Módulo Quadros"; ajustáveis no painel de permissões.
+- **Compressão melhor**: PDFs com imagens de perfil de cor ICC ou de paleta (Indexed 8/4 bits), que antes eram ignorados e voltavam idênticos, agora encolhem (ex.: 4 MB → 0,15–0,5 MB); scans em preto e branco salvos como coloridos passam a usar um só canal de cor.
+- **Tamanho máximo opcional** (PDF e imagem): aumenta a compressão aos poucos até caber no limite informado, útil para portais com limite de upload.
+- Imagens: novo formato **Automático**, que testa o formato original, WebP e JPEG (sem transparência) e fica com o menor.
 
 ### ⚡ Melhorado (Certificados em PDF muito menores)
 - Todo PDF anexado como certificado (original, carimbado e arquivos de padrões) passa a ser **comprimido automaticamente ao salvar**: imagens reduzidas a 150 dpi e recomprimidas em JPEG; texto e vetores preservados. Se não ficar menor, o original é mantido.

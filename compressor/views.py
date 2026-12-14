@@ -21,7 +21,9 @@ NIVEIS_PDF = {
     "leve": (200, 75),
     "equilibrado": (150, 60),
     "forte": (110, 45),
+    "maximo": (90, 35),  # só é usado ao perseguir um tamanho-alvo
 }
+ORDEM_NIVEIS = ["leve", "equilibrado", "forte", "maximo"]
 NIVEL_PADRAO = "equilibrado"
 # A Vercel recusa corpos de requisição acima de 4,5 MB; o limite é configurável (COMPRESSOR_MAX_PDF_MB).
 MAX_PDF_MB_PADRAO = 4
@@ -85,11 +87,23 @@ def _api_pdf(request):
     dados = arquivo.read()
     if not dados.lstrip()[:5] == b"%PDF-":
         return JsonResponse({"erro": "O arquivo não é um PDF válido."}, status=400)
-    dpi, qualidade = NIVEIS_PDF.get(request.POST.get("nivel"), NIVEIS_PDF[NIVEL_PADRAO])
-    comprimido = comprimir_pdf(dados, dpi_max=dpi, qualidade=qualidade)
+    nivel = request.POST.get("nivel")
+    nivel = nivel if nivel in ORDEM_NIVEIS[:3] else NIVEL_PADRAO
+    try:
+        alvo = int(float(request.POST.get("alvo_mb") or 0) * 1024 * 1024)
+    except ValueError:
+        alvo = 0
+    comprimido = dados
+    # Com tamanho-alvo, endurece o nível até caber (ou até acabar os níveis); sem alvo, aplica só o escolhido.
+    for nivel in (ORDEM_NIVEIS[ORDEM_NIVEIS.index(nivel):] if alvo > 0 else [nivel]):
+        dpi, qualidade = NIVEIS_PDF[nivel]
+        comprimido = comprimir_pdf(dados, dpi_max=dpi, qualidade=qualidade)
+        if not alvo or len(comprimido) <= alvo:
+            break
     resposta = HttpResponse(comprimido, content_type="application/pdf")
     resposta["Content-Disposition"] = f'attachment; filename="{_nome_seguro(arquivo.name)}"'
     resposta["X-Tamanho-Original"] = str(len(dados))
     resposta["X-Tamanho-Final"] = str(len(comprimido))
+    resposta["X-Nivel-Usado"] = nivel
     resposta["Cache-Control"] = "no-store"
     return resposta
