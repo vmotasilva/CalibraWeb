@@ -481,7 +481,7 @@ def download_certificado_view(request, historico_id):
     
     if certificado:
         response = FileResponse(certificado.open('rb'))
-        response['Content-Disposition'] = f'attachment; filename="{certificado.name}"'
+        response['Content-Disposition'] = f'attachment; filename="{historico.nome_arquivo_certificado}"'
         return response
     
     messages.error(request, 'Certificado não disponível.')
@@ -932,7 +932,7 @@ def carimbo_temporario_gerar_view(request, historico_id):
         logger.error(f'Erro no carimbo temporário (histórico {historico_id}): {e}', exc_info=True)
         return JsonResponse({'ok': False, 'erro': f'Erro ao aplicar carimbo: {e}'}, status=400)
     resp = HttpResponse(carimbado, content_type='application/pdf')
-    resp['Content-Disposition'] = f'attachment; filename="certificado_{historico_id}_carimbado.pdf"'
+    resp['Content-Disposition'] = f'attachment; filename="{historico.nome_arquivo_certificado}"'
     resp['Cache-Control'] = 'no-store'
     return resp
 
