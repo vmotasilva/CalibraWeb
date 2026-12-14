@@ -56,7 +56,7 @@ def _calibracoes(incluir_inativos, so_ultima):
         ultima = (HistoricoCalibracao.objects.filter(instrumento=OuterRef('instrumento'))
                   .order_by('-data_calibracao').values('data_calibracao')[:1])
         qs = qs.filter(data_calibracao=Subquery(ultima))
-    return qs.select_related('instrumento')
+    return qs.select_related('instrumento__categoria')
 
 
 def queryset(tipo, incluir_inativos=False, so_ultima=True):
@@ -157,6 +157,20 @@ def certificado_url(tipo, obj):
     if h.certificado or h.certificado_carimbado:
         return reverse('visualizar_certificado', args=[h.pk])
     return h.link_certificado or ''
+
+
+def pasta_categoria_url(tipo, obj):
+    """Link da pasta padrão (Drive) da categoria do instrumento da linha, quando cadastrado em
+    Categorias; '' caso contrário. É só um atalho: não substitui o link direto do certificado."""
+    nivel = TIPOS[tipo][1]
+    if nivel == 'calibracao':
+        inst = obj.instrumento
+    elif nivel in ('resultado', 'padrao'):
+        inst = obj.historico.instrumento
+    else:
+        inst = getattr(obj, 'instrumento', obj)
+    cat = getattr(inst, 'categoria', None)
+    return (cat.link_pasta_certificados or '') if cat is not None else ''
 
 
 def _com_anexo(nome, tipo):

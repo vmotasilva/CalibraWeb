@@ -173,7 +173,9 @@
                                 {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
                             {% else %}
                             {% if l.sugestoes %}<datalist id="sug-{{ l.pk }}">{% for u, r in l.sugestoes %}<option value="{{ u }}">{{ r }}</option>{% endfor %}</datalist>{% endif %}
+                            {% if l.pasta_url and campo == 'url' %}<div class="input-group input-group-sm">{% endif %}
                             <input name="v_{{ l.pk }}" class="form-control form-control-sm" {% if tipo == 'padroes_utilizados' %}list="lista-codigos" placeholder="Código; outro; aux:código"{% elif l.sugestoes %}list="sug-{{ l.pk }}" placeholder="Reutilize um link já usado ou cole outro"{% endif %} {% if campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
+                            {% if l.pasta_url and campo == 'url' %}<a href="{{ l.pasta_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary" title="Abrir a pasta da categoria (atalho; cole aqui o link direto do certificado)"><i class="bi bi-folder2-open"></i></a></div>{% endif %}
                             {% if tipo == 'anexo_certificado' or tipo == 'anexo_padrao' %}<input type="file" name="f_{{ l.pk }}" accept=".pdf,.png,.jpg,.jpeg" class="form-control form-control-sm mt-1" title="Ou envie o arquivo (PDF/imagem)">{% endif %}
                             {% endif %}
                         </td>
