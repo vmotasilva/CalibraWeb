@@ -389,10 +389,11 @@ def treinamentos_list_view(request):
     # Ordenar resultados antes de filtrar por status
     qs = qs.order_by('-data_treinamento')
     
-    # Filtro por status - filtrando em Python (é uma property, não field direto)
+    # Filtro por status: feito no banco (a property status_treinamento tem a mesma regra em SQL),
+    # em vez de carregar todos os registros para filtrar em Python.
     if status:
-        all_records = list(qs)
-        qs = [t for t in all_records if t.status_treinamento == status]
+        from procedures.utils.status_filters import filtrar_por_status_treinamento
+        qs = filtrar_por_status_treinamento(qs, status, pendente_inclui_nao_iniciado=False)
     
     # Paginar resultados (15 por página)
     paginator = Paginator(qs, 15)
