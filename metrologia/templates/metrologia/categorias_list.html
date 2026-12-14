@@ -2,11 +2,11 @@
 {% load static %}
 {% load nav_access %}
 
+{% block content %}
+{# as permissões precisam ser calculadas dentro do bloco: fora dele o Django ignora o código em templates filhos #}
 {% can_nav_view user 'metrologia:categoria_create' 'metrologia' as can_categoria_create %}
 {% can_nav_view user 'metrologia:categoria_update' 'metrologia' as can_categoria_update %}
 {% can_nav_view user 'metrologia:categoria_delete' 'metrologia' as can_categoria_delete %}
-
-{% block content %}
 <div class="container-fluid py-4">
     <!-- CABEÇALHO -->
     <div class="d-flex justify-content-between align-items-center mb-4">
