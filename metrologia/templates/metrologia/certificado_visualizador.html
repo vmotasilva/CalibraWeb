@@ -128,7 +128,7 @@
           </div>
           <div id="tmpPasso2" class="d-none">
             <div class="alert alert-success py-1 small mb-2"><i class="bi bi-check-circle"></i> PDF carimbado gerado e baixado. Salve-o na pasta ou no Drive e cole o link abaixo.</div>
-            <a id="tmpBaixar" class="btn btn-outline-success btn-sm w-100 mb-1" download="certificado_carimbado.pdf"><i class="bi bi-download"></i> Baixar novamente</a>
+            <a id="tmpBaixar" class="btn btn-outline-success btn-sm w-100 mb-1" download="{{ historico.nome_arquivo_certificado }}"><i class="bi bi-download"></i> Baixar novamente</a>
             {% if historico.instrumento.categoria.link_pasta_certificados %}<a href="{{ historico.instrumento.categoria.link_pasta_certificados }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100 mb-1"><i class="bi bi-folder2-open"></i> Abrir pasta da categoria</a>{% endif %}
             <input type="url" id="tmpLink" class="form-control form-control-sm mb-1" maxlength="500" placeholder="Cole aqui o link do arquivo salvo (https://...)" value="{{ historico.link_certificado|default:'' }}">
             <button type="button" id="btnTmpSalvarLink" class="btn btn-success btn-sm w-100 mb-1"><i class="bi bi-link-45deg"></i> Salvar link no registro</button>

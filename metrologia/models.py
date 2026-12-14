@@ -720,6 +720,16 @@ class HistoricoCalibracao(models.Model):
     criado_em = models.DateTimeField(auto_now_add=True)
 
     @property
+    def nome_arquivo_certificado(self):
+        """Nome padrão do PDF baixado: TAG_AAAA-MM-DD_CÓDIGO-DO-CERTIFICADO.pdf (sem caracteres inválidos)."""
+        import re
+        tag = getattr(getattr(self, 'instrumento', None), 'tag', '') or 'sem-tag'
+        data = self.data_calibracao.strftime('%Y-%m-%d') if self.data_calibracao else 'sem-data'
+        numero = self.numero_certificado or 'sem-numero'
+        partes = [re.sub(r'[\\/:*?"<>|\s]+', '-', str(p)).strip('-.') or 'x' for p in (tag, data, numero)]
+        return '_'.join(partes) + '.pdf'
+
+    @property
     def link_certificado_efetivo(self):
         """(url, origem) do link externo do certificado.
         origem: 'arquivo' (link específico do registro), 'categoria' (pasta geral da categoria) ou '' (nenhum)."""

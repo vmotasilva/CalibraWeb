@@ -889,10 +889,10 @@ def download_certificado_view(request, historico_id):
             messages.error(request, "Arquivo de certificado está vazio.")
             return redirect("detalhe_instrumento", instrumento_id=hist.instrumento.id if hist.instrumento else 1)
         
-        filename = f"Cert_{hist.numero_certificado}_{hist.instrumento.tag if hist.instrumento else 'documento'}.pdf"
-        
+        filename = hist.nome_arquivo_certificado
+
         response = HttpResponse(file_content, content_type='application/pdf')
-        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
         response['Content-Type'] = 'application/pdf; charset=utf-8'
         response['X-Content-Type-Options'] = 'nosniff'
         response['Cache-Control'] = 'no-cache, no-store, must-revalidate'
