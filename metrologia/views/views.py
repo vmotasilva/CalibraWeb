@@ -977,6 +977,35 @@ def registrar_historico_calibracao_view(request, instrumento_id):
 
 
 @login_required
+def historico_certificado_form_view(request, instrumento_id):
+    """Fragmento do formulário completo de registro (certificado em mãos).
+    Cria um rascunho do histórico para que as faixas possam ser preenchidas; o rascunho é
+    descartado se o usuário fechar o modal sem salvar (ver descartar_rascunho_historico_view)."""
+    from datetime import date
+    from django.http import JsonResponse
+    instrumento = get_object_or_404(Instrumento, id=instrumento_id)
+    hist = HistoricoCalibracao.objects.create(
+        instrumento=instrumento, data_calibracao=date.today(), resultado='PENDENTE')
+    garantir_resultados_faixa(hist)
+    return render(request, 'metrologia/_historico_certificado_novo_form.html', {
+        'item': hist, 'instrumento': instrumento, 'exigir_certificado': False,
+    })
+
+
+@login_required
+def descartar_rascunho_historico_view(request, historico_id):
+    """Remove o rascunho criado pelo formulário 'certificado em mãos' quando o usuário desiste."""
+    from django.http import JsonResponse
+    if request.method != 'POST':
+        return JsonResponse({'ok': False}, status=405)
+    hist = HistoricoCalibracao.objects.filter(
+        id=historico_id, resultado='PENDENTE', numero_certificado='S/N', certificado='').first()
+    if hist is not None:
+        hist.delete()
+    return JsonResponse({'ok': True})
+
+
+@login_required
 def preview_certificado_view(request, historico_id):
     """Pré-visualização do certificado."""
     try:
@@ -1833,6 +1862,11 @@ def aplicar_edicao_historico_modal(request, hist):
         hist.observacoes = post.get('observacoes', '').strip()
     if 'link_certificado' in post:
         hist.link_certificado = post.get('link_certificado', '').strip() or None
+    if 'link_padroes' in post:
+        link_p = post.get('link_padroes', '').strip()
+        if link_p and not link_p.lower().startswith(('http://', 'https://')):
+            link_p = 'https://' + link_p
+        hist.link_padroes = link_p[:2000]
     if 'certificado' in request.FILES:
         hist.certificado = request.FILES['certificado']
         hist.certificado_carimbado = None      # novo anexo substitui o atual e zera o carimbo

@@ -60,12 +60,16 @@
                 </div>
             </div>
             <div class="col-12" id="padroes_sec_{{ item.id }}" {% if item.tem_selo_rbc %}style="display:none"{% endif %}>
-                <div class="border rounded-3 p-2 bg-white">
-                    {% include 'metrologia/_historico_padroes_bloco.html' with pref='padrao' tipo_titulo='Padrões utilizados na calibração' lista=item.lista_padroes obrig=exigir_certificado %}
-                    <div class="border-top mt-2 pt-2">
-                    {% include 'metrologia/_historico_padroes_bloco.html' with pref='aux' tipo_titulo='Equipamentos auxiliares' lista=item.lista_auxiliares obrig=False %}
-                    </div>
+                <label class="form-label small text-muted mb-0 fw-bold"><i class="bi bi-rulers text-primary"></i> Link dos padrões e equipamentos auxiliares (certificados){% if exigir_certificado %} <span class="text-danger">*</span>{% endif %}</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-globe2 text-muted"></i></span>
+                    <input type="text" name="link_padroes" id="input_link_padroes_{{ item.id }}" class="form-control" value="{{ item.link_padroes|default:'' }}" placeholder="https://drive.google.com/... (pasta ou arquivo com os padrões e auxiliares)">
+                    <button type="button" class="btn btn-outline-primary fw-semibold" onclick="const u = document.getElementById('input_link_padroes_{{ item.id }}').value.trim(); if(u){ window.open(u.startsWith('http') ? u : 'https://' + u, '_blank'); } else { alert('Por favor, digite um link primeiro.'); }" title="Abrir link em nova aba"><i class="bi bi-box-arrow-up-right"></i> Acessar</button>
                 </div>
+                {% if item.lista_padroes or item.lista_auxiliares %}
+                <div class="small text-muted mt-1">Registro antigo com {{ item.lista_padroes|length }} padrão(ões) e {{ item.lista_auxiliares|length }} auxiliar(es) cadastrados:
+                    {% for pd in item.lista_padroes %}{{ pd.nome }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if item.lista_auxiliares %} · aux.: {% for pd in item.lista_auxiliares %}{{ pd.nome }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</div>
+                {% endif %}
             </div>
             <div class="col-12">
                 <label class="form-label small text-muted mb-0 fw-bold">Observações</label>

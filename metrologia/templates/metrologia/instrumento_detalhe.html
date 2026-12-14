@@ -316,7 +316,7 @@
                     <i class="bi bi-exclamation-triangle me-1"></i> Nova Ocorrência
                 </button>
                 {% if can_registrar_historico %}
-                    <button type="button" class="btn btn-primary btn-sm shadow-sm" data-bs-toggle="modal" data-bs-target="#modalNovoHistorico">
+                    <button type="button" class="btn btn-primary btn-sm shadow-sm" data-bs-toggle="modal" data-bs-target="#modalPerguntaCertificado">
                         <i class="bi bi-plus-circle me-1"></i> Registrar novo histórico
                     </button>
                 {% endif %}
@@ -1187,6 +1187,76 @@
     </div>
 </div>
 
+<!-- Pergunta inicial: o certificado está em mãos? -->
+<div class="modal fade" id="modalPerguntaCertificado" tabindex="-1" aria-labelledby="modalPerguntaCertificadoLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white py-2">
+                <h5 class="modal-title" id="modalPerguntaCertificadoLabel"><i class="bi bi-question-circle me-2"></i>Registrar histórico</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body text-center">
+                <p class="fw-bold fs-6 mb-1">O certificado está em mãos?</p>
+                <small class="text-muted">Sim: preenche o certificado completo. Não: registro simplificado.</small>
+            </div>
+            <div class="modal-footer justify-content-center">
+                <button type="button" class="btn btn-secondary px-4" id="btnCertNao">Não</button>
+                <button type="button" class="btn btn-success px-4" id="btnCertSim">Sim</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Novo Histórico com certificado em mãos (formulário completo, carregado sob demanda) -->
+<div class="modal fade" id="modalNovoHistoricoCertificado" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden" id="conteudoNovoHistoricoCertificado"></div>
+    </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const perg = document.getElementById('modalPerguntaCertificado');
+    const modalSimples = document.getElementById('modalNovoHistorico');
+    const modalCert = document.getElementById('modalNovoHistoricoCertificado');
+    const corpo = document.getElementById('conteudoNovoHistoricoCertificado');
+    if (!perg || !modalSimples || !modalCert) return;
+    const csrf = '{{ csrf_token }}';
+    let salvando = false;
+
+    function trocar(de, para, depois) {
+        const mDe = bootstrap.Modal.getOrCreateInstance(de);
+        de.addEventListener('hidden.bs.modal', function () {
+            if (depois) depois(); else bootstrap.Modal.getOrCreateInstance(para).show();
+        }, {once: true});
+        mDe.hide();
+    }
+    document.getElementById('btnCertNao').addEventListener('click', function () { trocar(perg, modalSimples); });
+    document.getElementById('btnCertSim').addEventListener('click', function () {
+        trocar(perg, modalCert, function () {
+            corpo.innerHTML = '<div class="p-5 text-center text-muted">Carregando...</div>';
+            bootstrap.Modal.getOrCreateInstance(modalCert).show();
+            fetch('{% url "historico_certificado_form" instrumento.id %}', {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                .then(function (r) { if (!r.ok) throw new Error(); return r.text(); })
+                .then(function (html) {
+                    corpo.innerHTML = html;
+                    salvando = false;
+                    const f = corpo.querySelector('form');
+                    if (f) f.addEventListener('submit', function () { salvando = true; });
+                })
+                .catch(function () { corpo.innerHTML = '<div class="p-4 text-danger">Não foi possível carregar o formulário.</div>'; });
+        });
+    });
+    // Fechou sem salvar: descarta o rascunho criado ao abrir o formulário
+    modalCert.addEventListener('hidden.bs.modal', function () {
+        const f = corpo.querySelector('form');
+        if (f && !salvando && f.dataset.rascunhoUrl) {
+            fetch(f.dataset.rascunhoUrl, {method: 'POST', headers: {'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest'}});
+        }
+        corpo.innerHTML = '';
+    });
+});
+</script>
+
 <!-- Modal Novo Histórico Simplificado -->
 <div class="modal fade" id="modalNovoHistorico" tabindex="-1" aria-labelledby="modalNovoHistoricoLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
@@ -1229,7 +1299,7 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold mb-1">Resultado</label>
-                            {{ historico_form.resultado|add_class:"form-select form-select-sm" }}
+                            <input type="text" class="form-control form-control-sm" value="Aguardando certificado" disabled>
                         </div>
                     </div>
                 </div>

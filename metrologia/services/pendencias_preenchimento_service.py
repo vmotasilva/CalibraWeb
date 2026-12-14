@@ -89,7 +89,8 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
     cal = _calibracoes(incluir_inativos, so_ultima)
     if tipo == 'padroes_utilizados':
         com_padrao = ArquivoPadrao.objects.filter(historico=OuterRef('pk'), tipo='PADRAO')
-        return (cal.filter(tem_selo_rbc=False).annotate(tem=Exists(com_padrao)).filter(tem=False)
+        return (cal.filter(tem_selo_rbc=False).filter(Q(link_padroes='') | Q(link_padroes__isnull=True))
+                .annotate(tem=Exists(com_padrao)).filter(tem=False)
                 .order_by('instrumento__tag', '-data_calibracao'))
     if tipo == 'anexo_padrao':
         return (ArquivoPadrao.objects.filter(historico__in=cal.filter(tem_selo_rbc=False), tipo='PADRAO')

@@ -1906,9 +1906,9 @@ def atendimento_associar_certificado(request, pk):
             transaction.set_rollback(True)
             messages.error(request, f"{tag}: selecione o resultado escolhido para análise do certificado.")
             return voltar
-        if not historico.tem_selo_rbc and not historico.lista_padroes:
+        if not historico.tem_selo_rbc and not historico.padroes_informados:
             transaction.set_rollback(True)
-            messages.error(request, f"{tag}: sem selo RBC, informe o código (e link) dos padrões utilizados na calibração.")
+            messages.error(request, f"{tag}: sem selo RBC, informe o link dos padrões utilizados na calibração.")
             return voltar
         sem_faixas = not historico.resultados_faixa.exists()
         if sem_faixas:
@@ -1965,9 +1965,9 @@ def atendimento_editar_certificado(request, pk):
             transaction.set_rollback(True)
             messages.error(request, f"{tag}: selecione o resultado escolhido para análise do certificado.")
             return voltar
-        if not historico.tem_selo_rbc and not historico.lista_padroes:
+        if not historico.tem_selo_rbc and not historico.padroes_informados:
             transaction.set_rollback(True)
-            messages.error(request, f"{tag}: sem selo RBC, informe o código (e link) dos padrões utilizados na calibração.")
+            messages.error(request, f"{tag}: sem selo RBC, informe o link dos padrões utilizados na calibração.")
             return voltar
         if not historico.resultados_faixa.exists() and request.POST.get('resultado') in dict(historico.RESULTADO_CHOICES):
             historico.resultado = request.POST['resultado']

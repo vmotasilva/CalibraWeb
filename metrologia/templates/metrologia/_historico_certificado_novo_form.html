@@ -1,0 +1,21 @@
+{# Formulário completo (certificado em mãos) para um novo histórico. Vars: item (rascunho), instrumento. #}
+<form method="post" action="{% url 'salvar_edicao_historico_modal' item.id %}" enctype="multipart/form-data" id="formHistoricoCertNovo" data-rascunho-url="{% url 'descartar_rascunho_historico' item.id %}">
+    {% csrf_token %}
+    <div class="modal-header bg-primary text-white py-2 px-3">
+        <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-file-earmark-check-fill fs-5"></i>
+            <div>
+                <h5 class="modal-title fw-bold mb-0">Registrar Calibração com Certificado</h5>
+                <small class="text-white-50">{{ instrumento.tag }} - {{ instrumento.descricao }}</small>
+            </div>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+    </div>
+    <div class="modal-body p-3 bg-light">
+        {% include 'metrologia/_historico_modal_corpo.html' with item=item exigir_certificado=exigir_certificado %}
+    </div>
+    <div class="modal-footer bg-white py-2 px-3">
+        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold shadow-sm"><i class="bi bi-check2-circle me-1"></i> Salvar Registro</button>
+    </div>
+</form>

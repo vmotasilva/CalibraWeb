@@ -701,6 +701,9 @@ class HistoricoCalibracao(models.Model):
     proxima_calibracao = models.DateField(null=True, blank=True)
     certificado = PDFCompactadoField(upload_to="certificados/", null=True, blank=True)
     link_certificado = models.URLField(max_length=2000, null=True, blank=True, verbose_name="Link Externo do Certificado")
+    link_padroes = models.URLField(
+        max_length=2000, blank=True, default='', verbose_name="Link dos padrões e equipamentos auxiliares",
+        help_text="Link (Drive, Dropbox etc.) com os certificados dos padrões e equipamentos auxiliares usados.")
     certificado_validado = models.BooleanField(default=False)
     certificado_carimbado = PDFCompactadoField(upload_to="certificados/carimbados/", null=True, blank=True)
     carimbo_fisico = models.BooleanField(
@@ -744,6 +747,11 @@ class HistoricoCalibracao(models.Model):
     def todas_faixas_rejeitadas(self):
         rs = list(self.resultados_faixa.all())
         return bool(rs) and all(r.rejeitada for r in rs)
+
+    @property
+    def padroes_informados(self):
+        """Padrões informados: pelo link único (novo) ou pelas linhas detalhadas (registros antigos)."""
+        return bool((self.link_padroes or '').strip() or self.lista_padroes)
 
     @property
     def lista_padroes(self):

@@ -380,11 +380,14 @@ def registrar_historico_calibracao_view(request, instrumento_id):
         if request.method == 'POST' and 'numero_certificado' in request.POST:
             # Submissão do modal (formulário simplificado)
             form = HistoricoCalibracaoForm(request.POST, request.FILES)
+            form.fields.pop('resultado', None)  # sem certificado em mãos não há resultado de aprovação ainda
             if form.is_valid():
                 historico = form.save(commit=False)
                 historico.instrumento = instrumento
+                historico.resultado = 'PENDENTE'
                 historico.save()
-                messages.success(request, f"✓ Histórico registrado com sucesso!")
+                HistoricoCalibracao.objects.filter(pk=historico.pk).update(aguardando_certificado=True)
+                messages.success(request, "✓ Histórico registrado. Resultado pendente até receber o certificado.")
                 return redirect('detalhe_instrumento', instrumento_id=instrumento_id)
             else:
                 for field, errors in form.errors.items():
