@@ -66,7 +66,7 @@ class CategoriaInstrumento(models.Model):
 
 
     link_pasta_certificados = models.URLField(
-        max_length=500,
+        max_length=2000,
         blank=True,
         default='',
         verbose_name='Link da pasta de certificados',
@@ -424,7 +424,7 @@ class ArquivoPadrao(models.Model):
     nome = models.CharField(max_length=255, verbose_name='Código do padrão')
     descricao = models.TextField(blank=True, null=True)
     arquivo = PDFCompactadoField(upload_to='padroes/', blank=True)
-    link = models.URLField(max_length=500, blank=True, default='', verbose_name='Link de acesso ao arquivo do padrão')
+    link = models.URLField(max_length=2000, blank=True, default='', verbose_name='Link de acesso ao arquivo do padrão')
     TIPO_CHOICES = [('PADRAO', 'Padrão utilizado'), ('AUXILIAR', 'Equipamento auxiliar')]
     tipo = models.CharField(max_length=10, choices=TIPO_CHOICES, default='PADRAO', verbose_name='Tipo')
     certificado_ref = models.CharField(max_length=150, blank=True, default='', verbose_name='Certificado do padrão (nº / laboratório)')
@@ -700,7 +700,7 @@ class HistoricoCalibracao(models.Model):
     )
     proxima_calibracao = models.DateField(null=True, blank=True)
     certificado = PDFCompactadoField(upload_to="certificados/", null=True, blank=True)
-    link_certificado = models.URLField(max_length=500, null=True, blank=True, verbose_name="Link Externo do Certificado")
+    link_certificado = models.URLField(max_length=2000, null=True, blank=True, verbose_name="Link Externo do Certificado")
     certificado_validado = models.BooleanField(default=False)
     certificado_carimbado = PDFCompactadoField(upload_to="certificados/carimbados/", null=True, blank=True)
     carimbo_fisico = models.BooleanField(

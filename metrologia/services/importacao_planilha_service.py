@@ -258,7 +258,7 @@ def ler_calibracoes(conteudo: bytes):
                 if (alvo and str(alvo).lower().startswith(('http://', 'https://'))
                         and '/certificado-bytes/' not in str(alvo)
                         and '/certificado/ver/' not in str(alvo)):  # link interno do Calibra não é link externo
-                    item['link_certificado'] = str(alvo)[:500]
+                    item['link_certificado'] = str(alvo)[:2000]
     return saida
 
 

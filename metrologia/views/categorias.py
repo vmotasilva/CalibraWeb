@@ -748,7 +748,7 @@ def categoria_link_pasta_view(request, categoria_id):
             if not link.lower().startswith(('http://', 'https://')):
                 raise ValidationError('esquema')
             URLValidator(schemes=['http', 'https'])(link)
-            if len(link) > 500:
+            if len(link) > 2000:
                 raise ValidationError('tamanho')
         except ValidationError:
             messages.error(request, 'Link inválido. Cole o endereço completo da pasta (começando com https://).')

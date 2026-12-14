@@ -1918,7 +1918,7 @@ def aplicar_padroes_historico(request, hist):
             except ValueError:
                 validade = None
             dados = dict(nome=codigo[:255], descricao=col('descricao', i), certificado_ref=col('certref', i)[:150],
-                         validade=validade, link=link[:500], tipo=tipo)
+                         validade=validade, link=link[:2000], tipo=tipo)
             if pk.isdigit():
                 ArquivoPadrao.objects.filter(historico=hist, pk=int(pk)).update(**dados)
                 obj = ArquivoPadrao.objects.filter(historico=hist, pk=int(pk)).first()

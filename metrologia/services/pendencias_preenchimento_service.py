@@ -213,15 +213,24 @@ def _decimal(txt):
         raise ErroPreenchimento(f"'{txt}' não é um número válido.")
 
 
+LIMITE_LINK = 2000
+
+
+def _validar_link(valor):
+    if not valor.lower().startswith(('http://', 'https://')):
+        raise ErroPreenchimento('O link deve começar com http:// ou https://.')
+    if len(valor) > LIMITE_LINK:
+        raise ErroPreenchimento(f'O link tem {len(valor)} caracteres; o limite é {LIMITE_LINK}.')
+
+
 def salvar(tipo, pk, valor):
     """Grava um valor. Vazio = ignora (devolve False). Lança ErroPreenchimento se inválido."""
     valor = (valor or '').strip()
     if not valor:
         return False
     nivel = TIPOS[tipo][1]
-    if tipo in ('anexo_padrao', 'anexo_certificado') and (
-            not valor.lower().startswith(('http://', 'https://')) or len(valor) > 500):
-        raise ErroPreenchimento('O link deve começar com http:// ou https://.')
+    if tipo in ('anexo_padrao', 'anexo_certificado'):
+        _validar_link(valor)
     if tipo == 'padroes_utilizados':
         hist = HistoricoCalibracao.objects.get(pk=pk)
         # vários códigos separados por ';'. Prefixo "aux:" = equipamento auxiliar (opcional).
@@ -260,8 +269,7 @@ def salvar(tipo, pk, valor):
     elif nivel == 'calibracao':
         obj = HistoricoCalibracao.objects.get(pk=pk)
         if tipo == 'link_certificado':
-            if not valor.lower().startswith(('http://', 'https://')) or len(valor) > 500:
-                raise ErroPreenchimento('O link deve começar com http:// ou https://.')
+            _validar_link(valor)
             obj.link_certificado = valor
         else:
             opcoes = dict(HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES)

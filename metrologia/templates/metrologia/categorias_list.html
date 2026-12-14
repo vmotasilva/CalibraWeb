@@ -69,7 +69,7 @@
                             <td>
                                 <form method="post" action="{% url 'metrologia:categoria_link_pasta' categoria.id %}" class="d-flex gap-1 align-items-center js-link-pasta">
                                     {% csrf_token %}
-                                    <input type="url" name="link_pasta_certificados" value="{{ categoria.link_pasta_certificados }}" maxlength="500" readonly
+                                    <input type="url" name="link_pasta_certificados" value="{{ categoria.link_pasta_certificados }}" maxlength="2000" readonly
                                            class="form-control form-control-sm" placeholder="{% if can_categoria_update %}Sem link. Clique no lápis para adicionar{% else %}Sem permissão para editar{% endif %}"
                                            {% if not can_categoria_update %}title="Sem permissão para editar categorias. Peça a liberação de 'Editar Categoria'."{% endif %}>
                                     {% if can_categoria_update %}
