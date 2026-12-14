@@ -38,10 +38,19 @@
                     <label class="form-label fw-bold small mb-1" for="formato">Formato das imagens</label>
                     <select id="formato" class="form-select form-select-sm">
                         <option value="original">Manter o formato original</option>
+                        <option value="auto">Automático — escolhe o menor (pode virar WebP/JPEG)</option>
                         <option value="image/jpeg">Converter para JPEG</option>
                         <option value="image/webp">Converter para WebP (menor)</option>
                     </select>
                     <div class="form-text">PNG com transparência ganha fundo branco ao virar JPEG.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-bold small mb-1" for="alvo">Tamanho máximo por arquivo (opcional)</label>
+                    <div class="input-group input-group-sm">
+                        <input type="number" id="alvo" class="form-control" min="0.05" max="50" step="0.05" placeholder="ex.: 1">
+                        <span class="input-group-text">MB</span>
+                    </div>
+                    <div class="form-text">Aumenta a compressão aos poucos até caber (útil para portais com limite de upload). Se não couber, usa o máximo possível.</div>
                 </div>
             </div>
         </div>
@@ -115,25 +124,63 @@
         });
     }
 
-    async function comprimirImagem(arquivo, nivel, formato) {
-        const [lado, qualidade] = NIVEIS_IMG[nivel];
-        const img = await carregarImagem(arquivo);
-        const fator = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
-        const w = Math.max(1, Math.round(img.naturalWidth * fator)), h = Math.max(1, Math.round(img.naturalHeight * fator));
+    const codificar = (canvas, tipo, q) => new Promise(r => canvas.toBlob(r, tipo, q));
+
+    function desenhar(img, w, h, fundoBranco) {
         const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
         const ctx = canvas.getContext('2d');
-        let tipo = formato === 'original' ? arquivo.type : formato;
-        if (tipo === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
+        if (fundoBranco) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, w, h);
-        let blob = await new Promise(r => canvas.toBlob(r, tipo, qualidade));
-        if (!blob || blob.type !== tipo) { tipo = 'image/jpeg'; blob = await new Promise(r => { ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); canvas.toBlob(r, tipo, qualidade); }); }
-        return { blob, ext: EXT[tipo] };
+        return canvas;
     }
 
-    async function comprimirPdf(arquivo, nivel) {
+    function temTransparencia(img) {
+        const c = document.createElement('canvas'); c.width = c.height = 64;
+        const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, 64, 64);
+        const d = ctx.getImageData(0, 0, 64, 64).data;
+        for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true;
+        return false;
+    }
+
+    // Menor resultado entre os formatos candidatos, na dimensão e qualidade dadas.
+    async function melhorCodificacao(img, w, h, tipos, q, alfa) {
+        let melhor = null;
+        for (const tipo of tipos) {
+            const jpeg = tipo === 'image/jpeg';
+            const blob = await codificar(desenhar(img, w, h, jpeg && alfa !== false), tipo, q);
+            if (blob && blob.type === tipo && (!melhor || blob.size < melhor.blob.size)) melhor = { blob, ext: EXT[tipo] };
+        }
+        return melhor;
+    }
+
+    async function comprimirImagem(arquivo, nivel, formato, alvoBytes) {
+        const [ladoMax, qualidadeBase] = NIVEIS_IMG[nivel];
+        const img = await carregarImagem(arquivo);
+        const alfa = arquivo.type !== 'image/jpeg' && temTransparencia(img);
+        let tipos;
+        if (formato === 'auto') tipos = [arquivo.type, 'image/webp'].concat(alfa ? [] : ['image/jpeg']);
+        else if (formato === 'original') tipos = [arquivo.type];
+        else tipos = [formato];
+        tipos = [...new Set(tipos)];
+        // PNG/WebP com transparência não pode virar JPEG sem perder o canal: só se o usuário pediu.
+        let lado = Math.min(1, ladoMax / Math.max(img.naturalWidth, img.naturalHeight)), q = qualidadeBase, melhor = null;
+        for (let passo = 0; passo < 14; passo++) {
+            const w = Math.max(1, Math.round(img.naturalWidth * lado)), h = Math.max(1, Math.round(img.naturalHeight * lado));
+            const cand = await melhorCodificacao(img, w, h, tipos, q, true);
+            if (cand) melhor = cand;
+            if (!alvoBytes || (melhor && melhor.blob.size <= alvoBytes)) break;
+            // Ainda grande: primeiro baixa a qualidade (até 0,4); depois reduz as dimensões.
+            if (q > 0.41) q = Math.max(0.4, q - 0.12); else lado *= 0.85;
+            if (w < 200 || h < 200) break;
+        }
+        if (!melhor) throw new Error('Não foi possível comprimir esta imagem');
+        return melhor;
+    }
+
+    async function comprimirPdf(arquivo, nivel, alvoMb) {
         if (arquivo.size > MAX_PDF) throw new Error('PDF acima do limite de ' + fmt(MAX_PDF));
-        const fd = new FormData(); fd.append('arquivo', arquivo); fd.append('nivel', nivel);
+        const fd = new FormData(); fd.append('arquivo', arquivo); fd.append('nivel', nivel); if (alvoMb) fd.append('alvo_mb', alvoMb);
         const r = await fetch(URL_PDF, { method: 'POST', body: fd, headers: { 'X-CSRFToken': CSRF }, credentials: 'same-origin' });
         if (!r.ok) {
             let msg = 'Falha ao comprimir (' + r.status + ')';
@@ -145,6 +192,7 @@
 
     async function processar(arquivos) {
         const nivel = document.getElementById('nivel').value, formato = document.getElementById('formato').value;
+        const alvoMb = parseFloat(document.getElementById('alvo').value) || 0, alvoBytes = alvoMb * 1048576;
         for (const arq of arquivos) {
             const ehPdf = arq.type === 'application/pdf' || /\.pdf$/i.test(arq.name);
             const ehImg = /^image\/(jpeg|png|webp)$/.test(arq.type);
@@ -154,7 +202,7 @@
             linhas.appendChild(tr); cartao.classList.remove('d-none');
             try {
                 if (!ehPdf && !ehImg) throw new Error('Formato não suportado');
-                const { blob, ext } = ehPdf ? await comprimirPdf(arq, nivel) : await comprimirImagem(arq, nivel, formato);
+                const { blob, ext } = ehPdf ? await comprimirPdf(arq, nivel, alvoMb) : await comprimirImagem(arq, nivel, formato, alvoBytes);
                 // Nunca devolve um arquivo maior que o original.
                 const final = blob.size < arq.size ? blob : arq;
                 const nome = nomeComprimido(arq.name, final === arq ? (arq.name.split('.').pop() || ext) : ext);
