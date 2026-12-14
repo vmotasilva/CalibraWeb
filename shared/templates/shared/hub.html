@@ -318,12 +318,13 @@
     {% can_nav_view user 'procedures:diagramas_lista' 'diagramas' as hub_diagramas %}
     {% can_nav_view user 'agenda:calendario' 'agenda' as hub_agenda_cal %}
     {% can_nav_view user 'agenda:checklist' 'agenda' as hub_agenda_chk %}
-    {% if hub_agenda_cal or hub_agenda_chk or hub_laboratorio and hub_lab_tms and hub_tms_dash or hub_laboratorio and hub_lab_tms and hub_tms_fluxos or hub_boards or hub_diagramas %}
+    {% can_nav_view user 'compressor:pagina' 'compressor' as hub_compressor %}
+    {% if hub_compressor or hub_agenda_cal or hub_agenda_chk or hub_laboratorio and hub_lab_tms and hub_tms_dash or hub_laboratorio and hub_lab_tms and hub_tms_fluxos or hub_boards or hub_diagramas %}
     <section id="ferramentas" class="hub-section">
         <div class="hub-section-header">
             <div>
                 <h2 class="h4 mb-1">Ferramentas Auxiliares</h2>
-                <p>Atalhos para agenda, tempos e movimentos, quadros kanban e fluxogramas.</p>
+                <p>Atalhos para agenda, tempos e movimentos, quadros kanban, fluxogramas e compressor de arquivos.</p>
             </div>
         </div>
         <div class="row g-3">
@@ -374,6 +375,19 @@
                         <div>
                             <h3 class="h6 mb-0 fw-bold text-dark">Diagramas</h3>
                             <p class="text-muted small mb-0">Diagramas e fluxogramas de processos</p>
+                        </div>
+                    </div>
+                </a>
+            </div>
+            {% endif %}
+            {% if hub_compressor %}
+            <div class="col-12 col-md-6 col-xl-3">
+                <a href="{% url 'compressor:pagina' %}" class="card module-card h-100 text-decoration-none" style="--module-color: #0891b2;">
+                    <div class="card-body d-flex align-items-center gap-3">
+                        <div class="module-icon" style="background: color-mix(in srgb, #0891b2 14%, white); color: #0891b2;"><i class="bi bi-file-earmark-zip"></i></div>
+                        <div>
+                            <h3 class="h6 mb-0 fw-bold text-dark">Compressor</h3>
+                            <p class="text-muted small mb-0">Reduz PDFs e imagens sem armazenar</p>
                         </div>
                     </div>
                 </a>

@@ -273,6 +273,34 @@ NAV_STRUCTURE = [
         ],
     },
     {
+        "key": "compressor",
+        "nome": "Compressor",
+        "cor": "success",
+        "icone": "bi bi-file-earmark-zip",
+        "module_perm": "core.nav_mod_compressor",
+        "blocos": [
+            {
+                "key": "compressor",
+                "nome": "Compressor de Arquivos",
+                "perm": "core.nav_compressor_bloco",
+                "funcoes": [
+                    {
+                        "nome": "Acessar Compressor",
+                        "view_name": "compressor:pagina",
+                        "perm": "core.nav_compressor_acessar",
+                        "descricao": "Abre a ferramenta que reduz o tamanho de imagens (no navegador) e de PDFs, sem armazenar os arquivos.",
+                    },
+                    {
+                        "nome": "Comprimir PDF",
+                        "view_name": "compressor:api_pdf",
+                        "perm": "core.nav_compressor_pdf",
+                        "descricao": "Envia o PDF para o servidor comprimir em memória e devolve o resultado na hora; nada é gravado.",
+                    },
+                ],
+            },
+        ],
+    },
+    {
         "key": "diagramas",
         "nome": "Diagramas",
         "cor": "dark",
@@ -2062,7 +2090,7 @@ NAV_GROUP_PERMS = {
 GESTAO_SECOES = ("Ferramentas Auxiliares", "KPI", "Processos", "Qualidade")
 # Módulos cujos blocos (campo "grupo") aparecem dentro de uma seção de Gestão.
 GESTAO_MODULOS_COM_SECAO = ("laboratorio", "kpi", "pcp", "perdas", "decide")
-GESTAO_MODULES = {"boards": "Ferramentas Auxiliares", "diagramas": "Ferramentas Auxiliares", "agenda": "Ferramentas Auxiliares"}
+GESTAO_MODULES = {"boards": "Ferramentas Auxiliares", "diagramas": "Ferramentas Auxiliares", "agenda": "Ferramentas Auxiliares", "compressor": "Ferramentas Auxiliares"}
 
 
 def _group_paths(module_key: str, grupo: str | None) -> list[str]:

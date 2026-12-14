@@ -97,6 +97,12 @@ class NavigationPermission(models.Model):
             ("nav_agenda_equipe", "NAV: Agenda / Acessar Equipe"),
             ("nav_agenda_criar_comum", "NAV: Agenda / Permissão Especial: Criar Eventos na Agenda Comum"),
 
+            # --- COMPRESSOR DE PDF E IMAGENS ---
+            ("nav_mod_compressor", "NAV: Módulo Compressor"),
+            ("nav_compressor_bloco", "NAV: Compressor / Bloco Compressor de Arquivos"),
+            ("nav_compressor_acessar", "NAV: Compressor / Acessar Compressor"),
+            ("nav_compressor_pdf", "NAV: Compressor / Comprimir PDF"),
+
             # --- DIAGRAMAS E FLUXOGRAMAS ---
             ("nav_mod_diagramas", "NAV: Módulo Diagramas"),
             ("nav_diagramas_fluxos_bloco", "NAV: Diagramas / Bloco Fluxogramas (DOC.071)"),
