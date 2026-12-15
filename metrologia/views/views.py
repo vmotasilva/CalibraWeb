@@ -31,6 +31,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.views.decorators.http import require_http_methods
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.contrib import messages
 from django.http import HttpResponse, JsonResponse
 from django.db.models import Q
@@ -1026,11 +1027,15 @@ def preview_certificado_view(request, historico_id):
 
 
 @login_required
+@xframe_options_sameorigin
 def visualizar_certificado_view(request, historico_id):
     """Tela de visualização do certificado (PDF.js) com carimbo posicionável.
-    O endereço serve de link de visualização; prefere o certificado carimbado (já analisado)."""
+    O endereço serve de link de visualização; prefere o certificado carimbado (já analisado).
+    Com ?modal=1 vira o pop-up de carimbo temporário (embutido em iframe na tela do instrumento):
+    layout enxuto, focado no anexo temporário, que não exige PDF já armazenado."""
     historico = get_object_or_404(HistoricoCalibracao.objects.select_related('instrumento'), id=historico_id)
-    if not historico.certificado and not historico.certificado_carimbado:
+    modal = request.GET.get('modal') == '1'
+    if not modal and not historico.certificado and not historico.certificado_carimbado:
         messages.error(request, 'Este registro não possui arquivo de certificado.')
         return redirect('detalhe_instrumento', instrumento_id=historico.instrumento_id or 1)
     tipo = request.GET.get('tipo')
@@ -1043,6 +1048,8 @@ def visualizar_certificado_view(request, historico_id):
     return render(request, 'metrologia/certificado_visualizador.html', {
         'historico': historico, 'instrumento': historico.instrumento, 'tipo': tipo,
         'voltar': request.GET.get('voltar') or '',
+        'modal': modal,
+        'base_layout': 'metrologia/certificado_embed_base.html' if modal else 'base.html',
     })
 
 

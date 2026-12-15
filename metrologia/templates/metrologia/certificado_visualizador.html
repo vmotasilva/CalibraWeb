@@ -1,10 +1,15 @@
-{% extends 'base.html' %}
+{% extends base_layout|default:'base.html' %}
 {% load nav_access %}
 {% block content %}
 {% can_nav_view user 'aplicar_carimbo_certificado' 'metrologia' as pode_carimbar %}
 {% can_nav_view user 'download_certificado' 'metrologia' as pode_baixar %}
 {% can_nav_view user 'apagar_pdf_certificado' 'metrologia' as pode_apagar_pdf %}
 <div class="container-fluid py-3">
+  {% if modal %}
+  <div class="d-flex align-items-center gap-2 mb-2">
+    <h6 class="mb-0"><i class="bi bi-patch-check text-info"></i> Carimbo temporário · Certificado {{ historico.numero_certificado }} <span class="text-muted fw-normal">· {{ instrumento.tag }} - {{ instrumento.descricao }}</span></h6>
+  </div>
+  {% else %}
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <a href="{% if voltar %}{{ voltar }}{% else %}{% url 'detalhe_instrumento' instrumento.id %}{% endif %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Voltar</a>
     <h5 class="mb-0 ms-2"><i class="bi bi-file-earmark-pdf text-danger"></i> Certificado {{ historico.numero_certificado }} <span class="text-muted fs-6">· {{ instrumento.tag }} - {{ instrumento.descricao }}</span></h5>
@@ -14,14 +19,17 @@
       {% if pode_baixar %}<a class="btn btn-outline-success btn-sm" href="{% url 'download_certificado' historico.id %}?tipo={{ tipo }}"><i class="bi bi-download"></i> Baixar</a>{% endif %}
     </div>
   </div>
+  {% endif %}
 
   <div class="row g-3">
     <div class="col-lg-9">
-      <div id="pdfArea" class="border rounded bg-secondary-subtle p-2" style="height: 80vh; overflow: auto;">
-        <div id="pdfLoading" class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Carregando certificado...</div>
+      <div id="pdfArea" class="border rounded bg-secondary-subtle p-2" style="height: {% if modal %}calc(100vh - 70px){% else %}80vh{% endif %}; overflow: auto;">
+        {% if modal %}<div class="text-center text-muted py-5"><i class="bi bi-file-earmark-arrow-up fs-1 d-block mb-2"></i>Anexe o PDF no painel ao lado para começar.</div>
+        {% else %}<div id="pdfLoading" class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Carregando certificado...</div>{% endif %}
       </div>
     </div>
     <div class="col-lg-3">
+      {% if not modal %}
       <div class="card shadow-sm mb-3">
         <div class="card-header py-2 fw-bold small"><i class="bi bi-info-circle"></i> Registro</div>
         <div class="card-body small">
@@ -33,8 +41,10 @@
           <div><span class="text-muted">Selo RBC:</span> {{ historico.tem_selo_rbc|yesno:"Sim,Não" }}</div>
         </div>
       </div>
+      {% endif %}
 
       {% if pode_carimbar %}
+      {% if not modal %}
       <div class="card shadow-sm mb-3" id="rotacaoCard">
         <div class="card-header py-2 fw-bold small"><i class="bi bi-arrow-clockwise"></i> Rotacionar páginas</div>
         <div class="card-body">
@@ -94,11 +104,12 @@
           {% endif %}
         </div>
       </div>
+      {% endif %}
       {% if not historico.carimbo_fisico %}
-      <div class="card shadow-sm border-warning">
-        <div class="card-header py-2 fw-bold small bg-warning-subtle"><i class="bi bi-stamp"></i> Carimbo de validação</div>
+      <div class="card shadow-sm border-warning{% if modal %} mb-3{% endif %}">
+        <div class="card-header py-2 fw-bold small bg-warning-subtle"><i class="bi bi-patch-check"></i> Carimbo de validação</div>
         <div class="card-body">
-          <p class="small text-muted mb-2">Clique no ponto do PDF onde o carimbo deve ficar. O PDF carimbado substitui o anexo atual. Para refazer o carimbo, anexe o PDF original novamente.</p>
+          {% if not modal %}<p class="small text-muted mb-2">Clique no ponto do PDF onde o carimbo deve ficar. O PDF carimbado substitui o anexo atual. Para refazer o carimbo, anexe o PDF original novamente.</p>{% endif %}
           <form method="post" action="{% url 'aplicar_carimbo_certificado' historico.id %}" id="carimboForm">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -114,17 +125,18 @@
               <input type="date" name="data_validacao" id="data_validacao" class="form-control form-control-sm" required></div>
             <div class="mb-2"><label class="form-label small fw-bold mb-0">Validador</label>
               <input type="text" name="nome_validador" class="form-control form-control-sm" required value="{{ historico.responsavel|default:user.get_full_name|default:user.username }}"></div>
-            <button type="submit" id="btnCarimbo" class="btn btn-warning btn-sm w-100" disabled><i class="bi bi-stamp"></i> Aplicar carimbo (clique no PDF primeiro)</button>
+            {% if not modal %}<button type="submit" id="btnCarimbo" class="btn btn-warning btn-sm w-100" disabled><i class="bi bi-patch-check"></i> Aplicar carimbo (clique no PDF primeiro)</button>{% endif %}
           </form>
         </div>
       </div>
-      <div class="card shadow-sm border-info mt-3" id="tmpCard">
+      {% if modal %}
+      <div class="card shadow-sm border-info mt-0" id="tmpCard">
         <div class="card-header py-2 fw-bold small bg-info-subtle"><i class="bi bi-hourglass-split"></i> Anexo temporário (não salva)</div>
         <div class="card-body">
           <p class="small text-muted mb-2">1) Anexe o PDF (fica só nesta tela). 2) Clique no PDF para posicionar e gere o carimbado. 3) Salve o arquivo baixado na pasta/Drive. 4) Cole aqui o link para registrar. O sistema não guarda o PDF.</p>
           <input type="file" id="tmpArquivo" accept="application/pdf" class="form-control form-control-sm mb-2">
           <div id="tmpPasso1" class="d-none">
-            <button type="button" id="btnTmpGerar" class="btn btn-info btn-sm w-100 mb-1" disabled><i class="bi bi-stamp"></i> Gerar PDF carimbado (clique no PDF primeiro)</button>
+            <button type="button" id="btnTmpGerar" class="btn btn-info btn-sm w-100 mb-1" disabled><i class="bi bi-patch-check"></i> Gerar PDF carimbado (clique no PDF primeiro)</button>
           </div>
           <div id="tmpPasso2" class="d-none">
             <div class="alert alert-success py-1 small mb-2"><i class="bi bi-check-circle"></i> PDF carimbado gerado e baixado. Salve-o na pasta ou no Drive e cole o link abaixo.</div>
@@ -139,6 +151,11 @@
         </div>
       </div>
       {% endif %}
+      {% elif modal %}
+      <div class="alert alert-info small">Este certificado já tem carimbo físico aplicado; o carimbo digital não é necessário.</div>
+      {% endif %}
+      {% elif modal %}
+      <div class="alert alert-warning small">Você não tem permissão para aplicar carimbo.</div>
       {% endif %}
     </div>
   </div>
@@ -156,6 +173,7 @@
   const rot = {};          // página -> graus extras (horário) ainda não salvos
   const paginas = [];      // {n, page, wrap, cv}
   const PODE_ROTAR = {% if pode_carimbar %}true{% else %}false{% endif %};
+  const MODAL = {% if modal %}true{% else %}false{% endif %};  // pop-up de carimbo temporário (iframe)
 
   function posicionar(wrap, pagina, xPx, yPx, w, h) {
     const form = document.getElementById('carimboForm');
@@ -175,7 +193,7 @@
     document.getElementById('carimbo_pdf_height').value = h;
     if (modoTemp) { if (window.__tmpPosicionou) window.__tmpPosicionou(); return; }
     const b = document.getElementById('btnCarimbo');
-    b.disabled = false; b.innerHTML = '<i class="bi bi-stamp"></i> Aplicar carimbo (página ' + pagina + ')';
+    b.disabled = false; b.innerHTML = '<i class="bi bi-patch-check"></i> Aplicar carimbo (página ' + pagina + ')';
   }
 
   function temRotacao() { return Object.keys(rot).some(function (k) { return rot[k] % 360 !== 0; }); }
@@ -196,8 +214,8 @@
     if (Object.keys(f).length && marca) { marca.remove(); marca = null; }
     const bc = document.getElementById('btnCarimbo');
     if (bc) {
-      if (Object.keys(f).length) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-stamp"></i> Salve a rotação antes de carimbar'; }
-      else { bc.disabled = true; bc.innerHTML = '<i class="bi bi-stamp"></i> Aplicar carimbo (clique no PDF primeiro)'; }
+      if (Object.keys(f).length) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-patch-check"></i> Salve a rotação antes de carimbar'; }
+      else { bc.disabled = true; bc.innerHTML = '<i class="bi bi-patch-check"></i> Aplicar carimbo (clique no PDF primeiro)'; }
     }
   }
   async function girar(item, graus) {
@@ -212,7 +230,7 @@
   };
 
   const URL_SALVO = "{% url 'get_certificado_bytes' historico.id %}?tipo={{ tipo }}";
-  let modoTemp = false;      // true: o PDF aberto é o anexo temporário (não salvo)
+  let modoTemp = MODAL;      // true: o PDF aberto é o anexo temporário (não salvo)
   let tmpArquivo = null, tmpBlob = null, tmpPosicionado = false;
 
   function carregar(src) {
@@ -254,7 +272,7 @@
         : 'Não foi possível abrir o certificado: ' + e.message) + '</div>';
     });
   }
-  carregar({url: URL_SALVO});
+  if (!MODAL) carregar({url: URL_SALVO});
 
   // ---- Anexo temporário: o PDF só é lido no navegador; nada vai ao servidor até gerar/confirmar ----
   const $ = function (id) { return document.getElementById(id); };
@@ -273,11 +291,11 @@
       if (!/pdf$/i.test(f.name) && f.type !== 'application/pdf') { msg('Escolha um arquivo PDF.'); tmpInput.value = ''; return; }
       tmpArquivo = f; tmpBlob = null; modoTemp = true;
       const rc = $('rotacaoCard'); if (rc) rc.classList.add('d-none');
-      const bc = $('btnCarimbo'); if (bc) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-stamp"></i> Use o painel de anexo temporário'; }
+      const bc = $('btnCarimbo'); if (bc) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-patch-check"></i> Use o painel de anexo temporário'; }
       const buf = await f.arrayBuffer();
       await carregar({data: new Uint8Array(buf)});
       $('btnTmpGerar').disabled = true;
-      $('btnTmpGerar').innerHTML = '<i class="bi bi-stamp"></i> Gerar PDF carimbado (clique no PDF primeiro)';
+      $('btnTmpGerar').innerHTML = '<i class="bi bi-patch-check"></i> Gerar PDF carimbado (clique no PDF primeiro)';
       mostrar(true, false, true);
     });
     $('btnTmpDescartar').addEventListener('click', function () { location.reload(); });
@@ -310,12 +328,12 @@
         const r = await fetch("{% url 'carimbo_temporario_salvar_link' historico.id %}", {method: 'POST', body: fd, headers: {'X-CSRFToken': csrf()}});
         const j = await r.json().catch(function () { return {}; });
         if (!r.ok || !j.ok) throw new Error(j.erro || ('Falha ' + r.status));
-        location.reload();
+        if (MODAL && window.parent !== window) window.parent.location.reload(); else location.reload();
       } catch (e) { msg(e.message); this.disabled = false; }
     });
     window.__tmpPosicionou = function () {
       if (!modoTemp || tmpBlob) return;
-      const b = $('btnTmpGerar'); b.disabled = false; b.innerHTML = '<i class="bi bi-stamp"></i> Gerar PDF carimbado';
+      const b = $('btnTmpGerar'); b.disabled = false; b.innerHTML = '<i class="bi bi-patch-check"></i> Gerar PDF carimbado';
     };
   }
 })();
