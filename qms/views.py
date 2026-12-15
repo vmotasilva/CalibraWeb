@@ -950,8 +950,11 @@ def carimbo_temporario_salvar_link_view(request, historico_id):
     if request.method != 'POST':
         return JsonResponse({'ok': False, 'erro': 'Método inválido.'}, status=405)
     link = (request.POST.get('link') or '').strip()
+    limite = HistoricoCalibracao._meta.get_field('link_certificado').max_length  # 2000
+    if len(link) > limite:
+        return JsonResponse({'ok': False, 'erro': f'O link tem {len(link)} caracteres; o limite é {limite}.'}, status=400)
     try:
-        if not link.lower().startswith(('http://', 'https://')) or len(link) > 500:
+        if not link.lower().startswith(('http://', 'https://')):
             raise ValidationError('link')
         URLValidator(schemes=['http', 'https'])(link)
     except ValidationError:
