@@ -4,11 +4,9 @@
 {% can_nav_view user 'aplicar_carimbo_certificado' 'metrologia' as pode_carimbar %}
 {% can_nav_view user 'download_certificado' 'metrologia' as pode_baixar %}
 {% can_nav_view user 'apagar_pdf_certificado' 'metrologia' as pode_apagar_pdf %}
-<div class="container-fluid py-3">
+<div class="container-fluid {% if modal %}py-2{% else %}py-3{% endif %}">
   {% if modal %}
-  <div class="d-flex align-items-center gap-2 mb-2">
-    <h6 class="mb-0"><i class="bi bi-patch-check text-info"></i> Carimbo temporário · Certificado {{ historico.numero_certificado }} <span class="text-muted fw-normal">· {{ instrumento.tag }} - {{ instrumento.descricao }}</span></h6>
-  </div>
+  {# o título já está no cabeçalho do pop-up #}
   {% else %}
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <a href="{% if voltar %}{{ voltar }}{% else %}{% url 'detalhe_instrumento' instrumento.id %}{% endif %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Voltar</a>
@@ -23,7 +21,7 @@
 
   <div class="row g-3">
     <div class="col-lg-9">
-      <div id="pdfArea" class="border rounded bg-secondary-subtle p-2" style="height: {% if modal %}calc(100vh - 70px){% else %}80vh{% endif %}; overflow: auto;">
+      <div id="pdfArea" class="border rounded bg-secondary-subtle p-2" style="height: {% if modal %}calc(100vh - 16px){% else %}80vh{% endif %}; overflow: auto;">
         {% if modal %}<div class="text-center text-muted py-5"><i class="bi bi-file-earmark-arrow-up fs-1 d-block mb-2"></i>Anexe o PDF no painel ao lado para começar.</div>
         {% else %}<div id="pdfLoading" class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Carregando certificado...</div>{% endif %}
       </div>
@@ -43,18 +41,59 @@
       </div>
       {% endif %}
 
-      {% if modal and pode_carimbar %}
-      <div class="card shadow-sm mb-3">
-        <div class="card-header py-2 fw-bold small"><i class="bi bi-rulers"></i> Erros e incertezas</div>
-        <div class="card-body">
-          <p class="small text-muted mb-2">Confira ou preencha o erro (E) e a incerteza (U) absolutos de cada faixa do certificado.</p>
-          <button type="button" class="btn btn-outline-primary btn-sm w-100" id="btnErrosIncertezas"><i class="bi bi-table"></i> Verificar / preencher valores</button>
+      {% if modal %}
+      {% csrf_token %}
+      {% if not pode_carimbar %}
+      <div class="alert alert-warning small mb-0">Você não tem permissão para aplicar carimbo.</div>
+      {% else %}
+      <div class="card shadow-sm" id="tmpCard">
+        <div class="card-body p-3">
+          <div class="d-flex align-items-center gap-2 mb-3">
+            <span class="badge {% if historico.resultado == 'REPROVADO' %}bg-danger{% elif historico.resultado == 'APROVADO_COM_CORRECAO' %}bg-warning text-dark{% else %}bg-success{% endif %}">{{ historico.get_resultado_display }}</span>
+            <button type="button" class="btn btn-outline-primary btn-sm ms-auto" id="btnErrosIncertezas" title="Conferir ou preencher o erro (E) e a incerteza (U) de cada faixa"><i class="bi bi-table"></i> Erros e incertezas</button>
+          </div>
+          {% if historico.carimbo_fisico %}
+          <div class="alert alert-info small mb-0">Carimbo físico já aplicado; o carimbo digital não é necessário.</div>
+          {% else %}
+          <form id="carimboForm" onsubmit="return false" class="mb-3">
+            {% csrf_token %}
+            <input type="hidden" name="resultado" value="{{ historico.resultado }}">
+            <input type="hidden" name="carimbo_x" id="carimbo_x" value="0">
+            <input type="hidden" name="carimbo_y" id="carimbo_y" value="0">
+            <input type="hidden" name="carimbo_page" id="carimbo_page" value="1">
+            <input type="hidden" name="carimbo_pdf_width" id="carimbo_pdf_width" value="595">
+            <input type="hidden" name="carimbo_pdf_height" id="carimbo_pdf_height" value="842">
+            <div class="row g-2">
+              <div class="col-5"><label class="form-label small text-muted mb-0">Data</label>
+                <input type="date" name="data_validacao" id="data_validacao" class="form-control form-control-sm" required></div>
+              <div class="col-7"><label class="form-label small text-muted mb-0">Validador</label>
+                <input type="text" name="nome_validador" class="form-control form-control-sm" required value="{{ historico.responsavel|default:user.get_full_name|default:user.username }}"></div>
+            </div>
+          </form>
+          <label class="form-label small text-muted mb-0">PDF do certificado <span class="text-muted">(não é salvo no sistema)</span></label>
+          <input type="file" id="tmpArquivo" accept="application/pdf" class="form-control form-control-sm mb-2">
+          <div id="tmpPasso1" class="d-none">
+            <button type="button" id="btnTmpGerar" class="btn btn-warning btn-sm w-100" disabled><i class="bi bi-patch-check"></i> Gerar PDF carimbado (clique no PDF primeiro)</button>
+          </div>
+          <div id="tmpPasso2" class="d-none">
+            <div class="small text-success mb-2"><i class="bi bi-check-circle"></i> Carimbado e baixado. Salve na pasta/Drive e cole o link:</div>
+            <div class="d-flex gap-1 mb-2">
+              <a id="tmpBaixar" class="btn btn-outline-success btn-sm flex-fill" download="{{ historico.nome_arquivo_certificado }}"><i class="bi bi-download"></i> Baixar</a>
+              {% if historico.instrumento.categoria.link_pasta_certificados %}<a href="{{ historico.instrumento.categoria.link_pasta_certificados }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm flex-fill"><i class="bi bi-folder2-open"></i> Pasta</a>{% endif %}
+            </div>
+            <input type="url" id="tmpLink" class="form-control form-control-sm mb-1" maxlength="2000" placeholder="Link do arquivo salvo (https://...)" value="{{ historico.link_certificado|default:'' }}">
+            <button type="button" id="btnTmpSalvarLink" class="btn btn-success btn-sm w-100"><i class="bi bi-link-45deg"></i> Salvar link no registro</button>
+            <div class="form-text">Sem link do arquivo, vale o da pasta da categoria.</div>
+          </div>
+          <button type="button" id="btnTmpDescartar" class="btn btn-link btn-sm text-secondary w-100 d-none mt-1"><i class="bi bi-x-circle"></i> Descartar e recomeçar</button>
+          <div id="tmpMsg" class="small text-danger mt-1"></div>
+          {% endif %}
         </div>
       </div>
       {% endif %}
+      {% endif %}
 
-      {% if pode_carimbar %}
-      {% if not modal %}
+      {% if pode_carimbar and not modal %}
       <div class="card shadow-sm mb-3" id="rotacaoCard">
         <div class="card-header py-2 fw-bold small"><i class="bi bi-arrow-clockwise"></i> Rotacionar páginas</div>
         <div class="card-body">
@@ -114,7 +153,6 @@
           {% endif %}
         </div>
       </div>
-      {% endif %}
       {% if not historico.carimbo_fisico %}
       <div class="card shadow-sm border-warning{% if modal %} mb-3{% endif %}">
         <div class="card-header py-2 fw-bold small bg-warning-subtle"><i class="bi bi-patch-check"></i> Carimbo de validação</div>
@@ -139,33 +177,7 @@
           </form>
         </div>
       </div>
-      {% if modal %}
-      <div class="card shadow-sm border-info mt-0" id="tmpCard">
-        <div class="card-header py-2 fw-bold small bg-info-subtle"><i class="bi bi-hourglass-split"></i> Anexo temporário (não salva)</div>
-        <div class="card-body">
-          <p class="small text-muted mb-2">1) Anexe o PDF (fica só nesta tela). 2) Clique no PDF para posicionar e gere o carimbado. 3) Salve o arquivo baixado na pasta/Drive. 4) Cole aqui o link para registrar. O sistema não guarda o PDF.</p>
-          <input type="file" id="tmpArquivo" accept="application/pdf" class="form-control form-control-sm mb-2">
-          <div id="tmpPasso1" class="d-none">
-            <button type="button" id="btnTmpGerar" class="btn btn-info btn-sm w-100 mb-1" disabled><i class="bi bi-patch-check"></i> Gerar PDF carimbado (clique no PDF primeiro)</button>
-          </div>
-          <div id="tmpPasso2" class="d-none">
-            <div class="alert alert-success py-1 small mb-2"><i class="bi bi-check-circle"></i> PDF carimbado gerado e baixado. Salve-o na pasta ou no Drive e cole o link abaixo.</div>
-            <a id="tmpBaixar" class="btn btn-outline-success btn-sm w-100 mb-1" download="{{ historico.nome_arquivo_certificado }}"><i class="bi bi-download"></i> Baixar novamente</a>
-            {% if historico.instrumento.categoria.link_pasta_certificados %}<a href="{{ historico.instrumento.categoria.link_pasta_certificados }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100 mb-1"><i class="bi bi-folder2-open"></i> Abrir pasta da categoria</a>{% endif %}
-            <input type="url" id="tmpLink" class="form-control form-control-sm mb-1" maxlength="2000" placeholder="Cole aqui o link do arquivo salvo (https://...)" value="{{ historico.link_certificado|default:'' }}">
-            <button type="button" id="btnTmpSalvarLink" class="btn btn-success btn-sm w-100 mb-1"><i class="bi bi-link-45deg"></i> Salvar link no registro</button>
-            <div class="form-text mb-1">Sem link do arquivo, o registro usa o link da pasta da categoria{% if not historico.instrumento.categoria.link_pasta_certificados %} (ainda não cadastrado em Categorias){% endif %}.</div>
-          </div>
-          <button type="button" id="btnTmpDescartar" class="btn btn-outline-secondary btn-sm w-100 d-none"><i class="bi bi-x-circle"></i> Descartar anexo temporário</button>
-          <div id="tmpMsg" class="small text-danger mt-1"></div>
-        </div>
-      </div>
       {% endif %}
-      {% elif modal %}
-      <div class="alert alert-info small">Este certificado já tem carimbo físico aplicado; o carimbo digital não é necessário.</div>
-      {% endif %}
-      {% elif modal %}
-      <div class="alert alert-warning small">Você não tem permissão para aplicar carimbo.</div>
       {% endif %}
     </div>
   </div>
@@ -202,7 +214,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if (!btn || !el) return;
   const URL_EI = "{% url 'erros_incertezas_certificado' historico.id %}";
   const corpo = document.getElementById('eiCorpo'), msg = document.getElementById('eiMsg');
-  const csrf = function () { return document.querySelector('#carimboForm [name=csrfmiddlewaretoken]').value; };
+  const csrf = function () { return document.querySelector('[name=csrfmiddlewaretoken]').value; };
   const esc = function (t) { const d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; };
   const fmt = function (v) { return v == null ? '-' : esc(v); };
   function desenhar(linhas) {
@@ -361,7 +373,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const $ = function (id) { return document.getElementById(id); };
   const tmpInput = $('tmpArquivo');
   if (tmpInput) {
-    const csrf = function () { return document.querySelector('#carimboForm [name=csrfmiddlewaretoken]').value; };
+    const csrf = function () { return document.querySelector('[name=csrfmiddlewaretoken]').value; };
     const msg = function (t) { $('tmpMsg').textContent = t || ''; };
     const mostrar = function (p1, p2, desc) {
       $('tmpPasso1').classList.toggle('d-none', !p1); $('tmpPasso2').classList.toggle('d-none', !p2);
