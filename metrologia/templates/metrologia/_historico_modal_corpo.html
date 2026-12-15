@@ -31,21 +31,7 @@
                 <label class="form-label small text-muted mb-0 fw-bold">Responsável Técnico</label>
                 <input type="text" name="responsavel" class="form-control form-control-sm" value="{{ item.responsavel|default:'' }}" placeholder="Nome do técnico">
             </div>
-            <div class="col-12 col-md-3">
-                <label class="form-label small text-muted mb-0 fw-bold">PDF do Certificado{% if item.certificado %} <a href="{% url 'visualizar_certificado' item.id %}" target="_blank" class="ms-1 fw-normal text-success" title="Já anexado — abrir visualização (enviar outro arquivo substitui)"><i class="bi bi-paperclip"></i> anexado (visualizar)</a>{% endif %}</label>
-                <input type="file" name="certificado" accept="application/pdf" class="form-control form-control-sm">
-            </div>
             <div class="col-12 col-md-4">
-                <label class="form-label small text-muted mb-0 fw-bold"><i class="bi bi-link-45deg text-primary"></i> Link do Certificado (Drive, Dropbox, etc.)</label>
-                <div class="input-group input-group-sm">
-                    <span class="input-group-text bg-white"><i class="bi bi-globe2 text-muted"></i></span>
-                    <input type="url" name="link_certificado" id="input_link_cert_{{ item.id }}" class="form-control" value="{{ item.link_certificado|default:'' }}" placeholder="https://drive.google.com/... ou https://...">
-                    <button type="button" class="btn btn-outline-primary fw-semibold" onclick="const url = document.getElementById('input_link_cert_{{ item.id }}').value.trim(); if(url){ window.open(url.startsWith('http') ? url : 'https://' + url, '_blank'); } else { alert('Por favor, digite um link primeiro.'); }" title="Abrir link em nova aba">
-                        <i class="bi bi-box-arrow-up-right"></i> Acessar
-                    </button>
-                </div>
-            </div>
-            <div class="col-12 col-md-3">
                 <label class="form-label small text-muted mb-0 fw-bold">Resultado escolhido p/ análise{% if exigir_certificado %} <span class="text-danger">*</span>{% endif %}</label>
                 <select name="criterio_resultado" class="form-select form-select-sm" {% if exigir_certificado and not item.todas_faixas_rejeitadas %}required{% endif %} data-obrig="{% if exigir_certificado %}1{% endif %}">
                     <option value="">Selecione...</option>
@@ -53,25 +39,13 @@
                     <option value="FAIXA_TRABALHO" {% if item.criterio_resultado == 'FAIXA_TRABALHO' %}selected{% endif %}>Faixa de Trabalho</option>
                 </select>
             </div>
-            <div class="col-12 col-md-2 d-flex align-items-end pb-1">
+            <div class="col-12 col-md-3 d-flex align-items-end pb-1">
                 <div class="form-check form-switch mb-0">
                     <input class="form-check-input" type="checkbox" name="tem_selo_rbc" id="tem_selo_rbc_{{ item.id }}" {% if item.tem_selo_rbc %}checked{% endif %} onchange="histTogglePadroes({{ item.id }})">
                     <label class="form-check-label small fw-bold text-dark" for="tem_selo_rbc_{{ item.id }}">Selo RBC acreditado?</label>
                 </div>
             </div>
-            <div class="col-12" id="padroes_sec_{{ item.id }}" {% if item.tem_selo_rbc %}style="display:none"{% endif %}>
-                <label class="form-label small text-muted mb-0 fw-bold"><i class="bi bi-rulers text-primary"></i> Link dos padrões e equipamentos auxiliares (certificados){% if exigir_certificado %} <span class="text-danger">*</span>{% endif %}</label>
-                <div class="input-group input-group-sm">
-                    <span class="input-group-text bg-white"><i class="bi bi-globe2 text-muted"></i></span>
-                    <input type="text" name="link_padroes" id="input_link_padroes_{{ item.id }}" class="form-control" value="{{ item.link_padroes|default:'' }}" placeholder="https://drive.google.com/... (pasta ou arquivo com os padrões e auxiliares)">
-                    <button type="button" class="btn btn-outline-primary fw-semibold" onclick="const u = document.getElementById('input_link_padroes_{{ item.id }}').value.trim(); if(u){ window.open(u.startsWith('http') ? u : 'https://' + u, '_blank'); } else { alert('Por favor, digite um link primeiro.'); }" title="Abrir link em nova aba"><i class="bi bi-box-arrow-up-right"></i> Acessar</button>
-                </div>
-                {% if item.lista_padroes or item.lista_auxiliares %}
-                <div class="small text-muted mt-1">Registro antigo com {{ item.lista_padroes|length }} padrão(ões) e {{ item.lista_auxiliares|length }} auxiliar(es) cadastrados:
-                    {% for pd in item.lista_padroes %}{{ pd.nome }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if item.lista_auxiliares %} · aux.: {% for pd in item.lista_auxiliares %}{{ pd.nome }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</div>
-                {% endif %}
-            </div>
-            <div class="col-12">
+            <div class="col-12 col-md-5">
                 <label class="form-label small text-muted mb-0 fw-bold">Observações</label>
                 <textarea name="observacoes" class="form-control form-control-sm" rows="1" placeholder="Observações pertinentes à calibração...">{{ item.observacoes|default:'' }}</textarea>
             </div>
@@ -81,11 +55,18 @@
 
 <div class="card border-0 shadow-sm rounded-3" id="faixas_card_{{ item.id }}">
     <div class="card-body p-2 px-3">
-        <div class="d-flex justify-content-between align-items-center border-bottom pb-1 mb-2">
-            <h6 class="fw-bold text-dark mb-0 small"><i class="bi bi-table text-info me-1"></i> Faixas de Medição & Resultados</h6>
-            <small class="text-muted"><i class="bi bi-info-circle"></i> Preencha o <strong>Erro</strong> e <strong>Incerteza</strong> de cada faixa, ou marque <strong>Não atende</strong> quando o certificado não cobre a faixa de trabalho.</small>
-        </div>
-        <div class="table-responsive" style="max-height: 32vh; overflow-y: auto;">
+        <ul class="nav nav-tabs small mb-2" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link active py-1 px-3 fw-semibold" data-bs-toggle="tab" data-bs-target="#hist_tab_ei_{{ item.id }}" role="tab"><i class="bi bi-table text-info me-1"></i> Erro e incerteza <span class="badge bg-secondary ms-1" title="Faixas do certificado">{{ item.resultados_faixa.all|length }}</span></button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link py-1 px-3 fw-semibold" data-bs-toggle="tab" data-bs-target="#hist_tab_anx_{{ item.id }}" role="tab"><i class="bi bi-paperclip text-primary me-1"></i> Anexos e links{% if not item.certificado and not item.link_certificado %} <span class="badge bg-danger ms-1" title="Sem arquivo nem link do certificado">!</span>{% endif %}</button>
+            </li>
+        </ul>
+        <div class="tab-content">
+        <div class="tab-pane fade show active" id="hist_tab_ei_{{ item.id }}" role="tabpanel">
+        <div class="small text-muted mb-1"><i class="bi bi-info-circle"></i> Preencha o <strong>Erro</strong> e a <strong>Incerteza</strong> de cada faixa, ou marque <strong>Não atende</strong> quando o certificado não cobre a faixa de trabalho.</div>
+        <div class="table-responsive" style="max-height: 38vh; overflow-y: auto;">
             <table class="table table-sm table-bordered table-hover mb-0 text-center align-middle" style="font-size: 0.8rem;">
                 <thead class="table-light" style="position: sticky; top: 0; z-index: 1;">
                     <tr>
@@ -179,5 +160,37 @@
                 </tbody>
             </table>
         </div>
+        </div>{# fim da aba Erro e incerteza #}
+        <div class="tab-pane fade" id="hist_tab_anx_{{ item.id }}" role="tabpanel">
+            <div class="row g-2">
+            <div class="col-12 col-md-4">
+                <label class="form-label small text-muted mb-0 fw-bold">PDF do Certificado{% if item.certificado %} <a href="{% url 'visualizar_certificado' item.id %}" target="_blank" class="ms-1 fw-normal text-success" title="Já anexado — abrir visualização (enviar outro arquivo substitui)"><i class="bi bi-paperclip"></i> anexado (visualizar)</a>{% endif %}</label>
+                <input type="file" name="certificado" accept="application/pdf" class="form-control form-control-sm">
+            </div>
+            <div class="col-12 col-md-8">
+                <label class="form-label small text-muted mb-0 fw-bold"><i class="bi bi-link-45deg text-primary"></i> Link do Certificado (Drive, Dropbox, etc.)</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-globe2 text-muted"></i></span>
+                    <input type="url" name="link_certificado" id="input_link_cert_{{ item.id }}" class="form-control" value="{{ item.link_certificado|default:'' }}" placeholder="https://drive.google.com/... ou https://...">
+                    <button type="button" class="btn btn-outline-primary fw-semibold" onclick="const url = document.getElementById('input_link_cert_{{ item.id }}').value.trim(); if(url){ window.open(url.startsWith('http') ? url : 'https://' + url, '_blank'); } else { alert('Por favor, digite um link primeiro.'); }" title="Abrir link em nova aba">
+                        <i class="bi bi-box-arrow-up-right"></i> Acessar
+                    </button>
+                </div>
+            </div>
+            <div class="col-12" id="padroes_sec_{{ item.id }}" {% if item.tem_selo_rbc %}style="display:none"{% endif %}>
+                <label class="form-label small text-muted mb-0 fw-bold"><i class="bi bi-rulers text-primary"></i> Link dos padrões e equipamentos auxiliares (certificados){% if exigir_certificado %} <span class="text-danger">*</span>{% endif %}</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-globe2 text-muted"></i></span>
+                    <input type="text" name="link_padroes" id="input_link_padroes_{{ item.id }}" class="form-control" value="{{ item.link_padroes|default:'' }}" placeholder="https://drive.google.com/... (pasta ou arquivo com os padrões e auxiliares)">
+                    <button type="button" class="btn btn-outline-primary fw-semibold" onclick="const u = document.getElementById('input_link_padroes_{{ item.id }}').value.trim(); if(u){ window.open(u.startsWith('http') ? u : 'https://' + u, '_blank'); } else { alert('Por favor, digite um link primeiro.'); }" title="Abrir link em nova aba"><i class="bi bi-box-arrow-up-right"></i> Acessar</button>
+                </div>
+                {% if item.lista_padroes or item.lista_auxiliares %}
+                <div class="small text-muted mt-1">Registro antigo com {{ item.lista_padroes|length }} padrão(ões) e {{ item.lista_auxiliares|length }} auxiliar(es) cadastrados:
+                    {% for pd in item.lista_padroes %}{{ pd.nome }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if item.lista_auxiliares %} · aux.: {% for pd in item.lista_auxiliares %}{{ pd.nome }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</div>
+                {% endif %}
+            </div>
+            </div>
+        </div>{# fim da aba Anexos e links #}
+        </div>{# fim do tab-content #}
     </div>
 </div>

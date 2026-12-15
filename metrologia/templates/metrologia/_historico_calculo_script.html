@@ -259,3 +259,14 @@ document.addEventListener('change', function (ev) {
     prox.value = alvo.toISOString().slice(0, 10);
 });
 </script>
+<script>
+// Campo obrigatório dentro de uma aba escondida: abre a aba e repete a validação para o aviso aparecer
+document.addEventListener('invalid', function (e) {
+    var pane = e.target.closest && e.target.closest('.tab-pane');
+    if (!pane || pane.classList.contains('active') || !pane.id || !window.bootstrap) return;
+    var btn = document.querySelector('[data-bs-target="#' + pane.id + '"]');
+    if (!btn) return;
+    bootstrap.Tab.getOrCreateInstance(btn).show();
+    setTimeout(function () { if (e.target.reportValidity) e.target.reportValidity(); }, 250);
+}, true);
+</script>
