@@ -316,6 +316,11 @@
                 <button type="button" class="btn btn-danger btn-sm shadow-sm" data-bs-toggle="modal" data-bs-target="#modalNovaOcorrenciaDetalhe">
                     <i class="bi bi-exclamation-triangle me-1"></i> Nova Ocorrência
                 </button>
+                {% if can_carimbar_certificado and historicos %}
+                    <button type="button" class="btn btn-warning btn-sm shadow-sm" data-bs-toggle="modal" data-bs-target="#modalEscolherCertificado" title="Carimbo temporário, erros e incertezas de um certificado">
+                        <i class="bi bi-patch-check me-1"></i> Carimbar certificado
+                    </button>
+                {% endif %}
                 {% if can_registrar_historico %}
                     <button type="button" class="btn btn-primary btn-sm shadow-sm" data-bs-toggle="modal" data-bs-target="#modalPerguntaCertificado">
                         <i class="bi bi-plus-circle me-1"></i> Registrar novo histórico
@@ -337,7 +342,7 @@
                                     <th>Certificado</th>
                                     <th>Resultado</th>
                                     <th title="Anexos: certificado · padrões · auxiliares (vermelho = falta, âmbar = incompleto, verde = ok, cinza = opcional)">Anexos</th>
-                                    <th class="text-end" style="width:1%">Ações</th>
+                                    <th class="text-end">Ações</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -372,7 +377,6 @@
                                     </td>
                                     <td class="text-nowrap">{% include 'metrologia/_anexos_chips.html' with item=item %}</td>
                                     <td class="text-end text-nowrap">
-                                        {% if can_carimbar_certificado and not item.carimbo_fisico %}<button type="button" class="btn btn-sm btn-warning fw-semibold px-2 rounded-pill shadow-2xs me-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}" title="Carimbo temporário: anexa o PDF só nesta sessão, carimba e registra o link"><i class="bi bi-patch-check me-1"></i> Carimbar</button>{% endif %}
                                         <button type="button" class="btn btn-sm btn-info text-white fw-semibold px-3 rounded-pill shadow-2xs" data-bs-toggle="modal" data-bs-target="#modalVisualizarHistorico{{ item.id }}" title="Visualizar e editar registro">
                                             <i class="bi bi-eye me-1"></i> Visualizar
                                         </button>
@@ -1208,13 +1212,27 @@ document.addEventListener('DOMContentLoaded', function () {
     const el = document.getElementById('modalCarimboTemp');
     const frame = document.getElementById('carimboTempFrame');
     if (!el || !frame) return;
+    function abrirCarimbo(a) {
+        document.getElementById('carimboTempTitulo').textContent = a.dataset.titulo ? '· ' + a.dataset.titulo : '';
+        frame.src = a.dataset.url;
+        bootstrap.Modal.getOrCreateInstance(el).show();
+    }
     document.addEventListener('click', function (e) {
         const a = e.target.closest('.js-carimbo-temp');
         if (!a) return;
         e.preventDefault();
-        document.getElementById('carimboTempTitulo').textContent = a.dataset.titulo ? '· ' + a.dataset.titulo : '';
-        frame.src = a.dataset.url;
-        bootstrap.Modal.getOrCreateInstance(el).show();
+        const escolher = document.getElementById('modalEscolherCertificado');
+        if (escolher && escolher.contains(a)) {   // vem do seletor: fecha-o e abre o pop-up do certificado
+            escolher.addEventListener('hidden.bs.modal', function () { abrirCarimbo(a); }, {once: true});
+            bootstrap.Modal.getOrCreateInstance(escolher).hide();
+        } else { abrirCarimbo(a); }
+    });
+    document.addEventListener('input', function (e) {
+        if (e.target.id !== 'filtroCertificados') return;
+        const q = e.target.value.trim().toLowerCase();
+        document.querySelectorAll('#listaCertificados .js-escolher-linha').forEach(function (tr) {
+            tr.classList.toggle('d-none', q && tr.dataset.busca.toLowerCase().indexOf(q) < 0);
+        });
     });
     // Atualiza só o que mudou (cabeçalho, lateral, tabela de certificados e modais), mantendo rolagem e aba.
     async function atualizarTela() {
@@ -1581,6 +1599,36 @@ function toggleEditOcorrencia(id) {
 
 <!-- Modais de Visualização e Edição Rápida do Registro de Histórico de Calibração -->
 <div id="historico-modais">
+{% if can_carimbar_certificado and historicos %}
+<!-- Seletor: qual certificado tratar (carimbo temporário / erros e incertezas) -->
+<div class="modal fade" id="modalEscolherCertificado" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title"><i class="bi bi-patch-check me-2"></i>Qual certificado deseja tratar?</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="p-2 border-bottom"><input type="search" class="form-control form-control-sm" id="filtroCertificados" placeholder="Filtrar por número ou data..." autocomplete="off"></div>
+                <table class="table table-hover table-sm align-middle mb-0">
+                    <thead class="table-light"><tr><th>Data</th><th>Certificado</th><th>Resultado</th><th>Carimbo</th><th></th></tr></thead>
+                    <tbody id="listaCertificados">
+                    {% for item in historicos %}
+                        <tr class="js-escolher-linha" data-busca="{{ item.numero_certificado }} {{ item.data_calibracao|date:'d/m/Y' }}">
+                            <td class="fw-semibold">{{ item.data_calibracao|date:"d/m/Y" }}</td>
+                            <td>{{ item.numero_certificado|default:"S/N" }}</td>
+                            <td>{% if item.aguardando_certificado %}<span class="badge bg-secondary">Aguardando</span>{% elif item.resultado == 'APROVADO_SEM_CORRECAO' %}<span class="badge bg-success">Aprovado</span>{% elif item.resultado == 'APROVADO_COM_CORRECAO' %}<span class="badge bg-warning text-dark">Cond.</span>{% elif item.resultado == 'REPROVADO' %}<span class="badge bg-danger">Reprovado</span>{% else %}<span class="badge bg-secondary">-</span>{% endif %}</td>
+                            <td class="small">{% if item.carimbo_fisico %}<span class="text-success"><i class="bi bi-patch-check-fill"></i> Físico</span>{% elif item.certificado_carimbado %}<span class="text-success"><i class="bi bi-patch-check-fill"></i> Digital</span>{% else %}<span class="text-muted">Sem carimbo</span>{% endif %}</td>
+                            <td class="text-end"><button type="button" class="btn btn-sm btn-warning px-3 js-carimbo-temp" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}">Selecionar</button></td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% for item in historicos %}
 <div class="modal fade" id="modalVisualizarHistorico{{ item.id }}" tabindex="-1" aria-labelledby="modalVisualizarHistoricoLabel{{ item.id }}" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered">
