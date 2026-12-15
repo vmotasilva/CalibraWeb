@@ -129,7 +129,8 @@
           </form>
         </div>
       </div>
-      <div class="card shadow-sm border-info mt-3" id="tmpCard">
+      {% if modal %}
+      <div class="card shadow-sm border-info mt-0" id="tmpCard">
         <div class="card-header py-2 fw-bold small bg-info-subtle"><i class="bi bi-hourglass-split"></i> Anexo temporário (não salva)</div>
         <div class="card-body">
           <p class="small text-muted mb-2">1) Anexe o PDF (fica só nesta tela). 2) Clique no PDF para posicionar e gere o carimbado. 3) Salve o arquivo baixado na pasta/Drive. 4) Cole aqui o link para registrar. O sistema não guarda o PDF.</p>
@@ -149,6 +150,7 @@
           <div id="tmpMsg" class="small text-danger mt-1"></div>
         </div>
       </div>
+      {% endif %}
       {% elif modal %}
       <div class="alert alert-info small">Este certificado já tem carimbo físico aplicado; o carimbo digital não é necessário.</div>
       {% endif %}
