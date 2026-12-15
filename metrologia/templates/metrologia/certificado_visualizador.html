@@ -454,7 +454,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const r = await fetch("{% url 'carimbo_temporario_salvar_link' historico.id %}", {method: 'POST', body: fd, headers: {'X-CSRFToken': csrf()}});
         const j = await r.json().catch(function () { return {}; });
         if (!r.ok || !j.ok) throw new Error(j.erro || ('Falha ' + r.status));
-        if (MODAL && window.parent !== window) window.parent.location.reload(); else location.reload();
+        if (MODAL && window.parent !== window) window.parent.postMessage({tipo: 'carimbo-link-salvo'}, location.origin); else location.reload();
       } catch (e) { msg(e.message); this.disabled = false; }
     });
     window.__tmpPosicionou = function () {

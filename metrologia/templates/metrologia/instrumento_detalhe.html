@@ -337,7 +337,7 @@
                                     <th>Certificado</th>
                                     <th>Resultado</th>
                                     <th title="Anexos: certificado · padrões · auxiliares (vermelho = falta, âmbar = incompleto, verde = ok, cinza = opcional)">Anexos</th>
-                                    <th class="text-end">Ações</th>
+                                    <th class="text-end" style="width:1%">Ações</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -372,7 +372,7 @@
                                     </td>
                                     <td class="text-nowrap">{% include 'metrologia/_anexos_chips.html' with item=item %}</td>
                                     <td class="text-end text-nowrap">
-                                        {% if can_carimbar_certificado and not item.carimbo_fisico %}<button type="button" class="btn btn-sm btn-warning fw-semibold px-3 rounded-pill shadow-2xs me-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}" title="Carimbo temporário: anexa o PDF só nesta sessão, carimba e registra o link"><i class="bi bi-patch-check me-1"></i> Carimbar</button>{% endif %}
+                                        {% if can_carimbar_certificado and not item.carimbo_fisico %}<button type="button" class="btn btn-sm btn-warning fw-semibold px-2 rounded-pill shadow-2xs me-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}" title="Carimbo temporário: anexa o PDF só nesta sessão, carimba e registra o link"><i class="bi bi-patch-check me-1"></i> Carimbar</button>{% endif %}
                                         <button type="button" class="btn btn-sm btn-info text-white fw-semibold px-3 rounded-pill shadow-2xs" data-bs-toggle="modal" data-bs-target="#modalVisualizarHistorico{{ item.id }}" title="Visualizar e editar registro">
                                             <i class="bi bi-eye me-1"></i> Visualizar
                                         </button>
@@ -1216,9 +1216,36 @@ document.addEventListener('DOMContentLoaded', function () {
         frame.src = a.dataset.url;
         bootstrap.Modal.getOrCreateInstance(el).show();
     });
+    // Atualiza só o que mudou (cabeçalho, lateral, tabela de certificados e modais), mantendo rolagem e aba.
+    async function atualizarTela() {
+        try {
+            const r = await fetch(location.href, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            if (!r.ok) throw new Error();
+            const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+            ['instrumento-cabecalho', 'instrumento-lateral', 'calib', 'historico-modais'].forEach(function (id) {
+                const novo = doc.getElementById(id), atual = document.getElementById(id);
+                if (novo && atual) atual.innerHTML = novo.innerHTML;
+            });
+            if (window.iniciarAnexos) window.iniciarAnexos();
+        } catch (e) { location.reload(); }
+    }
+    function aviso(texto) {
+        const d = document.createElement('div');
+        d.className = 'alert alert-success shadow position-fixed py-2 px-3 small';
+        d.style.cssText = 'top:80px;right:20px;z-index:2000;';
+        d.innerHTML = '<i class="bi bi-check-circle me-1"></i>' + texto;
+        document.body.appendChild(d);
+        setTimeout(function () { d.remove(); }, 3500);
+    }
     el.addEventListener('hidden.bs.modal', function () {
         frame.src = 'about:blank';
-        if (el.dataset.sujo === '1') location.reload();   // erros/incertezas gravados no pop-up: atualiza a tela
+        if (el.dataset.sujo === '1') { el.dataset.sujo = ''; atualizarTela().then(function () { aviso('Registro atualizado.'); }); }
+    });
+    // O pop-up avisa quando o link do certificado foi salvo: fecha e atualiza a tela sem recarregar
+    window.addEventListener('message', function (e) {
+        if (e.origin !== location.origin || !e.data || e.data.tipo !== 'carimbo-link-salvo') return;
+        el.dataset.sujo = '1';
+        bootstrap.Modal.getOrCreateInstance(el).hide();
     });
 });
 </script>
@@ -1553,6 +1580,7 @@ function toggleEditOcorrencia(id) {
 </div>
 
 <!-- Modais de Visualização e Edição Rápida do Registro de Histórico de Calibração -->
+<div id="historico-modais">
 {% for item in historicos %}
 <div class="modal fade" id="modalVisualizarHistorico{{ item.id }}" tabindex="-1" aria-labelledby="modalVisualizarHistoricoLabel{{ item.id }}" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered">
@@ -1603,6 +1631,7 @@ function toggleEditOcorrencia(id) {
     </div>
 </div>
 {% endfor %}
+</div>
 
 <script>
 // Anexo rápido de certificado: botão de clipe ou arrastar o PDF sobre a linha; envia automaticamente.
@@ -1615,6 +1644,7 @@ function toggleEditOcorrencia(id) {
         form.querySelector('.js-anexo-btn').disabled = true;
         form.submit();
     }
+    function iniciarAnexos() {
     document.querySelectorAll('.js-anexo-form').forEach(function (form) {
         var input = form.querySelector('.js-anexo-input');
         form.querySelector('.js-anexo-btn').addEventListener('click', function () { input.click(); });
@@ -1633,6 +1663,9 @@ function toggleEditOcorrencia(id) {
             enviar(form, f);
         });
     });
+    }
+    window.iniciarAnexos = iniciarAnexos;
+    iniciarAnexos();
 })();
 </script>
 {% include 'metrologia/_historico_calculo_script.html' %}
