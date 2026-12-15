@@ -1232,6 +1232,30 @@ document.addEventListener('DOMContentLoaded', function () {
         const f = document.getElementById('filtroCertificados'); if (f) f.value = '';
         document.querySelectorAll('#listaCertificados .js-escolher-linha').forEach(function (tr) { tr.classList.remove('d-none'); });
     });
+    // Registro de calibração (modal de edição): grava como está preenchido e segue para o pop-up de carimbo
+    document.addEventListener('click', async function (e) {
+        const b = e.target.closest('.js-salvar-carimbar');
+        if (!b) return;
+        e.preventDefault();
+        const form = b.closest('form'), modalEdicao = b.closest('.modal');
+        if (!form.reportValidity()) return;
+        const rotulo = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Salvando...';
+        try {
+            const r = await fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            const j = await r.json().catch(function () { return {}; });
+            if (!r.ok || !j.ok) throw new Error(j.erro || ('Falha ' + r.status));
+            const alvo = {dataset: {url: b.dataset.url, titulo: b.dataset.titulo}};
+            modalEdicao.addEventListener('hidden.bs.modal', function () {
+                abrirCarimbo(alvo);
+                el.dataset.sujo = '';
+                atualizarTela();   // a tela ao fundo já reflete o que foi gravado
+            }, {once: true});
+            bootstrap.Modal.getOrCreateInstance(modalEdicao).hide();
+        } catch (err) {
+            alert(err.message);
+            b.disabled = false; b.innerHTML = rotulo;
+        }
+    });
     document.addEventListener('input', function (e) {
         if (e.target.id !== 'filtroCertificados') return;
         const q = e.target.value.trim().toLowerCase();
@@ -1670,6 +1694,11 @@ function toggleEditOcorrencia(id) {
                     {% endif %}
                 </div>
                 {% if can_editar_historico %}
+                    {% if can_carimbar_certificado %}
+                    <button type="button" class="btn btn-warning btn-sm rounded-pill px-3 fw-bold shadow-sm me-2 js-salvar-carimbar" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}" title="Grava o registro como está preenchido e abre o pop-up de carimbo com esses dados">
+                        <i class="bi bi-patch-check me-1"></i> Salvar e carimbar
+                    </button>
+                    {% endif %}
                     <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold shadow-sm">
                         <i class="bi bi-check2-circle me-1"></i> Salvar Alterações
                     </button>

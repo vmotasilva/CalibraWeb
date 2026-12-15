@@ -2081,12 +2081,18 @@ def salvar_edicao_historico_modal_view(request, historico_id):
     """Atualiza o histórico e as medições por faixa diretamente pelo modal pop-up."""
     hist = get_object_or_404(HistoricoCalibracao, id=historico_id)
     inst = hist.instrumento
+    ajax = request.headers.get('x-requested-with') == 'XMLHttpRequest'  # "Salvar e carimbar": responde JSON
     if request.method == 'POST':
         try:
             aplicar_edicao_historico_modal(request, hist)
+            if ajax:
+                hist.refresh_from_db()
+                return JsonResponse({'ok': True, 'historico_id': hist.id, 'resultado': hist.get_resultado_display()})
             messages.success(request, f"✓ Certificado / Histórico {hist.numero_certificado} atualizado com sucesso!")
         except Exception as e:
             logger.error(f"Erro ao salvar edição do histórico {historico_id}: {e}")
+            if ajax:
+                return JsonResponse({'ok': False, 'erro': f'Erro ao atualizar histórico: {e}'}, status=400)
             messages.error(request, f"Erro ao atualizar histórico: {e}")
     return redirect('detalhe_instrumento', instrumento_id=inst.id if inst else 1)
 
