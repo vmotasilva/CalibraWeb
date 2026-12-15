@@ -40,6 +40,17 @@ TIPOS = {
     'anexo_certificado': ('Anexo do certificado (sem arquivo nem link)', 'calibracao', 'url'),
 }
 
+# Visão "por campo": erro e incerteza aparecem juntos numa só lista (uma linha por faixa, com os
+# dois campos). Os tipos 'erro' e 'incerteza' continuam existindo para a planilha e a visão por categoria.
+COMBINADO = 'erro_incerteza'
+TIPOS_TELA = dict(TIPOS, **{COMBINADO: ('Erro e incerteza (absolutos) do certificado', 'resultado', 'combinado')})
+
+
+def cartoes_tela(incluir_inativos=False, so_ultima=True):
+    """[(chave, rótulo, qtd)] dos cartões da visão por campo (erro e incerteza juntos)."""
+    return [(k, v[0], queryset(k, incluir_inativos, so_ultima).count())
+            for k, v in TIPOS_TELA.items() if k not in ('erro', 'incerteza')]
+
 
 class ErroPreenchimento(ValueError):
     pass
@@ -61,7 +72,7 @@ def _calibracoes(incluir_inativos, so_ultima):
 
 def queryset(tipo, incluir_inativos=False, so_ultima=True):
     """Registros com o campo vazio, mais recentes primeiro nas calibrações."""
-    if tipo not in TIPOS:
+    if tipo not in TIPOS_TELA:
         raise ErroPreenchimento('Campo desconhecido.')
     if tipo == 'aplicacao_unidade':
         # equipamento com mais de uma unidade: uma aplicação para cada unidade (1 faixa por par)
@@ -110,10 +121,12 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
         rej = ResultadoFaixaCalibracao.objects.filter(historico=OuterRef('pk'), rejeitada=True)
         return (cal.filter(criterio_resultado='').annotate(tem_ok=Exists(ok), tem_rej=Exists(rej))
                 .exclude(tem_ok=False, tem_rej=True).order_by('instrumento__tag', '-data_calibracao'))
-    campo = 'erro' if tipo == 'erro' else 'incerteza'
+    if tipo == COMBINADO:
+        falta = Q(erro__isnull=True) | Q(incerteza__isnull=True)
+    else:
+        falta = Q(**{f"{'erro' if tipo == 'erro' else 'incerteza'}__isnull": True})
     return (ResultadoFaixaCalibracao.objects
-            .filter(historico__in=cal.exclude(criterio_resultado='FAIXA_TRABALHO'), rejeitada=False,
-                    **{f'{campo}__isnull': True})
+            .filter(falta, historico__in=cal.exclude(criterio_resultado='FAIXA_TRABALHO'), rejeitada=False)
             .select_related('historico__instrumento', 'faixa__unidade')
             .order_by('historico__instrumento__tag', '-historico__data_calibracao', 'valor_minimo'))
 
@@ -124,7 +137,7 @@ def contagens(incluir_inativos=False, so_ultima=True):
 
 def descrever(tipo, obj):
     """(código, descrição, valor atual) para exibir a linha."""
-    nivel = TIPOS[tipo][1]
+    nivel = TIPOS_TELA[tipo][1]
     if nivel == 'instrumento':
         return obj.tag, obj.descricao, ''
     if tipo == 'aplicacao_unidade':
@@ -148,7 +161,7 @@ def certificado_url(tipo, obj):
     """Endereço para visualizar o certificado da calibração da linha (arquivo no sistema ou link
     externo); '' quando a pendência não é de calibração ou não há certificado."""
     from django.urls import reverse
-    nivel = TIPOS[tipo][1]
+    nivel = TIPOS_TELA[tipo][1]
     if nivel == 'calibracao':
         h = obj
     elif nivel in ('resultado', 'padrao'):
@@ -163,7 +176,7 @@ def certificado_url(tipo, obj):
 def pasta_categoria_url(tipo, obj):
     """Link da pasta padrão (Drive) da categoria do instrumento da linha, quando cadastrado em
     Categorias; '' caso contrário. É só um atalho: não substitui o link direto do certificado."""
-    nivel = TIPOS[tipo][1]
+    nivel = TIPOS_TELA[tipo][1]
     if nivel == 'calibracao':
         inst = obj.instrumento
     elif nivel in ('resultado', 'padrao'):
@@ -287,7 +300,7 @@ def salvar(tipo, pk, valor):
     return True
 
 
-TIPOS_NAO_ATENDE = ('erro', 'incerteza')
+TIPOS_NAO_ATENDE = ('erro', 'incerteza', COMBINADO)
 
 
 def marcar_nao_atende(tipo, pks, justificativa, resultado_encontrado='', tipo_rejeicao='RESTRICAO'):

@@ -160,7 +160,7 @@
             {% endif %}
             <div class="table-responsive">
                 <table class="table table-sm align-middle">
-                    <thead><tr>{% if permite_nao_atende %}<th style="width:30px"><input type="checkbox" class="form-check-input" onclick="document.querySelectorAll('input[name=sel]').forEach(c=>c.checked=this.checked)" title="Selecionar todas desta página"></th>{% endif %}<th style="width:110px">Código</th><th>Registro</th><th style="width:320px">{{ rotulo }}</th></tr></thead>
+                    <thead><tr>{% if permite_nao_atende %}<th style="width:30px"><input type="checkbox" class="form-check-input" onclick="document.querySelectorAll('input[name=sel]').forEach(c=>c.checked=this.checked)" title="Selecionar todas desta página"></th>{% endif %}<th style="width:110px">Código</th><th>Registro</th><th style="width:{% if campo == 'combinado' %}440{% else %}320{% endif %}px">{{ rotulo }}</th></tr></thead>
                     <tbody>
                     {% for l in linhas %}
                     <tr>
@@ -168,7 +168,12 @@
                         <td><strong>{{ l.codigo }}</strong></td>
                         <td class="small">{{ l.descricao }}{% if l.cert_url %}<a href="{{ l.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}</td>
                         <td>
-                            {% if campo == 'escolha' %}
+                            {% if campo == 'combinado' %}
+                            <div class="d-flex gap-2">
+                                <div class="flex-fill">{% if l.falta_erro %}<input name="ve_{{ l.pk }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Erro">{% else %}<span class="small text-muted">Erro já preenchido</span>{% endif %}</div>
+                                <div class="flex-fill">{% if l.falta_incerteza %}<input name="vi_{{ l.pk }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Incerteza">{% else %}<span class="small text-muted">Incerteza já preenchida</span>{% endif %}</div>
+                            </div>
+                            {% elif campo == 'escolha' %}
                             <select name="v_{{ l.pk }}" class="form-select form-select-sm"><option value="">—</option>
                                 {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
                             {% else %}
@@ -207,7 +212,7 @@ function abrirCertPopup(url) {
 /* Salvar preenchidos: envia UMA linha por vez (evita estourar o limite de tamanho da requisição)
    e mostra o progresso num pop-up. */
 (function () {
-    var PREFIXO = /^(v|f|c|cf)_/;
+    var PREFIXO = /^(v|f|c|cf|ve|vi)_/;
     function rotulo(tr, chave) {
         var cel = tr ? tr.querySelectorAll('td') : [];
         var txt = [];

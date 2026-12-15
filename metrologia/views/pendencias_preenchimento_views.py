@@ -82,13 +82,16 @@ def pendencias_preenchimento_view(request):
         filtro = f"&tag={request.POST['tag']}" if request.POST.get('tag') else ''
         return redirect(f"{reverse('metrologia:pendencias_preenchimento')}?tipo={tipo}&{qs_url}{filtro}")
 
-    if request.method == 'POST' and tipo in svc.TIPOS:
+    if request.method == 'POST' and tipo in svc.TIPOS_TELA:
         gravados, erros = 0, []
         for chave, valor in request.POST.items():
-            if not chave.startswith('v_'):
+            campo_salvar, pk_txt = tipo, chave[2:]
+            if tipo == svc.COMBINADO and chave[:3] in ('ve_', 'vi_'):  # erro e incerteza na mesma linha
+                campo_salvar, pk_txt = ('erro' if chave[1] == 'e' else 'incerteza'), chave[3:]
+            elif not chave.startswith('v_'):
                 continue
             try:
-                gravados += svc.salvar(tipo, int(chave[2:]), valor)
+                gravados += svc.salvar(campo_salvar, int(pk_txt), valor)
             except svc.ErroPreenchimento as exc:
                 erros.append(str(exc))
             except (ValueError, LookupError) as exc:
@@ -112,13 +115,12 @@ def pendencias_preenchimento_view(request):
         return redirect(f"{reverse('metrologia:pendencias_preenchimento')}?tipo={tipo}&{qs_url}"
                         f"&page={request.POST.get('page', 1)}")
 
-    contagem = svc.contagens(inativos, so_ultima)
-    cartoes = [{'chave': k, 'rotulo': v[0], 'qtd': contagem[k]} for k, v in svc.TIPOS.items()]
+    cartoes = [{'chave': k, 'rotulo': r, 'qtd': q} for k, r, q in svc.cartoes_tela(inativos, so_ultima)]
     ctx = {'tag': '', 'permite_nao_atende': False, 'cartoes': cartoes, 'tipo': tipo, 'inativos': inativos, 'so_ultima': so_ultima,
-           'qs_url': qs_url, 'total': sum(contagem.values())}
+           'qs_url': qs_url, 'total': sum(c['qtd'] for c in cartoes)}
 
-    if tipo in svc.TIPOS:
-        rotulo, _, campo = svc.TIPOS[tipo]
+    if tipo in svc.TIPOS_TELA:
+        rotulo, _, campo = svc.TIPOS_TELA[tipo]
         qs = svc.queryset(tipo, inativos, so_ultima)
         tag = (request.GET.get('tag') or '').strip()
         if tag and tipo in svc.TIPOS_NAO_ATENDE:
@@ -131,6 +133,7 @@ def pendencias_preenchimento_view(request):
             'rotulo': rotulo, 'campo': campo, 'pagina': pagina,
             'linhas': [dict(zip(('codigo', 'descricao', 'atual'), svc.descrever(tipo, o)), pk=o.pk,
                             cert_url=svc.certificado_url(tipo, o),
+                            falta_erro=getattr(o, 'erro', 0) is None, falta_incerteza=getattr(o, 'incerteza', 0) is None,
                             pasta_url=svc.pasta_categoria_url(tipo, o),
                             sugestoes=svc.sugestoes_anexo(o) if tipo == 'anexo_padrao' else [])
                        for o in pagina],
