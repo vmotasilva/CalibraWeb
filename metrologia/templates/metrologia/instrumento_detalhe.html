@@ -347,7 +347,6 @@
                                     <td>
                                         {% if item.link_certificado or item.certificado or item.certificado_carimbado or item.link_certificado_efetivo.0 %}
                                         <span class="fw-semibold text-dark me-1">{{ item.numero_certificado }}</span>
-                                        {% if can_carimbar_certificado and not item.carimbo_fisico %}<a href="#" class="text-warning-emphasis text-decoration-none me-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}" title="Carimbo temporário (anexa o PDF só nesta sessão, carimba e registra o link)"><i class="bi bi-patch-check"></i><span class="badge bg-warning-subtle text-warning-emphasis ms-1">Carimbar</span></a>{% endif %}
                                         <span class="text-nowrap">
                                             {% if item.link_certificado %}<a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none me-1" title="Link específico do arquivo"><i class="bi bi-link-45deg"></i><span class="badge bg-primary-subtle text-primary-emphasis ms-1">Arquivo</span></a>{% elif item.link_certificado_efetivo.1 == 'categoria' %}<a href="{{ item.link_certificado_efetivo.0 }}" target="_blank" rel="noopener noreferrer" class="text-secondary text-decoration-none me-1" title="Link geral da pasta da categoria (sem link específico do arquivo)"><i class="bi bi-folder2-open"></i><span class="badge bg-secondary-subtle text-secondary-emphasis ms-1">Pasta</span></a>{% endif %}
                                             {% if item.certificado or item.certificado_carimbado %}
@@ -373,6 +372,7 @@
                                     </td>
                                     <td class="text-nowrap">{% include 'metrologia/_anexos_chips.html' with item=item %}</td>
                                     <td class="text-end text-nowrap">
+                                        {% if can_carimbar_certificado and not item.carimbo_fisico %}<button type="button" class="btn btn-sm btn-warning fw-semibold px-3 rounded-pill shadow-2xs me-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}" title="Carimbo temporário: anexa o PDF só nesta sessão, carimba e registra o link"><i class="bi bi-patch-check me-1"></i> Carimbar</button>{% endif %}
                                         <button type="button" class="btn btn-sm btn-info text-white fw-semibold px-3 rounded-pill shadow-2xs" data-bs-toggle="modal" data-bs-target="#modalVisualizarHistorico{{ item.id }}" title="Visualizar e editar registro">
                                             <i class="bi bi-eye me-1"></i> Visualizar
                                         </button>
