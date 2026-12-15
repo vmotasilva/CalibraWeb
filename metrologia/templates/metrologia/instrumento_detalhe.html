@@ -1216,7 +1216,10 @@ document.addEventListener('DOMContentLoaded', function () {
         frame.src = a.dataset.url;
         bootstrap.Modal.getOrCreateInstance(el).show();
     });
-    el.addEventListener('hidden.bs.modal', function () { frame.src = 'about:blank'; });
+    el.addEventListener('hidden.bs.modal', function () {
+        frame.src = 'about:blank';
+        if (el.dataset.sujo === '1') location.reload();   // erros/incertezas gravados no pop-up: atualiza a tela
+    });
 });
 </script>
 

@@ -43,6 +43,16 @@
       </div>
       {% endif %}
 
+      {% if modal and pode_carimbar %}
+      <div class="card shadow-sm mb-3">
+        <div class="card-header py-2 fw-bold small"><i class="bi bi-rulers"></i> Erros e incertezas</div>
+        <div class="card-body">
+          <p class="small text-muted mb-2">Confira ou preencha o erro (E) e a incerteza (U) absolutos de cada faixa do certificado.</p>
+          <button type="button" class="btn btn-outline-primary btn-sm w-100" id="btnErrosIncertezas"><i class="bi bi-table"></i> Verificar / preencher valores</button>
+        </div>
+      </div>
+      {% endif %}
+
       {% if pode_carimbar %}
       {% if not modal %}
       <div class="card shadow-sm mb-3" id="rotacaoCard">
@@ -160,6 +170,79 @@
     </div>
   </div>
 </div>
+
+{% if modal and pode_carimbar %}
+<div class="modal fade" id="modalErrosIncertezas" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title"><i class="bi bi-rulers me-2"></i>Erros e incertezas · Certificado {{ historico.numero_certificado }}</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted mb-2">Valores absolutos, na unidade da faixa (use vírgula ou ponto). Campo vazio não altera o que já está gravado. Ao gravar, EME e resultado de cada faixa são recalculados.</p>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Faixa</th><th style="width:130px">Erro (E)</th><th style="width:130px">Incerteza (U)</th><th class="text-end">EMA</th><th class="text-end">EME</th><th>Resultado</th></tr></thead>
+            <tbody id="eiCorpo"><tr><td colspan="6" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr></tbody>
+          </table>
+        </div>
+        <div id="eiMsg" class="small mt-2"></div>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Fechar</button>
+        <button type="button" class="btn btn-success btn-sm" id="eiSalvar"><i class="bi bi-save"></i> Gravar valores</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const btn = document.getElementById('btnErrosIncertezas'), el = document.getElementById('modalErrosIncertezas');
+  if (!btn || !el) return;
+  const URL_EI = "{% url 'erros_incertezas_certificado' historico.id %}";
+  const corpo = document.getElementById('eiCorpo'), msg = document.getElementById('eiMsg');
+  const csrf = function () { return document.querySelector('#carimboForm [name=csrfmiddlewaretoken]').value; };
+  const esc = function (t) { const d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; };
+  const fmt = function (v) { return v == null ? '-' : esc(v); };
+  function desenhar(linhas) {
+    if (!linhas.length) { corpo.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">Este certificado não tem faixas registradas.</td></tr>'; return; }
+    corpo.innerHTML = linhas.map(function (l) {
+      if (l.rejeitada) return '<tr class="table-light"><td>' + esc(l.faixa) + '</td><td colspan="5" class="text-muted small">Faixa não atendida pelo certificado (não exige erro e incerteza).</td></tr>';
+      const falta = function (v) { return v == null ? ' is-invalid' : ''; };
+      return '<tr><td class="text-nowrap">' + esc(l.faixa) + '</td>' +
+        '<td><input class="form-control form-control-sm' + falta(l.erro) + '" inputmode="decimal" name="ve_' + l.id + '" value="' + esc(l.erro || '') + '" placeholder="pendente"></td>' +
+        '<td><input class="form-control form-control-sm' + falta(l.incerteza) + '" inputmode="decimal" name="vi_' + l.id + '" value="' + esc(l.incerteza || '') + '" placeholder="pendente"></td>' +
+        '<td class="text-end">' + fmt(l.ema) + '</td><td class="text-end">' + fmt(l.eme) + '</td><td class="small">' + esc(l.resultado) + '</td></tr>';
+    }).join('');
+  }
+  async function carregar() {
+    msg.textContent = '';
+    corpo.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
+    try {
+      const r = await fetch(URL_EI, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+      const j = await r.json(); if (!r.ok) throw new Error();
+      desenhar(j.linhas);
+    } catch (e) { corpo.innerHTML = '<tr><td colspan="6" class="text-danger py-3">Não foi possível carregar as faixas.</td></tr>'; }
+  }
+  btn.addEventListener('click', function () { bootstrap.Modal.getOrCreateInstance(el).show(); carregar(); });
+  document.getElementById('eiSalvar').addEventListener('click', async function () {
+    const b = this; b.disabled = true; msg.className = 'small mt-2'; msg.textContent = '';
+    const fd = new FormData();
+    corpo.querySelectorAll('input[name]').forEach(function (i) { fd.append(i.name, i.value); });
+    try {
+      const r = await fetch(URL_EI, {method: 'POST', body: fd, headers: {'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest'}});
+      const j = await r.json();
+      desenhar(j.linhas || []);
+      if (j.erros && j.erros.length) { msg.className = 'small mt-2 text-danger'; msg.textContent = j.erros.join(' '); }
+      else { msg.className = 'small mt-2 text-success'; msg.textContent = j.gravados ? j.gravados + ' valor(es) gravado(s); EME e resultado recalculados.' : 'Nada alterado (campos vazios).'; }
+      if (j.gravados) { try { window.parent.document.getElementById('modalCarimboTemp').dataset.sujo = '1'; } catch (_) {} }
+    } catch (e) { msg.className = 'small mt-2 text-danger'; msg.textContent = 'Falha ao gravar.'; }
+    b.disabled = false;
+  });
+});
+</script>
+{% endif %}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>

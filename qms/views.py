@@ -962,6 +962,53 @@ def carimbo_temporario_salvar_link_view(request, historico_id):
     return JsonResponse({'ok': True})
 
 
+def _linhas_erro_incerteza(historico):
+    """Uma linha por faixa do certificado, com erro, incerteza e o que deles resulta."""
+    linhas = []
+    for rf in historico.resultados_faixa.all().order_by('valor_minimo', 'pk'):
+        unidade = ''
+        if rf.faixa_id:
+            try:
+                unidade = rf.faixa.unidade.nome
+            except Exception:
+                unidade = ''
+        linhas.append({
+            'id': rf.pk,
+            'faixa': f"{rf.valor_minimo:.4f} a {rf.valor_maximo:.4f} {unidade}".strip(),
+            'rejeitada': rf.rejeitada,
+            'tolerancia': None if rf.tolerancia is None else str(rf.tolerancia),
+            'erro': None if rf.erro is None else str(rf.erro),
+            'incerteza': None if rf.incerteza is None else str(rf.incerteza),
+            'ema': None if rf.ema is None else str(rf.ema),
+            'eme': None if rf.eme is None else str(rf.eme),
+            'resultado': rf.get_resultado_display(),
+        })
+    return linhas
+
+
+@login_required
+def erros_incertezas_certificado_view(request, historico_id):
+    """Pop-up de conferência/preenchimento do erro e da incerteza (absolutos) de cada faixa do certificado.
+    GET devolve as faixas; POST (ve_<id>, vi_<id>) grava com as mesmas regras da tela de pendências
+    (campo vazio = não altera) e recalcula EME e resultado da faixa."""
+    from metrologia.services import pendencias_preenchimento_service as svc
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    if request.method == 'POST':
+        gravados, erros = 0, []
+        ids = set(historico.resultados_faixa.values_list('pk', flat=True))
+        for chave, valor in request.POST.items():
+            if chave[:3] not in ('ve_', 'vi_') or not chave[3:].isdigit() or int(chave[3:]) not in ids:
+                continue
+            try:
+                gravados += svc.salvar('erro' if chave[1] == 'e' else 'incerteza', int(chave[3:]), valor)
+            except svc.ErroPreenchimento as exc:
+                erros.append(str(exc))
+        historico.refresh_from_db()
+        return JsonResponse({'ok': not erros, 'gravados': gravados, 'erros': erros[:10],
+                             'linhas': _linhas_erro_incerteza(historico)}, status=400 if erros and not gravados else 200)
+    return JsonResponse({'ok': True, 'linhas': _linhas_erro_incerteza(historico)})
+
+
 @login_required
 def apagar_pdf_certificado_view(request, historico_id):
     """Apaga do sistema os PDFs do certificado (original e carimbado) deste registro.
