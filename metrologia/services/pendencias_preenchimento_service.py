@@ -359,6 +359,12 @@ _CAMINHO_CATEGORIA = {'instrumento': 'categoria_id', 'faixa': 'instrumento__cate
                       'padrao': 'historico__instrumento__categoria_id'}
 
 
+def valor_atual(obj, campo):
+    """Valor já gravado (erro/incerteza) como texto para preencher o campo; '' se vazio."""
+    v = getattr(obj, campo, None)
+    return '' if v is None else format(v.normalize(), 'f')
+
+
 def _tipos_visao():
     """Tipos exibidos nas telas: erro e incerteza viram um só (combinado)."""
     return {k: v for k, v in TIPOS_TELA.items() if k not in ('erro', 'incerteza')}
@@ -392,7 +398,7 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
                 'data': hist.data_calibracao if hist else None,
                 'tipo': tipo, 'rotulo': rotulo, 'ordem_tipo': n, 'pk': o.pk, 'campo': campo,
                 'registro': '' if nivel == 'instrumento' else desc,
-                'falta_erro': getattr(o, 'erro', 0) is None, 'falta_incerteza': getattr(o, 'incerteza', 0) is None,
+                'erro_atual': valor_atual(o, 'erro'), 'incerteza_atual': valor_atual(o, 'incerteza'),
                 'cert_url': certificado_url(tipo, o),
                 'sugestoes': sugestoes_anexo(o) if tipo == 'anexo_padrao' else []})
     return itens

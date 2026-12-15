@@ -86,8 +86,8 @@
                     <td style="width:420px">
                         {% if l.item.campo == 'combinado' %}
                         <div class="d-flex gap-2">
-                            <div class="flex-fill">{% if l.item.falta_erro %}<input name="c_erro_{{ l.item.pk }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Erro">{% else %}<span class="small text-muted">Erro já preenchido</span>{% endif %}</div>
-                            <div class="flex-fill">{% if l.item.falta_incerteza %}<input name="c_incerteza_{{ l.item.pk }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Incerteza">{% else %}<span class="small text-muted">Incerteza já preenchida</span>{% endif %}</div>
+                            <div class="flex-fill"><input name="c_erro_{{ l.item.pk }}" value="{{ l.item.erro_atual }}" data-orig="{{ l.item.erro_atual }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Erro"></div>
+                            <div class="flex-fill"><input name="c_incerteza_{{ l.item.pk }}" value="{{ l.item.incerteza_atual }}" data-orig="{{ l.item.incerteza_atual }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Incerteza"></div>
                         </div>
                         {% elif l.item.campo == 'escolha' %}
                         <select name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-select form-select-sm"><option value="">—</option>
@@ -175,8 +175,8 @@
                         <td>
                             {% if campo == 'combinado' %}
                             <div class="d-flex gap-2">
-                                <div class="flex-fill">{% if l.falta_erro %}<input name="ve_{{ l.pk }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Erro">{% else %}<span class="small text-muted">Erro já preenchido</span>{% endif %}</div>
-                                <div class="flex-fill">{% if l.falta_incerteza %}<input name="vi_{{ l.pk }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Incerteza">{% else %}<span class="small text-muted">Incerteza já preenchida</span>{% endif %}</div>
+                                <div class="flex-fill"><input name="ve_{{ l.pk }}" value="{{ l.erro_atual }}" data-orig="{{ l.erro_atual }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Erro"></div>
+                                <div class="flex-fill"><input name="vi_{{ l.pk }}" value="{{ l.incerteza_atual }}" data-orig="{{ l.incerteza_atual }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Incerteza"></div>
                             </div>
                             {% elif campo == 'escolha' %}
                             <select name="v_{{ l.pk }}" class="form-select form-select-sm"><option value="">—</option>
@@ -233,6 +233,7 @@ function abrirCertPopup(url) {
             if (!el.name || !PREFIXO.test(el.name) || el.disabled) return;
             var temArquivo = el.type === 'file';
             if (temArquivo ? !el.files.length : !String(el.value).trim()) return;
+            if (el.dataset.orig !== undefined && el.value === el.dataset.orig) return;  // valor já gravado, sem alteração
             var chave = el.name.replace(PREFIXO, '');
             if (!linhas[chave]) { linhas[chave] = {chave: chave, campos: [], tr: el.closest('tr'), bytes: 0}; ordem.push(chave); }
             linhas[chave].campos.push(el);
