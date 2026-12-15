@@ -1913,6 +1913,13 @@ def aplicar_edicao_historico_modal(request, hist):
             for arq in request.FILES.getlist(f'evidencias_{rf.id}'):
                 EvidenciaRejeicao.objects.create(historico=hist, resultado_faixa=rf, arquivo=arq, nome=arq.name[:255])
 
+    recalcular_resultado_historico(hist)
+    return hist
+
+
+def recalcular_resultado_historico(hist):
+    """Resultado do certificado a partir das faixas: faixa não atendida com tipo "reprovação" reprova
+    tudo; senão vale o pior resultado entre as faixas que atendem."""
     resultados_list = list(hist.resultados_faixa.filter(rejeitada=False).values_list('resultado', flat=True))
     reprovacao_por_faixa = hist.resultados_faixa.filter(rejeitada=True, tipo_rejeicao='REPROVACAO').exists()
     if reprovacao_por_faixa:

@@ -966,7 +966,7 @@ def carimbo_temporario_salvar_link_view(request, historico_id):
 
 
 def _linhas_erro_incerteza(historico):
-    """Uma linha por faixa do certificado, com erro, incerteza e o que deles resulta."""
+    """Uma linha por faixa do certificado: erro, incerteza, o que resulta deles e o "não atende"."""
     linhas = []
     for rf in historico.resultados_faixa.all().order_by('valor_minimo', 'pk'):
         unidade = ''
@@ -975,15 +975,18 @@ def _linhas_erro_incerteza(historico):
                 unidade = rf.faixa.unidade.nome
             except Exception:
                 unidade = ''
+        txt = lambda v: None if v is None else str(v)
         linhas.append({
             'id': rf.pk,
             'faixa': f"{rf.valor_minimo:.4f} a {rf.valor_maximo:.4f} {unidade}".strip(),
+            'faixa_curta': f"{rf.valor_minimo.normalize():f} a {rf.valor_maximo.normalize():f} {unidade}".strip(),
             'rejeitada': rf.rejeitada,
-            'tolerancia': None if rf.tolerancia is None else str(rf.tolerancia),
-            'erro': None if rf.erro is None else str(rf.erro),
-            'incerteza': None if rf.incerteza is None else str(rf.incerteza),
-            'ema': None if rf.ema is None else str(rf.ema),
-            'eme': None if rf.eme is None else str(rf.eme),
+            'tipo_rejeicao': rf.tipo_rejeicao or 'RESTRICAO',
+            'resultado_encontrado': rf.resultado_encontrado,
+            'justificativa': rf.justificativa_rejeicao,
+            'evidencias': [{'nome': ev.nome or ev.arquivo.name, 'url': ev.arquivo.url} for ev in rf.evidencias.all()],
+            'tolerancia': txt(rf.tolerancia), 'erro': txt(rf.erro), 'incerteza': txt(rf.incerteza),
+            'ema': txt(rf.ema), 'eme': txt(rf.eme),
             'resultado': rf.get_resultado_display(),
         })
     return linhas
@@ -991,25 +994,65 @@ def _linhas_erro_incerteza(historico):
 
 @login_required
 def erros_incertezas_certificado_view(request, historico_id):
-    """Pop-up de conferência/preenchimento do erro e da incerteza (absolutos) de cada faixa do certificado.
-    GET devolve as faixas; POST (ve_<id>, vi_<id>) grava com as mesmas regras da tela de pendências
-    (campo vazio = não altera) e recalcula EME e resultado da faixa."""
+    """Pop-up de conferência/preenchimento do erro, da incerteza e do "não atende" de cada faixa.
+    GET devolve as faixas. POST: ve_<id>/vi_<id> gravam erro e incerteza com as regras da tela de
+    pendências (vazio = não altera); com rej_ok=1 vale também o "não atende" (rej_<id>, tipo_<id>,
+    enc_<id>, just_<id>, evid_<id>), como no formulário completo do registro."""
+    from metrologia.models import EvidenciaRejeicao
     from metrologia.services import pendencias_preenchimento_service as svc
+    from metrologia.views.views import recalcular_resultado_historico
     historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
     if request.method == 'POST':
         gravados, erros = 0, []
-        ids = set(historico.resultados_faixa.values_list('pk', flat=True))
+        faixas = {rf.pk: rf for rf in historico.resultados_faixa.all()}
         for chave, valor in request.POST.items():
-            if chave[:3] not in ('ve_', 'vi_') or not chave[3:].isdigit() or int(chave[3:]) not in ids:
+            if chave[:3] not in ('ve_', 'vi_') or not chave[3:].isdigit() or int(chave[3:]) not in faixas:
                 continue
             try:
                 gravados += svc.salvar('erro' if chave[1] == 'e' else 'incerteza', int(chave[3:]), valor)
             except svc.ErroPreenchimento as exc:
                 erros.append(str(exc))
+        if request.POST.get('rej_ok') == '1':
+            for pk, rf in faixas.items():
+                rf.refresh_from_db()
+                marcada = f'rej_{pk}' in request.POST
+                rotulo = f"{rf.valor_minimo.normalize():f} a {rf.valor_maximo.normalize():f}"
+                if marcada:
+                    just = (request.POST.get(f'just_{pk}') or '').strip()
+                    if not just:
+                        erros.append(f'Faixa {rotulo}: informe a justificativa para marcar "não atende".')
+                        continue
+                    tipo = request.POST.get(f'tipo_{pk}', '')
+                    novos = dict(rejeitada=True, tipo_rejeicao=tipo if tipo in ('RESTRICAO', 'REPROVACAO') else 'RESTRICAO',
+                                 justificativa_rejeicao=just,
+                                 resultado_encontrado=(request.POST.get(f'enc_{pk}') or '').strip()[:300])
+                    arquivos, invalido = request.FILES.getlist(f'evid_{pk}'), False
+                    for arq in arquivos:
+                        if not arq.name.lower().endswith(svc.EXT_UPLOAD) or arq.size > svc.MAX_UPLOAD_MB * 1024 * 1024:
+                            erros.append(f'Faixa {rotulo}: evidência "{arq.name}" deve ser PDF/PNG/JPG de até {svc.MAX_UPLOAD_MB} MB.')
+                            invalido = True
+                    if invalido:
+                        continue
+                else:
+                    novos, arquivos = dict(rejeitada=False, tipo_rejeicao='RESTRICAO', justificativa_rejeicao='',
+                                           resultado_encontrado=''), []
+                    if not rf.rejeitada:
+                        continue
+                if any(getattr(rf, k) != v for k, v in novos.items()) or arquivos:
+                    for k, v in novos.items():
+                        setattr(rf, k, v)
+                    rf.save()  # recalcula EMA, EME e resultado da faixa
+                    if not marcada:
+                        rf.evidencias.all().delete()
+                    for arq in arquivos:
+                        EvidenciaRejeicao.objects.create(historico=historico, resultado_faixa=rf, arquivo=arq, nome=arq.name[:255])
+                    gravados += 1
         historico.refresh_from_db()
+        recalcular_resultado_historico(historico)
         return JsonResponse({'ok': not erros, 'gravados': gravados, 'erros': erros[:10],
+                             'resultado': historico.get_resultado_display(), 'resultado_codigo': historico.resultado,
                              'linhas': _linhas_erro_incerteza(historico)}, status=400 if erros and not gravados else 200)
-    return JsonResponse({'ok': True, 'linhas': _linhas_erro_incerteza(historico)})
+    return JsonResponse({'ok': True, 'resultado': historico.get_resultado_display(), 'linhas': _linhas_erro_incerteza(historico)})
 
 
 @login_required

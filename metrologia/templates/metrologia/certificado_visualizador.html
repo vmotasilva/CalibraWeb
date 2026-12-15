@@ -49,7 +49,7 @@
       <div class="card shadow-sm" id="tmpCard">
         <div class="card-body p-3">
           <div class="d-flex align-items-center gap-2 mb-3">
-            <span class="badge {% if historico.resultado == 'REPROVADO' %}bg-danger{% elif historico.resultado == 'APROVADO_COM_CORRECAO' %}bg-warning text-dark{% else %}bg-success{% endif %}">{{ historico.get_resultado_display }}</span>
+            <span id="badgeResultado" class="badge {% if historico.resultado == 'REPROVADO' %}bg-danger{% elif historico.resultado == 'APROVADO_COM_CORRECAO' %}bg-warning text-dark{% else %}bg-success{% endif %}">{{ historico.get_resultado_display }}</span>
             <button type="button" class="btn btn-outline-primary btn-sm ms-auto" id="btnErrosIncertezas" title="Conferir ou preencher o erro (E) e a incerteza (U) de cada faixa"><i class="bi bi-table"></i> Erros e incertezas</button>
           </div>
           {% if historico.carimbo_fisico %}
@@ -185,18 +185,18 @@
 
 {% if modal and pode_carimbar %}
 <div class="modal fade" id="modalErrosIncertezas" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header py-2">
         <h6 class="modal-title"><i class="bi bi-rulers me-2"></i>Erros e incertezas · Certificado {{ historico.numero_certificado }}</h6>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
       </div>
       <div class="modal-body">
-        <p class="small text-muted mb-2">Valores absolutos, na unidade da faixa (use vírgula ou ponto). Campo vazio não altera o que já está gravado. Ao gravar, EME e resultado de cada faixa são recalculados.</p>
+        <p class="small text-muted mb-2">Erro e incerteza absolutos, na unidade da faixa (vírgula ou ponto); campo vazio não altera o gravado. Marque <strong>Não atende</strong> quando o certificado não cobre a faixa de trabalho. Ao gravar, EME e resultado são recalculados.</p>
         <div class="table-responsive">
           <table class="table table-sm align-middle mb-0">
-            <thead><tr><th>Faixa</th><th style="width:130px">Erro (E)</th><th style="width:130px">Incerteza (U)</th><th class="text-end">EMA</th><th class="text-end">EME</th><th>Resultado</th></tr></thead>
-            <tbody id="eiCorpo"><tr><td colspan="6" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr></tbody>
+            <thead><tr><th>Faixa</th><th style="width:130px">Erro (E)</th><th style="width:130px">Incerteza (U)</th><th class="text-end">EME</th><th class="text-end">EMA</th><th>Resultado</th><th class="text-center text-danger">Não atende</th></tr></thead>
+            <tbody id="eiCorpo"><tr><td colspan="7" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr></tbody>
           </table>
         </div>
         <div id="eiMsg" class="small mt-2"></div>
@@ -218,34 +218,65 @@ document.addEventListener('DOMContentLoaded', function () {
   const esc = function (t) { const d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; };
   const fmt = function (v) { return v == null ? '-' : esc(v); };
   function desenhar(linhas) {
-    if (!linhas.length) { corpo.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">Este certificado não tem faixas registradas.</td></tr>'; return; }
+    if (!linhas.length) { corpo.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3">Este certificado não tem faixas registradas.</td></tr>'; return; }
     corpo.innerHTML = linhas.map(function (l) {
-      if (l.rejeitada) return '<tr class="table-light"><td>' + esc(l.faixa) + '</td><td colspan="5" class="text-muted small">Faixa não atendida pelo certificado (não exige erro e incerteza).</td></tr>';
-      const falta = function (v) { return v == null ? ' is-invalid' : ''; };
-      return '<tr><td class="text-nowrap">' + esc(l.faixa) + '</td>' +
+      const falta = function (v) { return (v == null && !l.rejeitada) ? ' is-invalid' : ''; };
+      const rej = l.rejeitada ? ' class="table-danger"' : '';
+      let html = '<tr' + rej + ' data-id="' + l.id + '"><td class="text-nowrap fw-semibold">' + esc(l.faixa_curta) + '</td>' +
         '<td><input class="form-control form-control-sm' + falta(l.erro) + '" inputmode="decimal" name="ve_' + l.id + '" value="' + esc(l.erro || '') + '" placeholder="pendente"></td>' +
         '<td><input class="form-control form-control-sm' + falta(l.incerteza) + '" inputmode="decimal" name="vi_' + l.id + '" value="' + esc(l.incerteza || '') + '" placeholder="pendente"></td>' +
-        '<td class="text-end">' + fmt(l.ema) + '</td><td class="text-end">' + fmt(l.eme) + '</td><td class="small">' + esc(l.resultado) + '</td></tr>';
+        '<td class="text-end">' + fmt(l.eme) + '</td><td class="text-end">' + fmt(l.ema) + '</td><td class="small">' + esc(l.resultado) + '</td>' +
+        '<td class="text-center"><input type="checkbox" class="form-check-input ei-rej" name="rej_' + l.id + '"' + (l.rejeitada ? ' checked' : '') + ' title="O certificado não cobre esta faixa de trabalho"></td></tr>';
+      html += '<tr class="ei-det' + (l.rejeitada ? ' table-danger' : ' d-none') + '" data-det="' + l.id + '"><td colspan="7">' +
+        '<div class="mb-2 small"><strong>Consequência:</strong> ' +
+        '<label class="ms-2"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="RESTRICAO"' + (l.tipo_rejeicao !== 'REPROVACAO' ? ' checked' : '') + '> <strong>Restrição</strong> — impede o uso apenas nesta faixa de atuação</label>' +
+        '<label class="ms-3"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="REPROVACAO"' + (l.tipo_rejeicao === 'REPROVACAO' ? ' checked' : '') + '> <strong class="text-danger">Reprovação</strong> — impede o uso do instrumento e reprova o certificado</label></div>' +
+        '<div class="row g-2"><div class="col-md-4"><label class="form-label small fw-bold mb-0">Faixa solicitada: ' + esc(l.faixa_curta) + ' — resultado encontrado no certificado</label>' +
+        '<input class="form-control form-control-sm" name="enc_' + l.id + '" maxlength="300" value="' + esc(l.resultado_encontrado || '') + '"></div>' +
+        '<div class="col-md-5"><label class="form-label small fw-bold mb-0">Justificativa <span class="text-danger">*</span></label>' +
+        '<textarea class="form-control form-control-sm" rows="2" name="just_' + l.id + '">' + esc(l.justificativa || '') + '</textarea></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold mb-0"><i class="bi bi-paperclip"></i> Evidências</label>' +
+        '<input type="file" class="form-control form-control-sm" name="evid_' + l.id + '" multiple accept=".pdf,.png,.jpg,.jpeg">' +
+        (l.evidencias.length ? '<div class="small mt-1">' + l.evidencias.map(function (e) { return '<a href="' + esc(e.url) + '" target="_blank" rel="noopener">' + esc(e.nome) + '</a>'; }).join('<br>') + '</div>' : '') +
+        '</div></div></td></tr>';
+      return html;
     }).join('');
   }
+  corpo.addEventListener('change', function (e) {
+    if (!e.target.classList.contains('ei-rej')) return;
+    const tr = e.target.closest('tr'), det = corpo.querySelector('tr[data-det="' + tr.dataset.id + '"]');
+    tr.classList.toggle('table-danger', e.target.checked);
+    det.classList.toggle('d-none', !e.target.checked); det.classList.toggle('table-danger', e.target.checked);
+  });
   async function carregar() {
     msg.textContent = '';
-    corpo.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
+    corpo.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
     try {
       const r = await fetch(URL_EI, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
       const j = await r.json(); if (!r.ok) throw new Error();
       desenhar(j.linhas);
-    } catch (e) { corpo.innerHTML = '<tr><td colspan="6" class="text-danger py-3">Não foi possível carregar as faixas.</td></tr>'; }
+    } catch (e) { corpo.innerHTML = '<tr><td colspan="7" class="text-danger py-3">Não foi possível carregar as faixas.</td></tr>'; }
   }
   btn.addEventListener('click', function () { bootstrap.Modal.getOrCreateInstance(el).show(); carregar(); });
   document.getElementById('eiSalvar').addEventListener('click', async function () {
     const b = this; b.disabled = true; msg.className = 'small mt-2'; msg.textContent = '';
     const fd = new FormData();
-    corpo.querySelectorAll('input[name]').forEach(function (i) { fd.append(i.name, i.value); });
+    fd.append('rej_ok', '1');
+    corpo.querySelectorAll('input[name], textarea[name]').forEach(function (i) {
+      if (i.type === 'file') { Array.prototype.forEach.call(i.files, function (f) { fd.append(i.name, f); }); }
+      else if (i.type === 'checkbox') { if (i.checked) fd.append(i.name, 'on'); }
+      else if (i.type === 'radio') { if (i.checked) fd.append(i.name, i.value); }
+      else { fd.append(i.name, i.value); }
+    });
     try {
       const r = await fetch(URL_EI, {method: 'POST', body: fd, headers: {'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest'}});
       const j = await r.json();
       desenhar(j.linhas || []);
+      const bd = document.getElementById('badgeResultado');
+      if (bd && j.resultado) {
+        bd.textContent = j.resultado;
+        bd.className = 'badge ' + (j.resultado_codigo === 'REPROVADO' ? 'bg-danger' : j.resultado_codigo === 'APROVADO_COM_CORRECAO' ? 'bg-warning text-dark' : 'bg-success');
+      }
       if (j.erros && j.erros.length) { msg.className = 'small mt-2 text-danger'; msg.textContent = j.erros.join(' '); }
       else { msg.className = 'small mt-2 text-success'; msg.textContent = j.gravados ? j.gravados + ' valor(es) gravado(s); EME e resultado recalculados.' : 'Nada alterado (campos vazios).'; }
       if (j.gravados) { try { window.parent.document.getElementById('modalCarimboTemp').dataset.sujo = '1'; } catch (_) {} }
