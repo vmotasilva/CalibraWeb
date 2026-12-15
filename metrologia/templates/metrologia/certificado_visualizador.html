@@ -67,7 +67,7 @@
               <div class="col-5"><label class="form-label small text-muted mb-0">Data</label>
                 <input type="date" name="data_validacao" id="data_validacao" class="form-control form-control-sm" required></div>
               <div class="col-7"><label class="form-label small text-muted mb-0">Validador</label>
-                <input type="text" name="nome_validador" class="form-control form-control-sm" required value="{{ historico.responsavel|default:user.get_full_name|default:user.username }}"></div>
+                <input type="text" name="nome_validador" class="form-control form-control-sm" required value="{{ user.get_full_name|default:user.username }}"></div>
             </div>
           </form>
           <label class="form-label small text-muted mb-0">PDF do certificado <span class="text-muted">(não é salvo no sistema)</span></label>
@@ -172,7 +172,7 @@
             <div class="mb-2"><label class="form-label small fw-bold mb-0">Data</label>
               <input type="date" name="data_validacao" id="data_validacao" class="form-control form-control-sm" required></div>
             <div class="mb-2"><label class="form-label small fw-bold mb-0">Validador</label>
-              <input type="text" name="nome_validador" class="form-control form-control-sm" required value="{{ historico.responsavel|default:user.get_full_name|default:user.username }}"></div>
+              <input type="text" name="nome_validador" class="form-control form-control-sm" required value="{{ user.get_full_name|default:user.username }}"></div>
             {% if not modal %}<button type="submit" id="btnCarimbo" class="btn btn-warning btn-sm w-100" disabled><i class="bi bi-patch-check"></i> Aplicar carimbo (clique no PDF primeiro)</button>{% endif %}
           </form>
         </div>
