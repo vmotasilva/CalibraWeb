@@ -7,7 +7,7 @@
 <div class="container-fluid py-3">
   {% if modal %}
   <div class="d-flex align-items-center gap-2 mb-2">
-    <h6 class="mb-0"><i class="bi bi-stamp text-info"></i> Carimbo temporário · Certificado {{ historico.numero_certificado }} <span class="text-muted fw-normal">· {{ instrumento.tag }} - {{ instrumento.descricao }}</span></h6>
+    <h6 class="mb-0"><i class="bi bi-patch-check text-info"></i> Carimbo temporário · Certificado {{ historico.numero_certificado }} <span class="text-muted fw-normal">· {{ instrumento.tag }} - {{ instrumento.descricao }}</span></h6>
   </div>
   {% else %}
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -107,7 +107,7 @@
       {% endif %}
       {% if not historico.carimbo_fisico %}
       <div class="card shadow-sm border-warning{% if modal %} mb-3{% endif %}">
-        <div class="card-header py-2 fw-bold small bg-warning-subtle"><i class="bi bi-stamp"></i> Carimbo de validação</div>
+        <div class="card-header py-2 fw-bold small bg-warning-subtle"><i class="bi bi-patch-check"></i> Carimbo de validação</div>
         <div class="card-body">
           {% if not modal %}<p class="small text-muted mb-2">Clique no ponto do PDF onde o carimbo deve ficar. O PDF carimbado substitui o anexo atual. Para refazer o carimbo, anexe o PDF original novamente.</p>{% endif %}
           <form method="post" action="{% url 'aplicar_carimbo_certificado' historico.id %}" id="carimboForm">
@@ -125,7 +125,7 @@
               <input type="date" name="data_validacao" id="data_validacao" class="form-control form-control-sm" required></div>
             <div class="mb-2"><label class="form-label small fw-bold mb-0">Validador</label>
               <input type="text" name="nome_validador" class="form-control form-control-sm" required value="{{ historico.responsavel|default:user.get_full_name|default:user.username }}"></div>
-            {% if not modal %}<button type="submit" id="btnCarimbo" class="btn btn-warning btn-sm w-100" disabled><i class="bi bi-stamp"></i> Aplicar carimbo (clique no PDF primeiro)</button>{% endif %}
+            {% if not modal %}<button type="submit" id="btnCarimbo" class="btn btn-warning btn-sm w-100" disabled><i class="bi bi-patch-check"></i> Aplicar carimbo (clique no PDF primeiro)</button>{% endif %}
           </form>
         </div>
       </div>
@@ -136,7 +136,7 @@
           <p class="small text-muted mb-2">1) Anexe o PDF (fica só nesta tela). 2) Clique no PDF para posicionar e gere o carimbado. 3) Salve o arquivo baixado na pasta/Drive. 4) Cole aqui o link para registrar. O sistema não guarda o PDF.</p>
           <input type="file" id="tmpArquivo" accept="application/pdf" class="form-control form-control-sm mb-2">
           <div id="tmpPasso1" class="d-none">
-            <button type="button" id="btnTmpGerar" class="btn btn-info btn-sm w-100 mb-1" disabled><i class="bi bi-stamp"></i> Gerar PDF carimbado (clique no PDF primeiro)</button>
+            <button type="button" id="btnTmpGerar" class="btn btn-info btn-sm w-100 mb-1" disabled><i class="bi bi-patch-check"></i> Gerar PDF carimbado (clique no PDF primeiro)</button>
           </div>
           <div id="tmpPasso2" class="d-none">
             <div class="alert alert-success py-1 small mb-2"><i class="bi bi-check-circle"></i> PDF carimbado gerado e baixado. Salve-o na pasta ou no Drive e cole o link abaixo.</div>
@@ -193,7 +193,7 @@
     document.getElementById('carimbo_pdf_height').value = h;
     if (modoTemp) { if (window.__tmpPosicionou) window.__tmpPosicionou(); return; }
     const b = document.getElementById('btnCarimbo');
-    b.disabled = false; b.innerHTML = '<i class="bi bi-stamp"></i> Aplicar carimbo (página ' + pagina + ')';
+    b.disabled = false; b.innerHTML = '<i class="bi bi-patch-check"></i> Aplicar carimbo (página ' + pagina + ')';
   }
 
   function temRotacao() { return Object.keys(rot).some(function (k) { return rot[k] % 360 !== 0; }); }
@@ -214,8 +214,8 @@
     if (Object.keys(f).length && marca) { marca.remove(); marca = null; }
     const bc = document.getElementById('btnCarimbo');
     if (bc) {
-      if (Object.keys(f).length) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-stamp"></i> Salve a rotação antes de carimbar'; }
-      else { bc.disabled = true; bc.innerHTML = '<i class="bi bi-stamp"></i> Aplicar carimbo (clique no PDF primeiro)'; }
+      if (Object.keys(f).length) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-patch-check"></i> Salve a rotação antes de carimbar'; }
+      else { bc.disabled = true; bc.innerHTML = '<i class="bi bi-patch-check"></i> Aplicar carimbo (clique no PDF primeiro)'; }
     }
   }
   async function girar(item, graus) {
@@ -291,11 +291,11 @@
       if (!/pdf$/i.test(f.name) && f.type !== 'application/pdf') { msg('Escolha um arquivo PDF.'); tmpInput.value = ''; return; }
       tmpArquivo = f; tmpBlob = null; modoTemp = true;
       const rc = $('rotacaoCard'); if (rc) rc.classList.add('d-none');
-      const bc = $('btnCarimbo'); if (bc) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-stamp"></i> Use o painel de anexo temporário'; }
+      const bc = $('btnCarimbo'); if (bc) { bc.disabled = true; bc.innerHTML = '<i class="bi bi-patch-check"></i> Use o painel de anexo temporário'; }
       const buf = await f.arrayBuffer();
       await carregar({data: new Uint8Array(buf)});
       $('btnTmpGerar').disabled = true;
-      $('btnTmpGerar').innerHTML = '<i class="bi bi-stamp"></i> Gerar PDF carimbado (clique no PDF primeiro)';
+      $('btnTmpGerar').innerHTML = '<i class="bi bi-patch-check"></i> Gerar PDF carimbado (clique no PDF primeiro)';
       mostrar(true, false, true);
     });
     $('btnTmpDescartar').addEventListener('click', function () { location.reload(); });
@@ -333,7 +333,7 @@
     });
     window.__tmpPosicionou = function () {
       if (!modoTemp || tmpBlob) return;
-      const b = $('btnTmpGerar'); b.disabled = false; b.innerHTML = '<i class="bi bi-stamp"></i> Gerar PDF carimbado';
+      const b = $('btnTmpGerar'); b.disabled = false; b.innerHTML = '<i class="bi bi-patch-check"></i> Gerar PDF carimbado';
     };
   }
 })();

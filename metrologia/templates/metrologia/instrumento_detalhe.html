@@ -347,7 +347,7 @@
                                     <td>
                                         {% if item.link_certificado or item.certificado or item.certificado_carimbado or item.link_certificado_efetivo.0 %}
                                         <span class="fw-semibold text-dark me-1">{{ item.numero_certificado }}</span>
-                                        {% if can_carimbar_certificado and not item.carimbo_fisico %}<a href="#" class="text-warning-emphasis text-decoration-none me-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}" title="Carimbo temporário (anexa o PDF só nesta sessão, carimba e registra o link)"><i class="bi bi-stamp"></i></a>{% endif %}
+                                        {% if can_carimbar_certificado and not item.carimbo_fisico %}<a href="#" class="text-warning-emphasis text-decoration-none me-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}" title="Carimbo temporário (anexa o PDF só nesta sessão, carimba e registra o link)"><i class="bi bi-patch-check"></i><span class="badge bg-warning-subtle text-warning-emphasis ms-1">Carimbar</span></a>{% endif %}
                                         <span class="text-nowrap">
                                             {% if item.link_certificado %}<a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none me-1" title="Link específico do arquivo"><i class="bi bi-link-45deg"></i><span class="badge bg-primary-subtle text-primary-emphasis ms-1">Arquivo</span></a>{% elif item.link_certificado_efetivo.1 == 'categoria' %}<a href="{{ item.link_certificado_efetivo.0 }}" target="_blank" rel="noopener noreferrer" class="text-secondary text-decoration-none me-1" title="Link geral da pasta da categoria (sem link específico do arquivo)"><i class="bi bi-folder2-open"></i><span class="badge bg-secondary-subtle text-secondary-emphasis ms-1">Pasta</span></a>{% endif %}
                                             {% if item.certificado or item.certificado_carimbado %}
@@ -1194,7 +1194,7 @@
     <div class="modal-dialog modal-fullscreen-lg-down modal-xl modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg">
             <div class="modal-header py-2">
-                <h6 class="modal-title"><i class="bi bi-stamp me-2"></i>Carimbo temporário <span id="carimboTempTitulo" class="text-muted fw-normal"></span></h6>
+                <h6 class="modal-title"><i class="bi bi-patch-check me-2"></i>Carimbo temporário <span id="carimboTempTitulo" class="text-muted fw-normal"></span></h6>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
             <div class="modal-body p-0">
