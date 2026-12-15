@@ -83,8 +83,13 @@
                     <td class="small" style="padding-left: {{ l.nivel }}rem; width:12%">{% if 'tag' not in ordem %}<strong>{{ l.item.tag }}</strong>{% endif %}</td>
                     <td class="small" style="width:26%">{% if 'tipo' not in ordem %}{{ l.item.rotulo }}{% endif %}</td>
                     <td class="small text-muted">{{ l.item.registro }}{% if l.item.cert_url %}<a href="{{ l.item.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}</td>
-                    <td style="width:300px">
-                        {% if l.item.campo == 'escolha' %}
+                    <td style="width:420px">
+                        {% if l.item.campo == 'combinado' %}
+                        <div class="d-flex gap-2">
+                            <div class="flex-fill">{% if l.item.falta_erro %}<input name="c_erro_{{ l.item.pk }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Erro">{% else %}<span class="small text-muted">Erro já preenchido</span>{% endif %}</div>
+                            <div class="flex-fill">{% if l.item.falta_incerteza %}<input name="c_incerteza_{{ l.item.pk }}" class="form-control form-control-sm" inputmode="decimal" placeholder="Incerteza">{% else %}<span class="small text-muted">Incerteza já preenchida</span>{% endif %}</div>
+                        </div>
+                        {% elif l.item.campo == 'escolha' %}
                         <select name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-select form-select-sm"><option value="">—</option>
                             {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
                         {% else %}

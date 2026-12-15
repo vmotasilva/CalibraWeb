@@ -359,10 +359,15 @@ _CAMINHO_CATEGORIA = {'instrumento': 'categoria_id', 'faixa': 'instrumento__cate
                       'padrao': 'historico__instrumento__categoria_id'}
 
 
+def _tipos_visao():
+    """Tipos exibidos nas telas: erro e incerteza viram um só (combinado)."""
+    return {k: v for k, v in TIPOS_TELA.items() if k not in ('erro', 'incerteza')}
+
+
 def contagens_por_categoria(incluir_inativos=False, so_ultima=True):
     """{categoria_id ou None: total de pendências}."""
     total = {}
-    for tipo, (_, nivel, _) in TIPOS.items():
+    for tipo, (_, nivel, _) in _tipos_visao().items():
         for cat in queryset(tipo, incluir_inativos, so_ultima).values_list(_CAMINHO_CATEGORIA[nivel], flat=True):
             total[cat] = total.get(cat, 0) + 1
     return total
@@ -375,7 +380,7 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
     cadastro), ``tipo``/``rotulo``/``ordem_tipo``, ``pk``, ``campo`` e ``registro``.
     """
     itens = []
-    for n, (tipo, (rotulo, nivel, campo)) in enumerate(TIPOS.items()):
+    for n, (tipo, (rotulo, nivel, campo)) in enumerate(_tipos_visao().items()):
         qs = _filtrar(queryset(tipo, incluir_inativos, so_ultima), nivel, categoria)
         for o in qs:
             tag, desc, _ = descrever(tipo, o)
@@ -387,6 +392,7 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
                 'data': hist.data_calibracao if hist else None,
                 'tipo': tipo, 'rotulo': rotulo, 'ordem_tipo': n, 'pk': o.pk, 'campo': campo,
                 'registro': '' if nivel == 'instrumento' else desc,
+                'falta_erro': getattr(o, 'erro', 0) is None, 'falta_incerteza': getattr(o, 'incerteza', 0) is None,
                 'cert_url': certificado_url(tipo, o),
                 'sugestoes': sugestoes_anexo(o) if tipo == 'anexo_padrao' else []})
     return itens
