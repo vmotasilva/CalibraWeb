@@ -55,7 +55,7 @@
           {% if historico.carimbo_fisico %}
           <div class="alert alert-info small mb-0">Carimbo físico já aplicado; o carimbo digital não é necessário.</div>
           {% else %}
-          <form id="carimboForm" onsubmit="return false" class="mb-3">
+          <form id="carimboForm" onsubmit="return false" class="mb-3" autocomplete="off">
             {% csrf_token %}
             <input type="hidden" name="resultado" value="{{ historico.resultado }}">
             <input type="hidden" name="carimbo_x" id="carimbo_x" value="0">
@@ -67,7 +67,7 @@
               <div class="col-5"><label class="form-label small text-muted mb-0">Data</label>
                 <input type="date" name="data_validacao" id="data_validacao" class="form-control form-control-sm" required></div>
               <div class="col-7"><label class="form-label small text-muted mb-0">Validador</label>
-                <input type="text" name="nome_validador" class="form-control form-control-sm" required value="{{ user.get_full_name|default:user.username }}"></div>
+                <input type="text" name="nome_validador" autocomplete="off" class="form-control form-control-sm" required value="{{ user.get_full_name|default:user.username }}"></div>
             </div>
           </form>
           <label class="form-label small text-muted mb-0">PDF do certificado <span class="text-muted">(não é salvo no sistema)</span></label>
@@ -81,7 +81,7 @@
               <a id="tmpBaixar" class="btn btn-outline-success btn-sm flex-fill" download="{{ historico.nome_arquivo_certificado }}"><i class="bi bi-download"></i> Baixar</a>
               {% if historico.instrumento.categoria.link_pasta_certificados %}<a href="{{ historico.instrumento.categoria.link_pasta_certificados }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm flex-fill"><i class="bi bi-folder2-open"></i> Pasta</a>{% endif %}
             </div>
-            <input type="url" id="tmpLink" class="form-control form-control-sm mb-1" maxlength="2000" placeholder="Link do arquivo salvo (https://...)" value="{{ historico.link_certificado|default:'' }}">
+            <input type="url" id="tmpLink" name="link_arquivo_sem_autofill" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" data-lpignore="true" class="form-control form-control-sm mb-1" maxlength="2000" placeholder="Link do arquivo salvo (https://...)" value="{{ historico.link_certificado|default:'' }}">
             <button type="button" id="btnTmpSalvarLink" class="btn btn-success btn-sm w-100"><i class="bi bi-link-45deg"></i> Salvar link no registro</button>
             <div class="form-text">Sem link do arquivo, vale o da pasta da categoria.</div>
           </div>
@@ -223,8 +223,8 @@ document.addEventListener('DOMContentLoaded', function () {
       const falta = function (v) { return (v == null && !l.rejeitada) ? ' is-invalid' : ''; };
       const rej = l.rejeitada ? ' class="table-danger"' : '';
       let html = '<tr' + rej + ' data-id="' + l.id + '"><td class="text-nowrap fw-semibold">' + esc(l.faixa_curta) + '</td>' +
-        '<td><input class="form-control form-control-sm' + falta(l.erro) + '" inputmode="decimal" name="ve_' + l.id + '" value="' + esc(l.erro || '') + '" placeholder="pendente"></td>' +
-        '<td><input class="form-control form-control-sm' + falta(l.incerteza) + '" inputmode="decimal" name="vi_' + l.id + '" value="' + esc(l.incerteza || '') + '" placeholder="pendente"></td>' +
+        '<td><input class="form-control form-control-sm' + falta(l.erro) + '" inputmode="decimal" autocomplete="off" name="ve_' + l.id + '" value="' + esc(l.erro || '') + '" placeholder="pendente"></td>' +
+        '<td><input class="form-control form-control-sm' + falta(l.incerteza) + '" inputmode="decimal" autocomplete="off" name="vi_' + l.id + '" value="' + esc(l.incerteza || '') + '" placeholder="pendente"></td>' +
         '<td class="text-end">' + fmt(l.eme) + '</td><td class="text-end">' + fmt(l.ema) + '</td><td class="small">' + esc(l.resultado) + '</td>' +
         '<td class="text-center"><input type="checkbox" class="form-check-input ei-rej" name="rej_' + l.id + '"' + (l.rejeitada ? ' checked' : '') + ' title="O certificado não cobre esta faixa de trabalho"></td></tr>';
       html += '<tr class="ei-det' + (l.rejeitada ? ' table-danger' : ' d-none') + '" data-det="' + l.id + '"><td colspan="7">' +
@@ -232,9 +232,9 @@ document.addEventListener('DOMContentLoaded', function () {
         '<label class="ms-2"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="RESTRICAO"' + (l.tipo_rejeicao !== 'REPROVACAO' ? ' checked' : '') + '> <strong>Restrição</strong> — impede o uso apenas nesta faixa de atuação</label>' +
         '<label class="ms-3"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="REPROVACAO"' + (l.tipo_rejeicao === 'REPROVACAO' ? ' checked' : '') + '> <strong class="text-danger">Reprovação</strong> — impede o uso do instrumento e reprova o certificado</label></div>' +
         '<div class="row g-2"><div class="col-md-4"><label class="form-label small fw-bold mb-0">Faixa solicitada: ' + esc(l.faixa_curta) + ' — resultado encontrado no certificado</label>' +
-        '<input class="form-control form-control-sm" name="enc_' + l.id + '" maxlength="300" value="' + esc(l.resultado_encontrado || '') + '"></div>' +
+        '<input class="form-control form-control-sm" autocomplete="off" name="enc_' + l.id + '" maxlength="300" value="' + esc(l.resultado_encontrado || '') + '"></div>' +
         '<div class="col-md-5"><label class="form-label small fw-bold mb-0">Justificativa <span class="text-danger">*</span></label>' +
-        '<textarea class="form-control form-control-sm" rows="2" name="just_' + l.id + '">' + esc(l.justificativa || '') + '</textarea></div>' +
+        '<textarea class="form-control form-control-sm" rows="2" autocomplete="off" name="just_' + l.id + '">' + esc(l.justificativa || '') + '</textarea></div>' +
         '<div class="col-md-3"><label class="form-label small fw-bold mb-0"><i class="bi bi-paperclip"></i> Evidências</label>' +
         '<input type="file" class="form-control form-control-sm" name="evid_' + l.id + '" multiple accept=".pdf,.png,.jpg,.jpeg">' +
         (l.evidencias.length ? '<div class="small mt-1">' + l.evidencias.map(function (e) { return '<a href="' + esc(e.url) + '" target="_blank" rel="noopener">' + esc(e.nome) + '</a>'; }).join('<br>') + '</div>' : '') +
