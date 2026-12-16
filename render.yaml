@@ -26,6 +26,11 @@ services:
         fromDatabase:
           name: calibraweb-db
           property: connectionString
+      - key: REDIS_URL  # cache compartilhado (ex.: histórico do coating)
+        fromService:
+          type: redis
+          name: calibraweb-redis
+          property: connectionString
       - key: CELERY_BROKER_URL
         fromService:
           type: redis
