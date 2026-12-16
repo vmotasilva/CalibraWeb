@@ -356,6 +356,9 @@ document.addEventListener('DOMContentLoaded', function () {
       const r = await fetch(URL_EI, {method: 'POST', body: fd, headers: {'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest'}});
       const j = await r.json();
       desenhar(j.linhas || []);
+      // o carimbo usa o resultado do formulário: mantém-no igual ao recém-calculado
+      const hidRes = document.querySelector('#carimboForm [name=resultado]');
+      if (hidRes && j.resultado_codigo) hidRes.value = j.resultado_codigo;
       const bd = document.getElementById('badgeResultado');
       if (bd && j.resultado) {
         bd.textContent = j.resultado;
