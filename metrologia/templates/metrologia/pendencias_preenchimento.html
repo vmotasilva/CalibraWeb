@@ -394,7 +394,8 @@ window.aoFecharCarimbo = function () { return window.atualizarListaPend(); };
 
 (function () {
     const el = document.getElementById('modalAssocLink');
-    const modal = new bootstrap.Modal(el);
+    const modal = {show: function () { bootstrap.Modal.getOrCreateInstance(el).show(); },
+                   hide: function () { bootstrap.Modal.getOrCreateInstance(el).hide(); }};  // Bootstrap carrega depois deste script
     const url = document.getElementById('assocUrl'), erro = document.getElementById('assocErro'),
           salvar = document.getElementById('assocSalvar'), pasta = document.getElementById('assocPasta');
     let atual = null;
