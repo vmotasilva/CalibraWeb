@@ -493,11 +493,12 @@ class ResultadoFaixaCalibracao(models.Model):
     TIPO_REJEICAO_CHOICES = [
         ('RESTRICAO', 'Restrição (impede o uso só nesta faixa)'),
         ('REPROVACAO', 'Reprovação (impede o uso do instrumento; certificado reprovado)'),
+        ('CONCESSAO', 'Aprovação sob Concessão (liberada pelo avaliador; vale o resultado calculado)'),
     ]
     tipo_rejeicao = models.CharField(
         max_length=12, choices=TIPO_REJEICAO_CHOICES, default='RESTRICAO', blank=True,
         verbose_name="Tipo de não atendimento",
-        help_text="Restrição: veda o uso apenas nesta faixa. Reprovação: reprova o certificado e veda o uso do instrumento.")
+        help_text="Restrição: veda o uso apenas nesta faixa. Reprovação: reprova o certificado e veda o uso do instrumento. Concessão: o avaliador libera a faixa e vale o resultado calculado.")
 
     # Dados de Calibração
     erro = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)

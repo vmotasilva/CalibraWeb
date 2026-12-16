@@ -182,6 +182,7 @@ __all__ = [
     'export_etiquetas_excel_view',
     'pendencias_preenchimento_view',
     'pendencias_preenchimento_importar_view',
+    'historico_detalhe_popup_view',
     'templates_planilha_list_view',
     'template_planilha_upload_view',
     'template_planilha_mapeamento_view',
@@ -201,7 +202,7 @@ from .templates_etiquetas_views import (
     export_etiquetas_excel_view,
 )
 
-from .pendencias_preenchimento_views import pendencias_preenchimento_importar_view, pendencias_preenchimento_view
+from .pendencias_preenchimento_views import historico_detalhe_popup_view, pendencias_preenchimento_importar_view, pendencias_preenchimento_view
 from .templates_planilha_views import (
     templates_planilha_list_view,
     template_planilha_upload_view,

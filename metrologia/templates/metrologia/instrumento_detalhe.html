@@ -1217,6 +1217,30 @@ document.addEventListener('DOMContentLoaded', function () {
     const el = document.getElementById('modalCarimboTemp');
     const frame = document.getElementById('carimboTempFrame');
     if (!el || !frame) return;
+    // Pop-up móvel: arraste pelo título; a posição volta ao centro cada vez que abre.
+    (function () {
+        const dlg = el.querySelector('.modal-dialog'), head = el.querySelector('.modal-header');
+        let ox = 0, oy = 0, sx = 0, sy = 0, mover = false;
+        head.style.cursor = 'move'; head.style.userSelect = 'none';
+        const aplicar = function () { dlg.style.transform = 'translate(' + ox + 'px,' + oy + 'px)'; };
+        head.addEventListener('pointerdown', function (e) {
+            if (e.target.closest('button, a, input')) return;
+            mover = true; sx = e.clientX - ox; sy = e.clientY - oy;
+            head.setPointerCapture(e.pointerId);
+        });
+        head.addEventListener('pointermove', function (e) {
+            if (!mover) return;
+            const r = dlg.getBoundingClientRect(), baseL = r.left - ox, baseT = r.top - oy;
+            ox = e.clientX - sx; oy = e.clientY - sy;
+            // mantém o título sempre visível e alcançável
+            ox = Math.min(Math.max(ox, 80 - r.width - baseL), window.innerWidth - 80 - baseL);
+            oy = Math.min(Math.max(oy, -baseT), window.innerHeight - 48 - baseT);
+            aplicar();
+        });
+        const fim = function () { mover = false; };
+        head.addEventListener('pointerup', fim); head.addEventListener('pointercancel', fim);
+        el.addEventListener('show.bs.modal', function () { ox = 0; oy = 0; aplicar(); });
+    })();
     function abrirCarimbo(a) {
         document.getElementById('carimboTempTitulo').textContent = a.dataset.titulo ? '· ' + a.dataset.titulo : '';
         frame.src = a.dataset.url;
@@ -1736,55 +1760,7 @@ function toggleEditOcorrencia(id) {
 {% for item in historicos %}
 <div class="modal fade" id="modalVisualizarHistorico{{ item.id }}" tabindex="-1" aria-labelledby="modalVisualizarHistoricoLabel{{ item.id }}" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered">
-        <form method="post" action="{% url 'salvar_edicao_historico_modal' item.id %}" enctype="multipart/form-data" class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
-            {% csrf_token %}
-            <div class="modal-header bg-primary text-white py-2 px-3">
-                <div class="d-flex align-items-center gap-2">
-                    <i class="bi bi-file-earmark-check-fill fs-5"></i>
-                    <div>
-                        <h5 class="modal-title fw-bold mb-0" id="modalVisualizarHistoricoLabel{{ item.id }}">
-                            Registro de Calibração: {{ item.numero_certificado|default:"S/N" }}
-                        </h5>
-                        <small class="text-white-50">{{ instrumento.tag }} - {{ instrumento.descricao }}</small>
-                    </div>
-                </div>
-                <div class="ms-auto me-3 d-flex align-items-center gap-1">
-                    {% if item.aguardando_certificado %}<span class="badge bg-secondary" title="O resultado só é definido após receber o certificado">⏳ Aguardando certificado</span>{% elif item.resultado == 'APROVADO_SEM_CORRECAO' %}<span class="badge bg-success">Aprovado sem Correção</span>{% elif item.resultado == 'APROVADO_COM_CORRECAO' %}<span class="badge bg-warning text-dark">Aprovado com Correção</span>{% elif item.resultado == 'REPROVADO' %}<span class="badge bg-danger">Reprovado / Restrição</span>{% endif %}
-                    {% if item.link_certificado %}<a href="{{ item.link_certificado }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-light py-0" title="Abrir link externo"><i class="bi bi-box-arrow-up-right"></i></a>{% endif %}{% if item.certificado or item.certificado_carimbado %}<a href="{% url 'visualizar_certificado' item.id %}" class="btn btn-sm btn-light py-0" title="Visualizar no sistema"><i class="bi bi-eye"></i></a> <a href="{% url 'get_certificado_bytes' item.id %}" target="_blank" rel="noopener" class="btn btn-sm btn-light py-0" title="Abrir arquivo anexado (PDF)"><i class="bi bi-file-pdf"></i></a>{% endif %}
-                </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-
-            <div class="modal-body p-3 bg-light">
-                {% include 'metrologia/_historico_modal_corpo.html' with item=item %}
-            </div>
-
-            <div class="modal-footer bg-white py-2 px-3 d-flex justify-content-between">
-                <div class="d-flex align-items-center gap-2">
-                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal">Fechar</button>
-                    {% if can_remover_historico %}
-                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold" onclick="if(confirm('Tem certeza que deseja remover este registro do histórico permanentemente? Esta ação não poderá ser desfeita.')) { document.getElementById('formExcluirHistoricoModal{{ item.id }}').submit(); }">
-                            <i class="bi bi-trash me-1"></i> Excluir Registro
-                        </button>
-                    {% endif %}
-                </div>
-                {% if can_editar_historico %}
-                    {% if can_carimbar_certificado %}
-                    <button type="button" class="btn btn-warning btn-sm rounded-pill px-3 fw-bold shadow-sm me-2 js-salvar-carimbar" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}" title="Grava o registro como está preenchido e abre o pop-up de carimbo com esses dados">
-                        <i class="bi bi-patch-check me-1"></i> Salvar e carimbar
-                    </button>
-                    {% endif %}
-                    <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold shadow-sm">
-                        <i class="bi bi-check2-circle me-1"></i> Salvar Alterações
-                    </button>
-                {% endif %}
-            </div>
-        </form>
-        {% if can_remover_historico %}
-            <form id="formExcluirHistoricoModal{{ item.id }}" method="post" action="/metrologia/historico/{{ item.id }}/remover/" class="d-none">
-                {% csrf_token %}
-            </form>
-        {% endif %}
+        {% include 'metrologia/_historico_modal_form.html' %}
     </div>
 </div>
 {% endfor %}

@@ -1023,7 +1023,7 @@ def erros_incertezas_certificado_view(request, historico_id):
                         erros.append(f'Faixa {rotulo}: informe a justificativa para marcar "não atende".')
                         continue
                     tipo = request.POST.get(f'tipo_{pk}', '')
-                    novos = dict(rejeitada=True, tipo_rejeicao=tipo if tipo in ('RESTRICAO', 'REPROVACAO') else 'RESTRICAO',
+                    novos = dict(rejeitada=True, tipo_rejeicao=tipo if tipo in ('RESTRICAO', 'REPROVACAO', 'CONCESSAO') else 'RESTRICAO',
                                  justificativa_rejeicao=just,
                                  resultado_encontrado=(request.POST.get(f'enc_{pk}') or '').strip()[:300])
                     arquivos, invalido = request.FILES.getlist(f'evid_{pk}'), False

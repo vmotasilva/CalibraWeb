@@ -114,8 +114,9 @@
                         <td colspan="8" class="text-start p-2">
                             <div class="d-flex flex-wrap gap-3 align-items-center mb-2 small">
                                 <span class="fw-bold text-muted">Consequência:</span>
-                                <label class="mb-0"><input class="form-check-input me-1" type="radio" name="tipo_rejeicao_{{ rf.id }}" value="RESTRICAO" {% if rf.tipo_rejeicao != 'REPROVACAO' %}checked{% endif %}><strong>Restrição</strong> <span class="text-muted">— impede o uso apenas nesta faixa de atuação</span></label>
+                                <label class="mb-0"><input class="form-check-input me-1" type="radio" name="tipo_rejeicao_{{ rf.id }}" value="RESTRICAO" {% if rf.tipo_rejeicao != 'REPROVACAO' and rf.tipo_rejeicao != 'CONCESSAO' %}checked{% endif %}><strong>Restrição</strong> <span class="text-muted">— impede o uso apenas nesta faixa de atuação</span></label>
                                 <label class="mb-0"><input class="form-check-input me-1" type="radio" name="tipo_rejeicao_{{ rf.id }}" value="REPROVACAO" {% if rf.tipo_rejeicao == 'REPROVACAO' %}checked{% endif %}><strong class="text-danger">Reprovação</strong> <span class="text-muted">— impede o uso do instrumento e reprova o certificado</span></label>
+                                <label class="mb-0"><input class="form-check-input me-1" type="radio" name="tipo_rejeicao_{{ rf.id }}" value="CONCESSAO" {% if rf.tipo_rejeicao == 'CONCESSAO' %}checked{% endif %}><strong class="text-primary">Aprovação sob Concessão</strong> <span class="text-muted">— liberada pelo avaliador; vale o resultado calculado</span></label>
                             </div>
                             <div class="row g-2">
                                 <div class="col-md-5">

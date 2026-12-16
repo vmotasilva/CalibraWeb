@@ -321,7 +321,7 @@ def marcar_nao_atende(tipo, pks, justificativa, resultado_encontrado='', tipo_re
         raise ErroPreenchimento('Esta ação vale só para Erro e Incerteza.')
     if not justificativa:
         raise ErroPreenchimento('Informe a justificativa para marcar como "não atende".')
-    if tipo_rejeicao not in ('RESTRICAO', 'REPROVACAO'):
+    if tipo_rejeicao not in ('RESTRICAO', 'REPROVACAO', 'CONCESSAO'):
         tipo_rejeicao = 'RESTRICAO'
     pks = [int(p) for p in pks]
     alvo = queryset(tipo, incluir_inativos=True, so_ultima=False).filter(pk__in=pks)
