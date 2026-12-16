@@ -278,6 +278,31 @@ document.addEventListener('DOMContentLoaded', function () {
       desenhar(j.linhas);
     } catch (e) { corpo.innerHTML = '<tr><td colspan="7" class="text-danger py-3">Não foi possível carregar as faixas.</td></tr>'; }
   }
+  // Pop-up móvel: arraste pelo título; a posição volta ao centro cada vez que abre.
+  (function () {
+    const dlg = el.querySelector('.modal-dialog'), head = el.querySelector('.modal-header');
+    if (!dlg || !head) return;
+    head.style.cursor = 'move'; head.style.userSelect = 'none';
+    let ox = 0, oy = 0, sx = 0, sy = 0, mover = false;
+    const aplicar = function () { dlg.style.transform = 'translate(' + ox + 'px,' + oy + 'px)'; };
+    head.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('button, a, input')) return;
+      mover = true; sx = e.clientX - ox; sy = e.clientY - oy;
+      head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener('pointermove', function (e) {
+      if (!mover) return;
+      const r = dlg.getBoundingClientRect(), baseL = r.left - ox, baseT = r.top - oy;
+      ox = e.clientX - sx; oy = e.clientY - sy;
+      // mantém o título dentro da janela
+      ox = Math.min(Math.max(ox, 40 - r.width - baseL), window.innerWidth - 40 - baseL);
+      oy = Math.min(Math.max(oy, -baseT), window.innerHeight - 40 - baseT);
+      aplicar();
+    });
+    const fim = function () { mover = false; };
+    head.addEventListener('pointerup', fim); head.addEventListener('pointercancel', fim);
+    el.addEventListener('show.bs.modal', function () { ox = 0; oy = 0; aplicar(); });
+  })();
   btn.addEventListener('click', function () { bootstrap.Modal.getOrCreateInstance(el).show(); carregar(); });
   document.getElementById('eiSalvar').addEventListener('click', async function () {
     const b = this; b.disabled = true; msg.className = 'small mt-2'; msg.textContent = '';
