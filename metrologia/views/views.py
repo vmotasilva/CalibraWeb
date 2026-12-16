@@ -826,6 +826,8 @@ def remover_historico_view(request, historico_id):
             hist.certificado.delete(save=False)
         # Remover histórico
         hist.delete()
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':  # pop-up das pendências: fica na tela
+            return JsonResponse({'ok': True})
         messages.success(request, "Histórico removido com sucesso.")
         return redirect("detalhe_instrumento", instrumento_id=i_id)
     
