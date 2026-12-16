@@ -12,7 +12,10 @@ from django.utils import timezone
 from laboratorio import coating_cache
 from laboratorio.models import (
     CicloManutencaoCoating,
+    ItemChecklistCiclo,
+    ManutencaoRealizadaCoating,
     RegistroCoating,
+    RespostaChecklistManutencao,
     RegraTurnoCoating,
     TratamentoAntiReflexo,
     TurnoCoating,
@@ -69,6 +72,47 @@ class CoatingHistoricoCacheTests(TestCase):
         # 3 lotes sem manutenção e limite 2: o alerta de ciclo estourado aparece
         alertas = resposta.context["alertas_ciclos"][self.maquina.id]["alertas"]
         self.assertTrue(alertas[0]["estourou_agora"])
+
+    def test_gravar_em_uma_maquina_nao_invalida_as_outras(self):
+        outra = Maquina.objects.create(codigo="DLX1500", categoria=self.maquina.categoria, setor=self.maquina.setor)
+        CicloManutencaoCoating.objects.create(maquina=outra, nome="Limpeza", tipo="LIMPEZA", criterio="LOTES", limite_lotes=2)
+        self._painel()
+        _, ctx = self._painel()
+        self.assertEqual(len(_consultas_historico(ctx)), 0)
+        RegistroCoating.objects.create(
+            turno_coating=self.turno, maquina=outra, lote=900, tratamento=self.trat, lado="CC",
+            hora_entrada=self.base, hora_saida=self.base + timedelta(minutes=5),
+        )
+        _, ctx = self._painel()
+        self.assertEqual(len(_consultas_historico(ctx)), 1)  # só a máquina gravada foi recalculada
+
+    def test_resposta_de_checklist_invalida_so_a_maquina(self):
+        ciclo = CicloManutencaoCoating.objects.get(maquina=self.maquina)
+        item = ItemChecklistCiclo.objects.create(ciclo=ciclo, texto="Limpar")
+        reg = RegistroCoating.objects.filter(maquina=self.maquina).first()
+        manut = ManutencaoRealizadaCoating.objects.create(registro=reg, ciclo=ciclo)
+        self._painel()
+        _, ctx = self._painel()
+        self.assertEqual(len(_consultas_historico(ctx)), 0)
+        RespostaChecklistManutencao.objects.create(manutencao=manut, item=item, feito=True)
+        _, ctx = self._painel()
+        self.assertEqual(len(_consultas_historico(ctx)), 1)
+
+    def test_contagem_de_checklist_nao_multiplica_linhas(self):
+        ciclo = CicloManutencaoCoating.objects.get(maquina=self.maquina)
+        itens = [ItemChecklistCiclo.objects.create(ciclo=ciclo, texto=f"Tarefa {i}") for i in range(3)]
+        reg = RegistroCoating.objects.filter(maquina=self.maquina).first()
+        manut = ManutencaoRealizadaCoating.objects.create(registro=reg, ciclo=ciclo)
+        for i, item in enumerate(itens):
+            RespostaChecklistManutencao.objects.create(manutencao=manut, item=item, feito=i == 0)
+        from laboratorio.views import _simular_historico_coating
+
+        with CaptureQueriesContext(connection) as ctx:
+            hist = _simular_historico_coating(self.maquina, [ciclo])
+        sql = _consultas_historico(ctx)[0]["sql"]
+        self.assertNotIn("LEFT OUTER JOIN", sql)  # sem JOIN multiplicador
+        # 1 de 3 itens feitos => manutenção parcial no registro
+        self.assertIn("PARCIAL", repr(hist))
 
     def test_alterar_ciclo_muda_a_chave(self):
         self._painel()
