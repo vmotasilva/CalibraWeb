@@ -187,6 +187,7 @@
 <style>
   #modalErrosIncertezas .ei-bg-reprov > td { background-color: #f8d7da !important; }
   #modalErrosIncertezas .ei-bg-restr > td { background-color: #ffe5cc !important; }
+  #modalErrosIncertezas .ei-bg-conc > td { background-color: #dbeafe !important; }
   #modalErrosIncertezas .ei-badge-restr { background-color: #fd7e14; color: #fff; }
 </style>
 <div class="modal fade" id="modalErrosIncertezas" tabindex="-1" aria-hidden="true">
@@ -226,16 +227,18 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!linhas.length) { corpo.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3">Este certificado não tem faixas registradas.</td></tr>'; return; }
     corpo.innerHTML = linhas.map(function (l) {
       const falta = function (v) { return (v == null && !l.rejeitada) ? ' is-invalid' : ''; };
-      const rej = l.rejeitada ? ' class="' + (l.tipo_rejeicao === 'REPROVACAO' ? 'ei-bg-reprov' : 'ei-bg-restr') + '"' : '';
+      const bgTipo = l.tipo_rejeicao === 'REPROVACAO' ? 'ei-bg-reprov' : (l.tipo_rejeicao === 'CONCESSAO' ? 'ei-bg-conc' : 'ei-bg-restr');
+      const rej = l.rejeitada ? ' class="' + bgTipo + '"' : '';
       let html = '<tr' + rej + ' data-id="' + l.id + '"><td class="text-nowrap fw-semibold">' + esc(l.faixa_curta) + '</td>' +
         '<td><input class="form-control form-control-sm' + falta(l.erro) + '" inputmode="decimal" autocomplete="off" name="ve_' + l.id + '" value="' + esc(l.erro || '') + '" placeholder="pendente"></td>' +
         '<td><input class="form-control form-control-sm' + falta(l.incerteza) + '" inputmode="decimal" autocomplete="off" name="vi_' + l.id + '" value="' + esc(l.incerteza || '') + '" placeholder="pendente"></td>' +
         '<td class="text-end ei-eme">' + fmt(l.eme) + '</td><td class="text-end ei-ema" data-ema="' + esc(l.ema || '') + '">' + fmt(l.ema) + '</td><td class="small ei-res" data-calc="' + esc(codigoRes(l.resultado)) + '"></td>' +
         '<td class="text-center"><input type="checkbox" class="form-check-input ei-rej" name="rej_' + l.id + '"' + (l.rejeitada ? ' checked' : '') + ' title="O certificado não cobre esta faixa de trabalho"></td></tr>';
-      html += '<tr class="ei-det' + (l.rejeitada ? (l.tipo_rejeicao === 'REPROVACAO' ? ' ei-bg-reprov' : ' ei-bg-restr') : ' d-none') + '" data-det="' + l.id + '"><td colspan="7">' +
+      html += '<tr class="ei-det' + (l.rejeitada ? ' ' + bgTipo : ' d-none') + '" data-det="' + l.id + '"><td colspan="7">' +
         '<div class="mb-2 small"><strong>Consequência:</strong> ' +
-        '<label class="ms-2"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="RESTRICAO"' + (l.tipo_rejeicao !== 'REPROVACAO' ? ' checked' : '') + '> <strong>Restrição</strong> — impede o uso apenas nesta faixa de atuação</label>' +
-        '<label class="ms-3"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="REPROVACAO"' + (l.tipo_rejeicao === 'REPROVACAO' ? ' checked' : '') + '> <strong class="text-danger">Reprovação</strong> — impede o uso do instrumento e reprova o certificado</label></div>' +
+        '<label class="ms-2"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="RESTRICAO"' + (l.tipo_rejeicao !== 'REPROVACAO' && l.tipo_rejeicao !== 'CONCESSAO' ? ' checked' : '') + '> <strong>Restrição</strong> — impede o uso apenas nesta faixa de atuação</label>' +
+        '<label class="ms-3"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="REPROVACAO"' + (l.tipo_rejeicao === 'REPROVACAO' ? ' checked' : '') + '> <strong class="text-danger">Reprovação</strong> — impede o uso do instrumento e reprova o certificado</label>' +
+        '<label class="ms-3"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="CONCESSAO"' + (l.tipo_rejeicao === 'CONCESSAO' ? ' checked' : '') + '> <strong class="text-primary">Aprovação sob Concessão</strong> — liberada pelo avaliador; vale o resultado calculado</label></div>' +
         '<div class="row g-2"><div class="col-md-4"><label class="form-label small fw-bold mb-0">Faixa solicitada: ' + esc(l.faixa_curta) + ' — resultado encontrado no certificado</label>' +
         '<input class="form-control form-control-sm" autocomplete="off" name="enc_' + l.id + '" maxlength="300" value="' + esc(l.resultado_encontrado || '') + '"></div>' +
         '<div class="col-md-5"><label class="form-label small fw-bold mb-0">Justificativa <span class="text-danger">*</span></label>' +
@@ -282,14 +285,18 @@ document.addEventListener('DOMContentLoaded', function () {
     let tipo = '';
     if (rejeitada) {
       const r = det && det.querySelector('input[type=radio]:checked');
-      tipo = r && r.value === 'REPROVACAO' ? 'REPROVADO' : 'RESTRICAO';
+      tipo = r && r.value === 'REPROVACAO' ? 'REPROVADO' : (r && r.value === 'CONCESSAO' ? 'CONCESSAO' : 'RESTRICAO');
     }
-    const final = tipo || cod;   // "Não atende" prevalece sobre o cálculo
-    resC.innerHTML = final ? '<span class="badge ' + RES[final][1] + '">' + RES[final][0] + '</span>' : '<span class="text-muted">pendente</span>';
+    // "Não atende" prevalece sobre o cálculo, exceto na concessão: o avaliador libera e vale o calculado
+    const final = (tipo && tipo !== 'CONCESSAO') ? tipo : cod;
+    resC.innerHTML = final ? '<span class="badge ' + RES[final][1] + '">' + RES[final][0] + '</span>' +
+      (tipo === 'CONCESSAO' ? '<div class="small text-primary mt-1"><i class="bi bi-shield-check"></i> sob concessão</div>' : '')
+      : '<span class="text-muted">pendente</span>';
     [tr, det].forEach(function (x) {
       if (!x) return;
       x.classList.toggle('ei-bg-reprov', tipo === 'REPROVADO');
       x.classList.toggle('ei-bg-restr', tipo === 'RESTRICAO');
+      x.classList.toggle('ei-bg-conc', tipo === 'CONCESSAO');
     });
     if (det) det.classList.toggle('d-none', !rejeitada);
   }

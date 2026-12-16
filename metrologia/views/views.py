@@ -1900,7 +1900,7 @@ def aplicar_edicao_historico_modal(request, hist):
             rf.resultado_encontrado = post.get(f'resultado_encontrado_{rf.id}', '').strip()[:300]
             rf.justificativa_rejeicao = post.get(f'justificativa_rejeicao_{rf.id}', '').strip()
             tipo_rej = post.get(f'tipo_rejeicao_{rf.id}', '')
-            rf.tipo_rejeicao = tipo_rej if tipo_rej in ('RESTRICAO', 'REPROVACAO') else 'RESTRICAO'
+            rf.tipo_rejeicao = tipo_rej if tipo_rej in ('RESTRICAO', 'REPROVACAO', 'CONCESSAO') else 'RESTRICAO'
         else:
             rf.resultado_encontrado = rf.justificativa_rejeicao = ''
             rf.tipo_rejeicao = 'RESTRICAO'
@@ -1920,7 +1920,9 @@ def aplicar_edicao_historico_modal(request, hist):
 def recalcular_resultado_historico(hist):
     """Resultado do certificado a partir das faixas: faixa não atendida com tipo "reprovação" reprova
     tudo; senão vale o pior resultado entre as faixas que atendem (se nenhuma atende, o calculado delas)."""
-    resultados_list = list(hist.resultados_faixa.filter(rejeitada=False).values_list('resultado', flat=True))
+    # faixa liberada por concessão do avaliador volta a valer pelo resultado calculado
+    from django.db.models import Q
+    resultados_list = list(hist.resultados_faixa.filter(Q(rejeitada=False) | Q(tipo_rejeicao='CONCESSAO')).values_list('resultado', flat=True))
     reprovacao_por_faixa = hist.resultados_faixa.filter(rejeitada=True, tipo_rejeicao='REPROVACAO').exists()
     if reprovacao_por_faixa:
         # faixa que não atende com tipo "reprovação": o certificado inteiro fica reprovado
