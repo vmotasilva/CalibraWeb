@@ -326,9 +326,9 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!mover) return;
       const r = dlg.getBoundingClientRect(), baseL = r.left - ox, baseT = r.top - oy;
       ox = e.clientX - sx; oy = e.clientY - sy;
-      // mantém o título dentro da janela
-      ox = Math.min(Math.max(ox, 40 - r.width - baseL), window.innerWidth - 40 - baseL);
-      oy = Math.min(Math.max(oy, -baseT), window.innerHeight - 40 - baseT);
+      // o pop-up vive dentro do quadro do carimbo: mantém-no inteiro dentro da área visível
+      ox = Math.min(Math.max(ox, -baseL), Math.max(-baseL, window.innerWidth - r.width - baseL));
+      oy = Math.min(Math.max(oy, -baseT), Math.max(-baseT, window.innerHeight - r.height - baseT));
       aplicar();
     });
     const fim = function () { mover = false; };
