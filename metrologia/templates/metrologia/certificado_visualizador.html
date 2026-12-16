@@ -225,7 +225,7 @@ document.addEventListener('DOMContentLoaded', function () {
       let html = '<tr' + rej + ' data-id="' + l.id + '"><td class="text-nowrap fw-semibold">' + esc(l.faixa_curta) + '</td>' +
         '<td><input class="form-control form-control-sm' + falta(l.erro) + '" inputmode="decimal" autocomplete="off" name="ve_' + l.id + '" value="' + esc(l.erro || '') + '" placeholder="pendente"></td>' +
         '<td><input class="form-control form-control-sm' + falta(l.incerteza) + '" inputmode="decimal" autocomplete="off" name="vi_' + l.id + '" value="' + esc(l.incerteza || '') + '" placeholder="pendente"></td>' +
-        '<td class="text-end">' + fmt(l.eme) + '</td><td class="text-end">' + fmt(l.ema) + '</td><td class="small">' + esc(l.resultado) + '</td>' +
+        '<td class="text-end ei-eme">' + fmt(l.eme) + '</td><td class="text-end ei-ema" data-ema="' + esc(l.ema || '') + '">' + fmt(l.ema) + '</td><td class="small ei-res">' + esc(l.resultado) + '</td>' +
         '<td class="text-center"><input type="checkbox" class="form-check-input ei-rej" name="rej_' + l.id + '"' + (l.rejeitada ? ' checked' : '') + ' title="O certificado não cobre esta faixa de trabalho"></td></tr>';
       html += '<tr class="ei-det' + (l.rejeitada ? ' table-danger' : ' d-none') + '" data-det="' + l.id + '"><td colspan="7">' +
         '<div class="mb-2 small"><strong>Consequência:</strong> ' +
@@ -242,6 +242,27 @@ document.addEventListener('DOMContentLoaded', function () {
       return html;
     }).join('');
   }
+  // Cálculo ao vivo (mesma regra do modelo): EME = |E + U|; EME <= EMA aprova; <= 3·EMA aprova com correção; acima reprova.
+  const num = function (v) { const n = parseFloat(String(v).replace(',', '.').trim()); return isNaN(n) ? NaN : n; };
+  function recalcLinha(tr) {
+    if (!tr || !tr.dataset.id) return;
+    const e = num(tr.querySelector('[name^="ve_"]').value), u = num(tr.querySelector('[name^="vi_"]').value);
+    const emaC = tr.querySelector('.ei-ema'), emeC = tr.querySelector('.ei-eme'), resC = tr.querySelector('.ei-res');
+    const ema = Math.abs(num(emaC.dataset.ema));
+    if (isNaN(e) || isNaN(u)) { emeC.textContent = '-'; resC.textContent = 'pendente'; resC.className = 'small ei-res text-muted'; return; }
+    const eme = Math.abs(e + u);
+    emeC.textContent = eme.toFixed(4);
+    if (isNaN(ema)) { resC.textContent = '-'; return; }
+    let t, c;
+    if (eme > ema * 3) { t = 'Reprovado'; c = 'text-danger fw-bold'; }
+    else if (eme <= ema) { t = 'Aprovado sem Correção'; c = 'text-success'; }
+    else { t = 'Aprovado com Correção'; c = 'text-warning fw-semibold'; }
+    resC.textContent = t; resC.className = 'small ei-res ' + c;
+    tr.querySelectorAll('input[name^="ve_"],input[name^="vi_"]').forEach(function (i) { i.classList.remove('is-invalid'); });
+  }
+  corpo.addEventListener('input', function (e) {
+    if (/^v[ei]_/.test(e.target.name || '')) recalcLinha(e.target.closest('tr'));
+  });
   corpo.addEventListener('change', function (e) {
     if (!e.target.classList.contains('ei-rej')) return;
     const tr = e.target.closest('tr'), det = corpo.querySelector('tr[data-det="' + tr.dataset.id + '"]');
