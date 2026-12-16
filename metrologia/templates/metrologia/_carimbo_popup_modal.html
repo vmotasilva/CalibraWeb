@@ -1,0 +1,44 @@
+{% comment %}
+Pop-up de carimbo temporário (a tela do certificado em iframe). Qualquer botão com a classe
+js-carimbo-temp e data-url / data-titulo o abre. A página pode definir window.aoFecharCarimbo()
+para atualizar o que mostra quando algo foi gravado no pop-up (senão a página recarrega).
+{% endcomment %}
+<div class="modal fade" id="modalCarimboTemp" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen-lg-down modal-xl modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header py-2">
+                <h6 class="modal-title"><i class="bi bi-patch-check me-2"></i>Carimbo temporário <span id="carimboTempTitulo" class="text-muted fw-normal"></span></h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body p-0">
+                <iframe id="carimboTempFrame" title="Carimbo temporário" style="width:100%;height:calc(100vh - 120px);border:0;"></iframe>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const el = document.getElementById('modalCarimboTemp'), frame = document.getElementById('carimboTempFrame');
+    if (!el || !frame) return;
+    document.addEventListener('click', function (e) {
+        const a = e.target.closest('.js-carimbo-temp');
+        if (!a) return;
+        e.preventDefault();
+        document.getElementById('carimboTempTitulo').textContent = a.dataset.titulo ? '· ' + a.dataset.titulo : '';
+        frame.src = a.dataset.url;
+        bootstrap.Modal.getOrCreateInstance(el).show();
+    });
+    el.addEventListener('hidden.bs.modal', function () {
+        frame.src = 'about:blank';
+        if (el.dataset.sujo === '1') {   // algo foi gravado no pop-up
+            el.dataset.sujo = '';
+            if (window.aoFecharCarimbo) window.aoFecharCarimbo(); else location.reload();
+        }
+    });
+    window.addEventListener('message', function (e) {   // o pop-up avisa quando o link foi salvo
+        if (e.origin !== location.origin || !e.data || e.data.tipo !== 'carimbo-link-salvo') return;
+        el.dataset.sujo = '1';
+        bootstrap.Modal.getOrCreateInstance(el).hide();
+    });
+});
+</script>

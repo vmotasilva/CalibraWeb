@@ -173,6 +173,16 @@ def certificado_url(tipo, obj):
     return h.link_certificado or ''
 
 
+def historico_id(tipo, obj):
+    """ID do registro de calibração (certificado) da linha; None quando a pendência não é de calibração."""
+    nivel = TIPOS_TELA[tipo][1]
+    if nivel == 'calibracao':
+        return obj.pk
+    if nivel in ('resultado', 'padrao'):
+        return obj.historico_id
+    return None
+
+
 def pasta_categoria_url(tipo, obj):
     """Link da pasta padrão (Drive) da categoria do instrumento da linha, quando cadastrado em
     Categorias; '' caso contrário. É só um atalho: não substitui o link direto do certificado."""
@@ -400,6 +410,7 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
                 'registro': '' if nivel == 'instrumento' else desc,
                 'erro_atual': valor_atual(o, 'erro'), 'incerteza_atual': valor_atual(o, 'incerteza'),
                 'cert_url': certificado_url(tipo, o),
+                'hist_id': hist.pk if hist else None,
                 'sugestoes': sugestoes_anexo(o) if tipo == 'anexo_padrao' else []})
     return itens
 

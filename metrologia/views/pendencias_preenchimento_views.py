@@ -133,6 +133,7 @@ def pendencias_preenchimento_view(request):
             'rotulo': rotulo, 'campo': campo, 'pagina': pagina,
             'linhas': [dict(zip(('codigo', 'descricao', 'atual'), svc.descrever(tipo, o)), pk=o.pk,
                             cert_url=svc.certificado_url(tipo, o),
+                            hist_id=svc.historico_id(tipo, o),
                             erro_atual=svc.valor_atual(o, 'erro'), incerteza_atual=svc.valor_atual(o, 'incerteza'),
                             pasta_url=svc.pasta_categoria_url(tipo, o),
                             sugestoes=svc.sugestoes_anexo(o) if tipo == 'anexo_padrao' else [])

@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% load nav_access %}
 {% block title %}Pendências de preenchimento - Metrologia - CalibraWEB{% endblock %}
 {% block content %}
-<div class="container-fluid px-4 py-4">
+{% can_nav_view user 'aplicar_carimbo_certificado' 'metrologia' as can_carimbar_certificado %}
+<div class="container-fluid px-4 py-4" id="pend-root">
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-3 border-bottom gap-3">
         <div>
             <h2 class="h3 fw-bold mb-1">Pendências de preenchimento</h2>
@@ -82,7 +84,7 @@
                 <tr>
                     <td class="small" style="padding-left: {{ l.nivel }}rem; width:12%">{% if 'tag' not in ordem %}<strong>{{ l.item.tag }}</strong>{% endif %}</td>
                     <td class="small" style="width:26%">{% if 'tipo' not in ordem %}{{ l.item.rotulo }}{% endif %}</td>
-                    <td class="small text-muted">{{ l.item.registro }}{% if l.item.cert_url %}<a href="{{ l.item.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}</td>
+                    <td class="small text-muted">{{ l.item.registro }}{% if l.item.cert_url %}<a href="{{ l.item.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if can_carimbar_certificado and l.item.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.item.hist_id %}?modal=1" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
                     <td style="width:420px">
                         {% if l.item.campo == 'combinado' %}
                         <div class="d-flex gap-2">
@@ -171,7 +173,7 @@
                     <tr>
                         {% if permite_nao_atende %}<td><input type="checkbox" class="form-check-input" name="sel" value="{{ l.pk }}"></td>{% endif %}
                         <td><strong>{{ l.codigo }}</strong></td>
-                        <td class="small">{{ l.descricao }}{% if l.cert_url %}<a href="{{ l.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}</td>
+                        <td class="small">{{ l.descricao }}{% if l.cert_url %}<a href="{{ l.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if can_carimbar_certificado and l.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.hist_id %}?modal=1" data-titulo="{{ l.codigo }} · {{ l.descricao }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
                         <td>
                             {% if campo == 'combinado' %}
                             <div class="d-flex gap-2">
@@ -347,4 +349,34 @@ function abrirCertPopup(url) {
     });
 })();
 </script>
+{% if can_carimbar_certificado %}
+{% include 'metrologia/_carimbo_popup_modal.html' %}
+<script>
+// Fechou o pop-up do carimbo com algo gravado: atualiza a lista sem recarregar e sem perder o que já foi digitado
+window.aoFecharCarimbo = async function () {
+    const raiz = document.getElementById('pend-root');
+    const digitados = {};
+    raiz.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (c) {
+        if (['file', 'checkbox', 'radio', 'hidden', 'submit', 'button'].indexOf(c.type) >= 0) return;
+        if (c.value) digitados[c.name] = c.value;
+    });
+    try {
+        const r = await fetch(location.href, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+        if (!r.ok) throw new Error();
+        const novo = new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('pend-root');
+        if (!novo) throw new Error();
+        raiz.innerHTML = novo.innerHTML;
+        Object.keys(digitados).forEach(function (nome) {
+            const c = raiz.querySelector('[name="' + nome.replace(/"/g, '') + '"]');
+            if (c && !c.value) c.value = digitados[nome];
+        });
+        const d = document.createElement('div');
+        d.className = 'alert alert-success shadow position-fixed py-2 px-3 small';
+        d.style.cssText = 'top:80px;right:20px;z-index:2000;';
+        d.innerHTML = '<i class="bi bi-check-circle me-1"></i>Lista atualizada.';
+        document.body.appendChild(d); setTimeout(function () { d.remove(); }, 3000);
+    } catch (e) { location.reload(); }
+};
+</script>
+{% endif %}
 {% endblock %}
