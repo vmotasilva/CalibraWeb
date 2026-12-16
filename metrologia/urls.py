@@ -134,6 +134,7 @@ urlpatterns = [
     # TEMPLATES DA PLANILHA DE CONTROLE (FOR.139) — uma aba por categoria de equipamento
     path('templates-planilha/', views.templates_planilha_list_view, name='templates_planilha_list'),
     path('pendencias-preenchimento/', views.pendencias_preenchimento_view, name='pendencias_preenchimento'),
+    path('pendencias-preenchimento/historico/<int:historico_id>/detalhe/', views.historico_detalhe_popup_view, name='historico_detalhe_popup'),
     path('pendencias-preenchimento/importar/', views.pendencias_preenchimento_importar_view, name='pendencias_preenchimento_importar'),
     path('templates-planilha/upload/', views.template_planilha_upload_view, name='template_planilha_upload'),
     path('templates-planilha/importar-aplicacao-documento/', views.importar_aplicacao_documento_view, name='importar_aplicacao_documento'),

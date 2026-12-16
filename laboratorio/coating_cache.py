@@ -5,8 +5,10 @@ contadores e alertas dos ciclos (centenas de linhas por máquina). Guardamos o r
 
 - TTL: ``COATING_HISTORICO_CACHE_SEGUNDOS`` (padrão 120; 0 desliga o cache).
 - Invalidação: qualquer gravação/exclusão de lote, manutenção, resposta de checklist, ciclo ou item de ciclo
-  troca a "versão" global. Com cache em memória local (sem REDIS_URL) isso vale só para a instância que gravou;
-  nas demais o dado pode ficar até o TTL desatualizado.
+  troca a "versão" da MÁQUINA afetada, então gravar numa máquina não descarta o cache das outras. Se não for
+  possível descobrir a máquina (ex.: exclusão em cascata), troca a versão global (todas as máquinas).
+  Com cache em memória local (sem REDIS_URL) isso vale só para a instância que gravou; nas demais o dado
+  pode ficar até o TTL desatualizado.
 - A chave inclui a configuração dos ciclos ativos, então editar um ciclo já muda a chave.
 """
 import hashlib
@@ -18,16 +20,43 @@ from django.core.cache import cache
 _VERSAO = "coating:hist:versao"
 
 
+def _chave_versao_maquina(maquina_id):
+    return f"coating:hist:versao:maq:{maquina_id}"
+
+
 def _ttl():
     return int(getattr(settings, "COATING_HISTORICO_CACHE_SEGUNDOS", 120))
 
 
 def invalidar(*args, **kwargs):
-    """Troca a versão global (aceita a assinatura dos sinais do Django)."""
+    """Troca a versão global, invalidando todas as máquinas (aceita a assinatura dos sinais do Django)."""
     try:
         cache.set(_VERSAO, time.time_ns(), None)
     except Exception:
         pass
+
+
+def invalidar_maquina(maquina_id):
+    """Troca só a versão de uma máquina. Sem ``maquina_id``, cai na invalidação global."""
+    if maquina_id is None:
+        return invalidar()
+    try:
+        cache.set(_chave_versao_maquina(maquina_id), time.time_ns(), None)
+    except Exception:
+        pass
+
+
+def _invalidador(resolver_maquina_id):
+    """Cria o receptor de sinal que invalida a máquina devolvida por ``resolver_maquina_id(instance)``."""
+
+    def receptor(sender, instance, **kwargs):
+        try:
+            maquina_id = resolver_maquina_id(instance)
+        except Exception:  # objeto relacionado já removido (cascata) ou inacessível
+            maquina_id = None
+        invalidar_maquina(maquina_id)
+
+    return receptor
 
 
 def _assinatura_ciclos(ciclos):
@@ -44,7 +73,12 @@ def obter(maquina, ciclos, calcular):
     if ttl <= 0:
         return calcular(maquina, ciclos)
     try:
-        chave = f"coating:hist:{cache.get(_VERSAO, 0)}:{maquina.id}:{_assinatura_ciclos(ciclos)}"
+        chave_maq = _chave_versao_maquina(maquina.id)
+        versoes = cache.get_many([_VERSAO, chave_maq])
+        chave = (
+            f"coating:hist:{versoes.get(_VERSAO, 0)}:{versoes.get(chave_maq, 0)}"
+            f":{maquina.id}:{_assinatura_ciclos(ciclos)}"
+        )
         resultado = cache.get(chave)
     except Exception:
         return calcular(maquina, ciclos)
@@ -68,7 +102,14 @@ def conectar_invalidacao():
         RespostaChecklistManutencao,
     )
 
-    for modelo in (RegistroCoating, ManutencaoRealizadaCoating, RespostaChecklistManutencao,
-                   CicloManutencaoCoating, ItemChecklistCiclo):
-        post_save.connect(invalidar, sender=modelo, dispatch_uid=f"coating_hist_save_{modelo.__name__}")
-        post_delete.connect(invalidar, sender=modelo, dispatch_uid=f"coating_hist_del_{modelo.__name__}")
+    resolvedores = {
+        RegistroCoating: lambda o: o.maquina_id,
+        ManutencaoRealizadaCoating: lambda o: o.registro.maquina_id,
+        RespostaChecklistManutencao: lambda o: o.manutencao.registro.maquina_id,
+        CicloManutencaoCoating: lambda o: o.maquina_id,
+        ItemChecklistCiclo: lambda o: o.ciclo.maquina_id,
+    }
+    for modelo, resolver in resolvedores.items():
+        receptor = _invalidador(resolver)
+        post_save.connect(receptor, sender=modelo, weak=False, dispatch_uid=f"coating_hist_save_{modelo.__name__}")
+        post_delete.connect(receptor, sender=modelo, weak=False, dispatch_uid=f"coating_hist_del_{modelo.__name__}")

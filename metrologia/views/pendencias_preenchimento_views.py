@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
@@ -217,3 +217,17 @@ def _botoes_camadas(ordem):
                        'posicao': ordem.index(chave) + 1 if chave in ordem else 0,
                        'qs': 'ordem=' + ','.join(nova)})
     return botoes
+
+
+@login_required
+def historico_detalhe_popup_view(request, historico_id):
+    """Fragmento do pop-up de detalhamento do certificado (o mesmo da tela do instrumento),
+    para abrir direto da lista de pendências."""
+    from shared.templatetags.nav_access import can_nav_view
+    hist = get_object_or_404(HistoricoCalibracao.objects.select_related('instrumento'), pk=historico_id)
+    return render(request, 'metrologia/_historico_modal_form.html', {
+        'item': hist, 'instrumento': hist.instrumento, 'sem_salvar_carimbar': True,
+        'can_editar_historico': can_nav_view(request.user, 'editar_historico_calibracao', 'metrologia'),
+        'can_remover_historico': can_nav_view(request.user, 'remover_historico', 'metrologia'),
+        'can_carimbar_certificado': False,
+    })

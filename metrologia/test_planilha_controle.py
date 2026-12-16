@@ -863,12 +863,14 @@ class PendenciasPorCategoriaTests(PendenciasPreenchimentoTests):
     def test_visao_por_categoria_agrupa_e_grava(self):
         outra = Instrumento.objects.create(tag='TE-01', descricao='Termômetro', categoria=self.cat_term)
         por_cat = self.pend.contagens_por_categoria()
-        self.assertEqual(por_cat[self.cat_bal.pk], 10)
+        # erro e incerteza aparecem juntos (1 linha por resultado) na visão por categoria: 12 tipos
+        # - aplicacao_unidade - anexo_padrao (dependem de várias unidades / de um padrão) - 1 (erro+incerteza)
+        self.assertEqual(por_cat[self.cat_bal.pk], 9)
         self.assertEqual(por_cat[self.cat_term.pk], 2)  # aplicação e documento
 
         grupos = self.pend.pendencias_da_categoria(self.cat_bal.pk)
         self.assertEqual([g['tag'] for g in grupos], ['BA-01'])
-        self.assertEqual(len(grupos[0]['itens']), 10)
+        self.assertEqual(len(grupos[0]['itens']), 9)
 
         url = reverse('metrologia:pendencias_preenchimento')
         r = self.client.get(url, {'visao': 'categoria', 'categoria': self.cat_bal.pk})

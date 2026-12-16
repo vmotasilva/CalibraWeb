@@ -9,8 +9,8 @@ from django.contrib.auth.decorators import login_required, permission_required
 from shared.permissions import nav_permission_required, user_has_nav_perm
 from django.views.decorators.http import require_POST
 from django.http import HttpResponse
-from django.db.models import Count, Q, Max
-from django.db.models.functions import TruncDate
+from django.db.models import Count, IntegerField, OuterRef, Q, Max, Subquery
+from django.db.models.functions import Coalesce, TruncDate
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -1175,9 +1175,19 @@ def _simular_historico_coating(maquina, ciclos):
     # Busca todo o historico de lotes da maquina para simular os contadores
     lotes_historico = list(RegistroCoating.objects.filter(maquina=maquina).order_by('turno_coating__data', 'lote', 'id').values('id', 'lote', 'turno_coating__data', 'tratamento_id'))
     
+    # Contagens por subconsulta: dois Count() sobre relações 1-N no mesmo JOIN multiplicam as linhas
+    # (itens x respostas) e o banco devolvia/agrupava centenas de milhares de linhas por abertura da tela.
+    itens_do_ciclo = (
+        ItemChecklistCiclo.objects.filter(ciclo=OuterRef('ciclo_id')).order_by()
+        .values('ciclo').annotate(n=Count('id')).values('n')
+    )
+    respostas_feitas = (
+        RespostaChecklistManutencao.objects.filter(manutencao=OuterRef('pk'), feito=True).order_by()
+        .values('manutencao').annotate(n=Count('id')).values('n')
+    )
     manutencoes = list(ManutencaoRealizadaCoating.objects.filter(registro__maquina=maquina).annotate(
-        total_itens=Count('ciclo__itens_checklist'),
-        itens_feitos=Count('respostas_checklist', filter=Q(respostas_checklist__feito=True))
+        total_itens=Coalesce(Subquery(itens_do_ciclo, output_field=IntegerField()), 0),
+        itens_feitos=Coalesce(Subquery(respostas_feitas, output_field=IntegerField()), 0),
     ).values('registro_id', 'ciclo_id', 'total_itens', 'itens_feitos', 'ciclo__tipo', 'valor_aferido', 'ciclo__valor_minimo', 'ciclo__valor_maximo'))
     
     manut_map = {}

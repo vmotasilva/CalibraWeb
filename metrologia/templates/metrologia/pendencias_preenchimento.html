@@ -84,7 +84,7 @@
                 <tr>
                     <td class="small" style="padding-left: {{ l.nivel }}rem; width:12%">{% if 'tag' not in ordem %}<strong>{{ l.item.tag }}</strong>{% endif %}</td>
                     <td class="small" style="width:26%">{% if 'tipo' not in ordem %}{{ l.item.rotulo }}{% endif %}</td>
-                    <td class="small text-muted">{{ l.item.registro }}{% if l.item.cert_url %}<a href="{{ l.item.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if can_carimbar_certificado and l.item.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.item.hist_id %}?modal=1" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
+                    <td class="small text-muted">{{ l.item.registro }}{% if l.item.cert_url %}<a href="{{ l.item.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if l.item.tipo == 'link_certificado' or l.item.tipo == 'anexo_certificado' %}<button type="button" class="btn btn-sm btn-success py-0 px-1 ms-1 js-assoc-link" data-campo="c_{{ l.item.tipo }}_{{ l.item.pk }}" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Associar o link do certificado (pop-up)"><i class="bi bi-link-45deg"></i> Associar link</button>{% endif %}{% if l.item.hist_id %}<button type="button" class="btn btn-sm btn-info text-white py-0 px-1 ms-1 js-hist-detalhe" data-url="{% url 'metrologia:historico_detalhe_popup' l.item.hist_id %}" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Detalhamento do certificado (pop-up)"><i class="bi bi-eye"></i> Detalhes</button>{% endif %}{% if can_carimbar_certificado and l.item.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.item.hist_id %}?modal=1" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
                     <td style="width:420px">
                         {% if l.item.campo == 'combinado' %}
                         <div class="d-flex gap-2">
@@ -174,7 +174,7 @@
                     <tr>
                         {% if permite_nao_atende %}<td><input type="checkbox" class="form-check-input" name="sel" value="{{ l.pk }}"></td>{% endif %}
                         <td><strong>{{ l.codigo }}</strong></td>
-                        <td class="small">{{ l.descricao }}{% if l.cert_url %}<a href="{{ l.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if can_carimbar_certificado and l.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.hist_id %}?modal=1" data-titulo="{{ l.codigo }} · {{ l.descricao }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
+                        <td class="small">{{ l.descricao }}{% if l.cert_url %}<a href="{{ l.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if tipo == 'link_certificado' or tipo == 'anexo_certificado' %}<button type="button" class="btn btn-sm btn-success py-0 px-1 ms-1 js-assoc-link" data-campo="v_{{ l.pk }}" data-titulo="{{ l.codigo }} · {{ l.descricao }}" data-pasta="{{ l.pasta_url }}" title="Associar o link do certificado (pop-up)"><i class="bi bi-link-45deg"></i> Associar link</button>{% endif %}{% if l.hist_id %}<button type="button" class="btn btn-sm btn-info text-white py-0 px-1 ms-1 js-hist-detalhe" data-url="{% url 'metrologia:historico_detalhe_popup' l.hist_id %}" data-titulo="{{ l.codigo }} · {{ l.descricao }}" title="Detalhamento do certificado (pop-up)"><i class="bi bi-eye"></i> Detalhes</button>{% endif %}{% if can_carimbar_certificado and l.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.hist_id %}?modal=1" data-titulo="{{ l.codigo }} · {{ l.descricao }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
                         <td>
                             {% if campo == 'combinado' %}
                             <div class="d-flex gap-2">
@@ -350,17 +350,28 @@ function abrirCertPopup(url) {
     });
 })();
 </script>
-{% if can_carimbar_certificado %}
-{% include 'metrologia/_carimbo_popup_modal.html' %}
+<div class="modal fade" id="modalAssocLink" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <div class="modal-header py-2"><h6 class="modal-title"><i class="bi bi-link-45deg"></i> Associar link do certificado</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="small text-muted mb-2" id="assocTitulo"></div>
+      <input type="url" id="assocUrl" class="form-control" placeholder="Cole o link do certificado (https://...)" autocomplete="off">
+      <div class="text-danger small mt-2 d-none" id="assocErro"></div>
+      <a id="assocPasta" href="#" target="_blank" rel="noopener noreferrer" class="small d-none mt-2 d-inline-block"><i class="bi bi-folder2-open"></i> Abrir a pasta da categoria</a>
+    </div>
+    <div class="modal-footer py-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button type="button" class="btn btn-sm btn-success" id="assocSalvar"><i class="bi bi-check2"></i> Salvar link</button></div>
+  </div></div>
+</div>
 <script>
-// Fechou o pop-up do carimbo com algo gravado: atualiza a lista sem recarregar e sem perder o que já foi digitado
-window.aoFecharCarimbo = async function () {
+// Atualiza a lista sem recarregar a página e sem perder o que já foi digitado
+window.atualizarListaPend = async function (msg) {
     const raiz = document.getElementById('pend-root');
     const digitados = {};
     raiz.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (c) {
         if (['file', 'checkbox', 'radio', 'hidden', 'submit', 'button'].indexOf(c.type) >= 0) return;
         if (c.value) digitados[c.name] = c.value;
     });
+    const rolagem = window.scrollY;
     try {
         const r = await fetch(location.href, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
         if (!r.ok) throw new Error();
@@ -371,13 +382,105 @@ window.aoFecharCarimbo = async function () {
             const c = raiz.querySelector('[name="' + nome.replace(/"/g, '') + '"]');
             if (c && !c.value) c.value = digitados[nome];
         });
+        window.scrollTo(0, rolagem);
         const d = document.createElement('div');
         d.className = 'alert alert-success shadow position-fixed py-2 px-3 small';
         d.style.cssText = 'top:80px;right:20px;z-index:2000;';
-        d.innerHTML = '<i class="bi bi-check-circle me-1"></i>Lista atualizada.';
+        d.innerHTML = '<i class="bi bi-check-circle me-1"></i>' + (msg || 'Lista atualizada.');
         document.body.appendChild(d); setTimeout(function () { d.remove(); }, 3000);
     } catch (e) { location.reload(); }
 };
+window.aoFecharCarimbo = function () { return window.atualizarListaPend(); };
+
+(function () {
+    const el = document.getElementById('modalAssocLink');
+    const modal = {show: function () { bootstrap.Modal.getOrCreateInstance(el).show(); },
+                   hide: function () { bootstrap.Modal.getOrCreateInstance(el).hide(); }};  // Bootstrap carrega depois deste script
+    const url = document.getElementById('assocUrl'), erro = document.getElementById('assocErro'),
+          salvar = document.getElementById('assocSalvar'), pasta = document.getElementById('assocPasta');
+    let atual = null;
+
+    document.addEventListener('click', function (ev) {
+        const b = ev.target.closest('.js-assoc-link');
+        if (!b) return;
+        atual = {campo: b.dataset.campo, form: b.closest('form') || document.querySelector('#pend-root form[data-envio-sequencial]')};
+        document.getElementById('assocTitulo').textContent = b.dataset.titulo || '';
+        url.value = ''; erro.classList.add('d-none'); salvar.disabled = false;
+        if (b.dataset.pasta) { pasta.href = b.dataset.pasta; pasta.classList.remove('d-none'); } else { pasta.classList.add('d-none'); }
+        modal.show();
+    });
+    el.addEventListener('shown.bs.modal', function () { url.focus(); });
+    url.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); salvar.click(); } });
+
+    function falhar(msg) { erro.textContent = msg; erro.classList.remove('d-none'); salvar.disabled = false; url.focus(); }
+
+    salvar.addEventListener('click', async function () {
+        const v = url.value.trim();
+        if (!/^https?:\/\//i.test(v)) return falhar('O link deve começar com http:// ou https://.');
+        salvar.disabled = true; erro.classList.add('d-none');
+        const fd = new FormData();
+        if (atual.form) atual.form.querySelectorAll('input[type=hidden]').forEach(function (h) { fd.append(h.name, h.value); });
+        fd.set(atual.campo, v);
+        try {
+            const r = await fetch(atual.form ? (atual.form.getAttribute('action') || location.href) : location.href,
+                {method: 'POST', body: fd, headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            const j = await r.json();
+            if (!r.ok || (j.erros && j.erros.length)) return falhar((j.erros || ['Falha ao gravar.']).join(' | '));
+        } catch (e) { return falhar('Falha de conexão. Tente novamente.'); }
+        modal.hide();
+        window.atualizarListaPend('Link associado.');
+    });
+})();
 </script>
+<div class="modal fade" id="modalHistDetalhe" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered" id="histDetalheCorpo"></div>
+</div>
+{% include 'metrologia/_historico_calculo_script.html' %}
+<script>
+(function () {
+    const el = document.getElementById('modalHistDetalhe'), corpo = document.getElementById('histDetalheCorpo');
+    const abrir = function () { bootstrap.Modal.getOrCreateInstance(el).show(); };
+    const fechar = function () { bootstrap.Modal.getOrCreateInstance(el).hide(); };
+    let alterou = false;
+
+    document.addEventListener('click', function (ev) {
+        const b = ev.target.closest('.js-hist-detalhe');
+        if (!b) return;
+        alterou = false;
+        corpo.innerHTML = '<div class="modal-content p-5 text-center text-muted">Carregando...</div>';
+        abrir();
+        fetch(b.dataset.url, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+            .then(function (r) { if (!r.ok) throw new Error(); return r.text(); })
+            .then(function (html) { corpo.innerHTML = html; })
+            .catch(function () { corpo.innerHTML = '<div class="modal-content p-4 text-danger">Não foi possível carregar o certificado.</div>'; });
+    });
+
+    // Salvar/excluir dentro do pop-up: envia sem sair da página e atualiza a lista suavemente
+    corpo.addEventListener('submit', async function (ev) {
+        const f = ev.target;
+        if (!f.matches('form[action*="salvar-modal"], form[action*="/remover/"]')) return;
+        ev.preventDefault();
+        const btn = f.querySelector('button[type=submit]');
+        if (btn) btn.disabled = true;
+        try {
+            const r = await fetch(f.action, {method: 'POST', body: new FormData(f), headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            const j = await r.json();
+            if (!r.ok || !j.ok) throw new Error(j.erro || 'Falha ao gravar.');
+        } catch (e) {
+            if (btn) btn.disabled = false;
+            alert(e.message || 'Falha ao gravar.');
+            return;
+        }
+        alterou = true;
+        fechar();
+    });
+    el.addEventListener('hidden.bs.modal', function () {
+        corpo.innerHTML = '';
+        if (alterou) { alterou = false; window.atualizarListaPend('Certificado atualizado.'); }
+    });
+})();
+</script>
+{% if can_carimbar_certificado %}
+{% include 'metrologia/_carimbo_popup_modal.html' %}
 {% endif %}
 {% endblock %}

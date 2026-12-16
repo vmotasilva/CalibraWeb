@@ -7,21 +7,35 @@ import os
 # CACHE BACKEND - Auto-detect based on Redis availability
 # ============================================================================
 
-# In development: Always use in-memory cache (faster, no Redis dependency)
-# In production: Use Redis only if REDIS_URL is explicitly provided
-DEBUG = os.getenv('DEBUG', 'True') == 'True'
-USE_REDIS = bool(os.getenv('REDIS_URL')) and not DEBUG
+# Mesmo critério do config/settings.py: sem DEBUG=True explícito, o padrão é produção.
+DEBUG = os.getenv('DEBUG', 'False') == 'True'
+
+
+def _redis_url_valida():
+    """REDIS_URL da plataforma, ignorando valores com placeholder não resolvido (${...})."""
+    url = os.getenv('REDIS_URL', '')
+    if not url or '${' in url or '%24%7B' in url:
+        return ''
+    return url
+
+
+REDIS_URL = _redis_url_valida()
+# Cache compartilhado entre workers/instâncias só com Redis (necessário p/ o cache do coating valer em
+# serverless/multi-worker). Em dev (DEBUG=True) ou sem REDIS_URL, cai em memória local.
+USE_REDIS = bool(REDIS_URL) and not DEBUG
 
 if USE_REDIS:
     # Production: Redis Cache
     CACHES = {
         'default': {
             'BACKEND': 'django_redis.cache.RedisCache',
-            'LOCATION': os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/1'),
+            'LOCATION': REDIS_URL,
             'OPTIONS': {
                 'CLIENT_CLASS': 'django_redis.client.DefaultClient',
                 'SOCKET_CONNECT_TIMEOUT': 5,
                 'SOCKET_TIMEOUT': 5,
+                # Redis fora do ar não derruba a página: cache.get() devolve None e a tela recalcula.
+                'IGNORE_EXCEPTIONS': True,
                 'COMPRESSOR': 'django_redis.compressors.zlib.ZlibCompressor',
                 'CONNECTION_POOL_CLASS_KWARGS': {
                     'max_connections': 50,
@@ -35,7 +49,7 @@ if USE_REDIS:
         # Cache separado para sessões (mais persistente)
         'sessions': {
             'BACKEND': 'django_redis.cache.RedisCache',
-            'LOCATION': os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/2'),
+            'LOCATION': REDIS_URL,
             'OPTIONS': {
                 'CLIENT_CLASS': 'django_redis.client.DefaultClient',
                 'SOCKET_CONNECT_TIMEOUT': 5,
@@ -47,7 +61,7 @@ if USE_REDIS:
         # Cache separado para dados de longa duração (estatísticas)
         'statistics': {
             'BACKEND': 'django_redis.cache.RedisCache',
-            'LOCATION': os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/3'),
+            'LOCATION': REDIS_URL,
             'OPTIONS': {
                 'CLIENT_CLASS': 'django_redis.client.DefaultClient',
                 'SOCKET_CONNECT_TIMEOUT': 5,
@@ -59,7 +73,7 @@ if USE_REDIS:
         # Cache separado para queries (validação mais frequente)
         'queries': {
             'BACKEND': 'django_redis.cache.RedisCache',
-            'LOCATION': os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/4'),
+            'LOCATION': REDIS_URL,
             'OPTIONS': {
                 'CLIENT_CLASS': 'django_redis.client.DefaultClient',
                 'SOCKET_CONNECT_TIMEOUT': 5,
