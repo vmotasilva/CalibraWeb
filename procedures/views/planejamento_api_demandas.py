@@ -68,7 +68,9 @@ def api_demandas_por_perfil_view(request):
             registros = RegistroTreinamento.objects.filter(
                 colaborador_id__in=colaborador_ids,
                 procedimento_id__in=procedimento_ids,
-            ).select_related('procedimento')
+            ).select_related('procedimento').only(
+                'id', 'colaborador_id', 'procedimento_id', 'data_treinamento', 'procedimento__id', 'procedimento__data_aprovacao',
+            )
 
             for registro in registros:
                 # status_treinamento é propriedade de negócio; calculamos 1 vez por registro.
