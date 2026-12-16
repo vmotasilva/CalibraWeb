@@ -184,6 +184,11 @@
 </div>
 
 {% if modal and pode_carimbar %}
+<style>
+  #modalErrosIncertezas .ei-bg-reprov > td { background-color: #f8d7da !important; }
+  #modalErrosIncertezas .ei-bg-restr > td { background-color: #ffe5cc !important; }
+  #modalErrosIncertezas .ei-badge-restr { background-color: #fd7e14; color: #fff; }
+</style>
 <div class="modal fade" id="modalErrosIncertezas" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
@@ -221,13 +226,13 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!linhas.length) { corpo.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3">Este certificado não tem faixas registradas.</td></tr>'; return; }
     corpo.innerHTML = linhas.map(function (l) {
       const falta = function (v) { return (v == null && !l.rejeitada) ? ' is-invalid' : ''; };
-      const rej = l.rejeitada ? ' class="table-danger"' : '';
+      const rej = l.rejeitada ? ' class="' + (l.tipo_rejeicao === 'REPROVACAO' ? 'ei-bg-reprov' : 'ei-bg-restr') + '"' : '';
       let html = '<tr' + rej + ' data-id="' + l.id + '"><td class="text-nowrap fw-semibold">' + esc(l.faixa_curta) + '</td>' +
         '<td><input class="form-control form-control-sm' + falta(l.erro) + '" inputmode="decimal" autocomplete="off" name="ve_' + l.id + '" value="' + esc(l.erro || '') + '" placeholder="pendente"></td>' +
         '<td><input class="form-control form-control-sm' + falta(l.incerteza) + '" inputmode="decimal" autocomplete="off" name="vi_' + l.id + '" value="' + esc(l.incerteza || '') + '" placeholder="pendente"></td>' +
-        '<td class="text-end ei-eme">' + fmt(l.eme) + '</td><td class="text-end ei-ema" data-ema="' + esc(l.ema || '') + '">' + fmt(l.ema) + '</td><td class="small ei-res">' + esc(l.resultado) + '</td>' +
+        '<td class="text-end ei-eme">' + fmt(l.eme) + '</td><td class="text-end ei-ema" data-ema="' + esc(l.ema || '') + '">' + fmt(l.ema) + '</td><td class="small ei-res" data-calc="' + esc(codigoRes(l.resultado)) + '"></td>' +
         '<td class="text-center"><input type="checkbox" class="form-check-input ei-rej" name="rej_' + l.id + '"' + (l.rejeitada ? ' checked' : '') + ' title="O certificado não cobre esta faixa de trabalho"></td></tr>';
-      html += '<tr class="ei-det' + (l.rejeitada ? ' table-danger' : ' d-none') + '" data-det="' + l.id + '"><td colspan="7">' +
+      html += '<tr class="ei-det' + (l.rejeitada ? (l.tipo_rejeicao === 'REPROVACAO' ? ' ei-bg-reprov' : ' ei-bg-restr') : ' d-none') + '" data-det="' + l.id + '"><td colspan="7">' +
         '<div class="mb-2 small"><strong>Consequência:</strong> ' +
         '<label class="ms-2"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="RESTRICAO"' + (l.tipo_rejeicao !== 'REPROVACAO' ? ' checked' : '') + '> <strong>Restrição</strong> — impede o uso apenas nesta faixa de atuação</label>' +
         '<label class="ms-3"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="REPROVACAO"' + (l.tipo_rejeicao === 'REPROVACAO' ? ' checked' : '') + '> <strong class="text-danger">Reprovação</strong> — impede o uso do instrumento e reprova o certificado</label></div>' +
@@ -241,33 +246,60 @@ document.addEventListener('DOMContentLoaded', function () {
         '</div></div></td></tr>';
       return html;
     }).join('');
+    corpo.querySelectorAll('tr[data-id]').forEach(atualizarResultado);
+  }
+  // Hierarquia de gravidade: Reprovado > Restrição > Aprovado com Correção > Aprovado sem Correção
+  const RES = {
+    REPROVADO: ['Reprovado', 'bg-danger'],
+    RESTRICAO: ['Restrição', 'ei-badge-restr'],
+    APROVADO_COM_CORRECAO: ['Aprovado com Correção', 'bg-warning text-dark'],
+    APROVADO_SEM_CORRECAO: ['Aprovado sem Correção', 'bg-success']
+  };
+  function codigoRes(t) {
+    t = String(t || '').toLowerCase();
+    if (t.indexOf('reprov') >= 0) return 'REPROVADO';
+    if (t.indexOf('com corre') >= 0) return 'APROVADO_COM_CORRECAO';
+    if (t.indexOf('sem corre') >= 0) return 'APROVADO_SEM_CORRECAO';
+    return '';
   }
   // Cálculo ao vivo (mesma regra do modelo): EME = |E + U|; EME <= EMA aprova; <= 3·EMA aprova com correção; acima reprova.
   const num = function (v) { const n = parseFloat(String(v).replace(',', '.').trim()); return isNaN(n) ? NaN : n; };
-  function recalcLinha(tr) {
+  function atualizarResultado(tr) {
     if (!tr || !tr.dataset.id) return;
+    const id = tr.dataset.id, det = corpo.querySelector('tr[data-det="' + id + '"]');
+    const rejeitada = tr.querySelector('.ei-rej').checked;
+    const emeC = tr.querySelector('.ei-eme'), resC = tr.querySelector('.ei-res');
     const e = num(tr.querySelector('[name^="ve_"]').value), u = num(tr.querySelector('[name^="vi_"]').value);
-    const emaC = tr.querySelector('.ei-ema'), emeC = tr.querySelector('.ei-eme'), resC = tr.querySelector('.ei-res');
-    const ema = Math.abs(num(emaC.dataset.ema));
-    if (isNaN(e) || isNaN(u)) { emeC.textContent = '-'; resC.textContent = 'pendente'; resC.className = 'small ei-res text-muted'; return; }
-    const eme = Math.abs(e + u);
-    emeC.textContent = eme.toFixed(4);
-    if (isNaN(ema)) { resC.textContent = '-'; return; }
-    let t, c;
-    if (eme > ema * 3) { t = 'Reprovado'; c = 'text-danger fw-bold'; }
-    else if (eme <= ema) { t = 'Aprovado sem Correção'; c = 'text-success'; }
-    else { t = 'Aprovado com Correção'; c = 'text-warning fw-semibold'; }
-    resC.textContent = t; resC.className = 'small ei-res ' + c;
-    tr.querySelectorAll('input[name^="ve_"],input[name^="vi_"]').forEach(function (i) { i.classList.remove('is-invalid'); });
+    const ema = Math.abs(num(tr.querySelector('.ei-ema').dataset.ema));
+    let cod = resC.dataset.calc || '';
+    if (!isNaN(e) && !isNaN(u)) {
+      const eme = Math.abs(e + u);
+      emeC.textContent = eme.toFixed(4);
+      if (!isNaN(ema)) cod = eme > ema * 3 ? 'REPROVADO' : (eme <= ema ? 'APROVADO_SEM_CORRECAO' : 'APROVADO_COM_CORRECAO');
+      resC.dataset.calc = cod;
+      tr.querySelectorAll('input[name^="ve_"],input[name^="vi_"]').forEach(function (i) { i.classList.remove('is-invalid'); });
+    } else if (!rejeitada) { emeC.textContent = '-'; resC.dataset.calc = cod = ''; }
+    let tipo = '';
+    if (rejeitada) {
+      const r = det && det.querySelector('input[type=radio]:checked');
+      tipo = r && r.value === 'REPROVACAO' ? 'REPROVADO' : 'RESTRICAO';
+    }
+    const final = tipo || cod;   // "Não atende" prevalece sobre o cálculo
+    resC.innerHTML = final ? '<span class="badge ' + RES[final][1] + '">' + RES[final][0] + '</span>' : '<span class="text-muted">pendente</span>';
+    [tr, det].forEach(function (x) {
+      if (!x) return;
+      x.classList.toggle('ei-bg-reprov', tipo === 'REPROVADO');
+      x.classList.toggle('ei-bg-restr', tipo === 'RESTRICAO');
+    });
+    if (det) det.classList.toggle('d-none', !rejeitada);
   }
   corpo.addEventListener('input', function (e) {
-    if (/^v[ei]_/.test(e.target.name || '')) recalcLinha(e.target.closest('tr'));
+    if (/^v[ei]_/.test(e.target.name || '')) atualizarResultado(e.target.closest('tr'));
   });
   corpo.addEventListener('change', function (e) {
-    if (!e.target.classList.contains('ei-rej')) return;
-    const tr = e.target.closest('tr'), det = corpo.querySelector('tr[data-det="' + tr.dataset.id + '"]');
-    tr.classList.toggle('table-danger', e.target.checked);
-    det.classList.toggle('d-none', !e.target.checked); det.classList.toggle('table-danger', e.target.checked);
+    const t = e.target;
+    if (t.classList.contains('ei-rej')) atualizarResultado(t.closest('tr'));
+    else if (/^tipo_/.test(t.name || '')) atualizarResultado(corpo.querySelector('tr[data-id="' + t.name.slice(5) + '"]'));
   });
   async function carregar() {
     msg.textContent = '';
