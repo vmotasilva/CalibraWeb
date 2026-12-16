@@ -1919,7 +1919,7 @@ def aplicar_edicao_historico_modal(request, hist):
 
 def recalcular_resultado_historico(hist):
     """Resultado do certificado a partir das faixas: faixa não atendida com tipo "reprovação" reprova
-    tudo; senão vale o pior resultado entre as faixas que atendem."""
+    tudo; senão vale o pior resultado entre as faixas que atendem (se nenhuma atende, o calculado delas)."""
     resultados_list = list(hist.resultados_faixa.filter(rejeitada=False).values_list('resultado', flat=True))
     reprovacao_por_faixa = hist.resultados_faixa.filter(rejeitada=True, tipo_rejeicao='REPROVACAO').exists()
     if reprovacao_por_faixa:
@@ -1934,6 +1934,14 @@ def recalcular_resultado_historico(hist):
         else:
             hist.resultado = 'APROVADO_SEM_CORRECAO'
         hist.save(update_fields=['resultado'])
+    else:
+        # todas as faixas "não atendem" (restrição): vale o pior resultado calculado delas;
+        # a restrição vale só para a faixa, então um reprovado calculado conta como "com correção"
+        calc = [r for r in hist.resultados_faixa.values_list('resultado', flat=True) if r]
+        if calc:
+            pior_sem_repr = any(r in ('APROVADO_COM_CORRECAO', 'REPROVADO') for r in calc)
+            hist.resultado = 'APROVADO_COM_CORRECAO' if pior_sem_repr else 'APROVADO_SEM_CORRECAO'
+            hist.save(update_fields=['resultado'])
     return hist
 
 
