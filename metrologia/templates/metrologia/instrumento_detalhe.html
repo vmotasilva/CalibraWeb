@@ -1217,6 +1217,30 @@ document.addEventListener('DOMContentLoaded', function () {
     const el = document.getElementById('modalCarimboTemp');
     const frame = document.getElementById('carimboTempFrame');
     if (!el || !frame) return;
+    // Pop-up móvel: arraste pelo título; a posição volta ao centro cada vez que abre.
+    (function () {
+        const dlg = el.querySelector('.modal-dialog'), head = el.querySelector('.modal-header');
+        let ox = 0, oy = 0, sx = 0, sy = 0, mover = false;
+        head.style.cursor = 'move'; head.style.userSelect = 'none';
+        const aplicar = function () { dlg.style.transform = 'translate(' + ox + 'px,' + oy + 'px)'; };
+        head.addEventListener('pointerdown', function (e) {
+            if (e.target.closest('button, a, input')) return;
+            mover = true; sx = e.clientX - ox; sy = e.clientY - oy;
+            head.setPointerCapture(e.pointerId);
+        });
+        head.addEventListener('pointermove', function (e) {
+            if (!mover) return;
+            const r = dlg.getBoundingClientRect(), baseL = r.left - ox, baseT = r.top - oy;
+            ox = e.clientX - sx; oy = e.clientY - sy;
+            // mantém o título sempre visível e alcançável
+            ox = Math.min(Math.max(ox, 80 - r.width - baseL), window.innerWidth - 80 - baseL);
+            oy = Math.min(Math.max(oy, -baseT), window.innerHeight - 48 - baseT);
+            aplicar();
+        });
+        const fim = function () { mover = false; };
+        head.addEventListener('pointerup', fim); head.addEventListener('pointercancel', fim);
+        el.addEventListener('show.bs.modal', function () { ox = 0; oy = 0; aplicar(); });
+    })();
     function abrirCarimbo(a) {
         document.getElementById('carimboTempTitulo').textContent = a.dataset.titulo ? '· ' + a.dataset.titulo : '';
         frame.src = a.dataset.url;
