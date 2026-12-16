@@ -699,7 +699,17 @@ def controle_contexto_api(request):
     padrao = ((_mapa(t).get('padroes') or {}).get(grupo, {}) if t else {}).get(campo)
     base = RegistroTreinamento.objects.select_related(
         'colaborador', 'colaborador__lider', 'participante_externo', 'procedimento', 'procedimento__instrutor_fixo',
-        'lista_presenca', 'lista_presenca__instrutor')
+        'lista_presenca', 'lista_presenca__instrutor').only(
+        # só as colunas lidas por _valor_campo/_nome_participante e pelo restante desta view
+        'id', 'colaborador_id', 'participante_externo_id', 'procedimento_id', 'lista_presenca_id',
+        'titulo_treinamento', 'colaborador_nome', 'data_treinamento', 'facilitador_fornecedor',
+        'carga_horaria', 'metodologia_treinamento', 'area_conhecimento',
+        'colaborador__id', 'colaborador__nome_completo', 'colaborador__lider_id', 'colaborador__lider__id',
+        'colaborador__lider__nome_completo', 'participante_externo__id', 'participante_externo__nome_completo',
+        'procedimento__id', 'procedimento__codigo', 'procedimento__nome', 'procedimento__area_conhecimento',
+        'procedimento__instrutor_fixo_id', 'procedimento__instrutor_fixo__id', 'procedimento__instrutor_fixo__nome_completo',
+        'lista_presenca__id', 'lista_presenca__instrutor_nome', 'lista_presenca__instrutor_id',
+        'lista_presenca__carga_horaria', 'lista_presenca__instrutor__id', 'lista_presenca__instrutor__nome_completo')
     do_grupo = base.filter(Q(procedimento__codigo=grupo) | Q(procedimento__isnull=True, titulo_treinamento=grupo))
     no_periodo = do_grupo.filter(data_treinamento__gte=ini, data_treinamento__lte=fim)
     pendentes = [r for r in no_periodo.order_by('data_treinamento', 'id') if not _valor_campo(r, campo) and not padrao]

@@ -10,7 +10,7 @@ from django.contrib import messages
 from django.views.decorators.http import require_http_methods, require_POST
 from django.views.decorators.cache import cache_page
 from django.views.decorators.csrf import csrf_exempt
-from django.db.models import Q, Prefetch, Count
+from django.db.models import Q, Prefetch, Count, Max
 from django.http import HttpResponseRedirect, JsonResponse
 from django.core.paginator import Paginator
 from django.core.cache import cache
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 # Imports dos models
 from rh.models import Colaborador, Ocorrencia, Ferias, PlanejamentoHoraExtra, VencimentoFerias, ConfiguracaoFerias
 from organization.models import Setor, CentroCusto, HierarquiaSetor
-from procedures.models import ColaboradorPerfil, PerfilTreinamento, RegistroTreinamento
+from procedures.models import ColaboradorPerfil, PerfilTreinamento, Procedimento, RegistroTreinamento
 
 # Imports dos forms
 from rh.forms import ColaboradorForm, OcorrenciaForm, FeriasForm, PlanejamentoHoraExtraForm, VencimentoFeriasForm
@@ -195,43 +195,43 @@ def _compute_treinamento_stats_por_colaborador_ids(colaborador_ids):
 
     EPOCH_DATE = date(1970, 1, 1)
 
-    treinos = (
+    # Agregado no banco: por (colaborador, procedimento) só importam a data mais recente válida (não
+    # nula e != 1970-01-01) e se existe algum registro sem data. Evita trazer ~12 mil registros completos
+    # (com a lista de presença inteira) a cada abertura da tela.
+    data_valida = Q(data_treinamento__isnull=False) & ~Q(data_treinamento=EPOCH_DATE)
+    resumo = (
         RegistroTreinamento.objects.filter(
             colaborador_id__in=colaborador_ids,
             procedimento_id__in=list(all_proc_ids),
             procedimento__isnull=False,
             ativo=True,
         )
-        .select_related('procedimento', 'lista_presenca')
-        .only(
-            'id',
-            'colaborador_id',
-            'procedimento_id',
-            'data_treinamento',
-            'revisao_treinada',
-            'lista_presenca_id',
-            'procedimento__id',
-            'procedimento__data_aprovacao',
-            'procedimento__numero_revisao',
+        .values('colaborador_id', 'procedimento_id')
+        .annotate(
+            ultima_valida=Max('data_treinamento', filter=data_valida),
+            sem_data=Count('id', filter=Q(data_treinamento__isnull=True)),
         )
     )
+    aprovacao_por_proc = dict(
+        Procedimento.objects.filter(id__in=list(all_proc_ids)).values_list('id', 'data_aprovacao')
+    )
 
-    # best[(colab_id, proc_id)] = (rank_tuple, RegistroTreinamento)
+    # best[(colab_id, proc_id)] = data do "último" registro (None = só há registro sem data)
     best = {}
+    for r in resumo:
+        if r['ultima_valida'] is not None:
+            best[(r['colaborador_id'], r['procedimento_id'])] = r['ultima_valida']
+        elif r['sem_data']:
+            best[(r['colaborador_id'], r['procedimento_id'])] = None
 
-    for t in treinos:
-        if t.data_treinamento == EPOCH_DATE:
-            continue
-
-        if t.data_treinamento:
-            rank = (2, t.data_treinamento, t.id)
-        else:
-            rank = (1, date.min, t.id)
-
-        key = (t.colaborador_id, t.procedimento_id)
-        current = best.get(key)
-        if current is None or rank > current[0]:
-            best[key] = (rank, t)
+    def _vigente(cid, pid):
+        if (cid, pid) not in best:
+            return False, None
+        dt = best[(cid, pid)]
+        if dt is None:
+            return False, None  # NAO_INICIADO
+        aprov = aprovacao_por_proc.get(pid)
+        return (aprov is None or dt >= aprov), dt
 
     for cid in colaborador_ids:
         proc_ids = procedimentos_por_colab.get(cid) or set()
@@ -242,11 +242,9 @@ def _compute_treinamento_stats_por_colaborador_ids(colaborador_ids):
         pendentes = 0
         ultima_data = None
         for pid in proc_ids:
-            treino = best.get((cid, pid), (None, None))[1]
-            if not treino or treino.status_treinamento not in ('OK', 'VIGENTE'):
+            vigente, dt = _vigente(cid, pid)
+            if not vigente:
                 pendentes += 1
-
-            dt = getattr(treino, 'data_treinamento', None) if treino else None
             if dt and dt != EPOCH_DATE:
                 if ultima_data is None or dt > ultima_data:
                     ultima_data = dt
