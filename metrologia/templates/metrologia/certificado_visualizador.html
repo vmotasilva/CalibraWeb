@@ -198,7 +198,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
       </div>
       <div class="modal-body">
-        <p class="small text-muted mb-2">Erro e incerteza absolutos, na unidade da faixa (vírgula ou ponto); campo vazio não altera o gravado. Marque <strong>Não atende</strong> quando o certificado não cobre a faixa de trabalho. Ao gravar, EME e resultado são recalculados.</p>
+        <p class="small text-muted mb-2">Erro e incerteza absolutos, na unidade da faixa. Vazio não altera o gravado. Marque <strong>Não atende</strong> se o certificado não cobre a faixa de trabalho.</p>
         <div class="table-responsive">
           <table class="table table-sm align-middle mb-0">
             <thead><tr><th>Faixa</th><th style="width:130px">Erro (E)</th><th style="width:130px">Incerteza (U)</th><th class="text-end">EME</th><th class="text-end">EMA</th><th>Resultado</th><th class="text-center text-danger">Não atende</th></tr></thead>
@@ -234,19 +234,18 @@ document.addEventListener('DOMContentLoaded', function () {
         '<td><input class="form-control form-control-sm' + falta(l.incerteza) + '" inputmode="decimal" autocomplete="off" name="vi_' + l.id + '" value="' + esc(l.incerteza || '') + '" placeholder="pendente"></td>' +
         '<td class="text-end ei-eme">' + fmt(l.eme) + '</td><td class="text-end ei-ema" data-ema="' + esc(l.ema || '') + '">' + fmt(l.ema) + '</td><td class="small ei-res" data-calc="' + esc(codigoRes(l.resultado)) + '"></td>' +
         '<td class="text-center"><input type="checkbox" class="form-check-input ei-rej" name="rej_' + l.id + '"' + (l.rejeitada ? ' checked' : '') + ' title="O certificado não cobre esta faixa de trabalho"></td></tr>';
+      const sel = function (v, t) { return '<option value="' + v + '"' + ((l.tipo_rejeicao || 'RESTRICAO') === v ? ' selected' : '') + '>' + t + '</option>'; };
       html += '<tr class="ei-det' + (l.rejeitada ? ' ' + bgTipo : ' d-none') + '" data-det="' + l.id + '"><td colspan="7">' +
-        '<div class="mb-2 small"><strong>Consequência:</strong> ' +
-        '<label class="ms-2"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="RESTRICAO"' + (l.tipo_rejeicao !== 'REPROVACAO' && l.tipo_rejeicao !== 'CONCESSAO' ? ' checked' : '') + '> <strong>Restrição</strong> — impede o uso apenas nesta faixa de atuação</label>' +
-        '<label class="ms-3"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="REPROVACAO"' + (l.tipo_rejeicao === 'REPROVACAO' ? ' checked' : '') + '> <strong class="text-danger">Reprovação</strong> — impede o uso do instrumento e reprova o certificado</label>' +
-        '<label class="ms-3"><input type="radio" class="form-check-input" name="tipo_' + l.id + '" value="CONCESSAO"' + (l.tipo_rejeicao === 'CONCESSAO' ? ' checked' : '') + '> <strong class="text-primary">Aprovação sob Concessão</strong> — liberada pelo avaliador; vale o resultado calculado</label></div>' +
-        '<div class="row g-2"><div class="col-md-4"><label class="form-label small fw-bold mb-0">Faixa solicitada: ' + esc(l.faixa_curta) + ' — resultado encontrado no certificado</label>' +
+        '<div class="row g-2 align-items-end">' +
+        '<div class="col-md-4"><label class="form-label small fw-bold mb-0">Consequência</label>' +
+        '<select class="form-select form-select-sm" name="tipo_' + l.id + '">' +
+        sel('RESTRICAO', 'Restrição — só nesta faixa') + sel('REPROVACAO', 'Reprovação — reprova o certificado') + sel('CONCESSAO', 'Aprovação sob Concessão') +
+        '</select></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold mb-0">Encontrado no certificado</label>' +
         '<input class="form-control form-control-sm" autocomplete="off" name="enc_' + l.id + '" maxlength="300" value="' + esc(l.resultado_encontrado || '') + '"></div>' +
         '<div class="col-md-5"><label class="form-label small fw-bold mb-0">Justificativa <span class="text-danger">*</span></label>' +
-        '<textarea class="form-control form-control-sm" rows="2" autocomplete="off" name="just_' + l.id + '">' + esc(l.justificativa || '') + '</textarea></div>' +
-        '<div class="col-md-3"><label class="form-label small fw-bold mb-0"><i class="bi bi-paperclip"></i> Evidências</label>' +
-        '<input type="file" class="form-control form-control-sm" name="evid_' + l.id + '" multiple accept=".pdf,.png,.jpg,.jpeg">' +
-        (l.evidencias.length ? '<div class="small mt-1">' + l.evidencias.map(function (e) { return '<a href="' + esc(e.url) + '" target="_blank" rel="noopener">' + esc(e.nome) + '</a>'; }).join('<br>') + '</div>' : '') +
-        '</div></div></td></tr>';
+        '<textarea class="form-control form-control-sm" rows="1" autocomplete="off" name="just_' + l.id + '">' + esc(l.justificativa || '') + '</textarea></div>' +
+        '</div></td></tr>';
       return html;
     }).join('');
     corpo.querySelectorAll('tr[data-id]').forEach(atualizarResultado);
@@ -284,7 +283,7 @@ document.addEventListener('DOMContentLoaded', function () {
     } else if (!rejeitada) { emeC.textContent = '-'; resC.dataset.calc = cod = ''; }
     let tipo = '';
     if (rejeitada) {
-      const r = det && det.querySelector('input[type=radio]:checked');
+      const r = det && det.querySelector('select[name^="tipo_"]');
       tipo = r && r.value === 'REPROVACAO' ? 'REPROVADO' : (r && r.value === 'CONCESSAO' ? 'CONCESSAO' : 'RESTRICAO');
     }
     // "Não atende" prevalece sobre o cálculo, exceto na concessão: o avaliador libera e vale o calculado
@@ -347,7 +346,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const b = this; b.disabled = true; msg.className = 'small mt-2'; msg.textContent = '';
     const fd = new FormData();
     fd.append('rej_ok', '1');
-    corpo.querySelectorAll('input[name], textarea[name]').forEach(function (i) {
+    corpo.querySelectorAll('input[name], textarea[name], select[name]').forEach(function (i) {
       if (i.type === 'file') { Array.prototype.forEach.call(i.files, function (f) { fd.append(i.name, f); }); }
       else if (i.type === 'checkbox') { if (i.checked) fd.append(i.name, 'on'); }
       else if (i.type === 'radio') { if (i.checked) fd.append(i.name, i.value); }
