@@ -2750,3 +2750,45 @@ class WizardConflitoDatasTests(TestCase):
         self.existente.arquivada = True
         self.existente.save()
         self.assertEqual(self.client.post(self.url, self._dados(data_inicio="2026-12-08")).status_code, 302)
+
+
+class GraficosDoModeloColunasTests(TestCase):
+    """A tela de ciclos do modelo só precisa de pergunta_id, valor e data do registro para os gráficos."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_superuser(username="graf_user", password="senha-forte-123")
+        self.modelo = ModeloAuditoria.objects.create(nome="MODELO GRAFICOS", objeto_auditoria="5S", periodicidade="SEMANAL")
+        self.pergunta = PerguntaAuditoria.objects.create(
+            modelo=self.modelo, pergunta="Seiri", ordem=1, tipo_resposta="SIM_NAO", ativo=True
+        )
+        self.reg1 = RegistroAuditoria.objects.create(
+            modelo=self.modelo, alvo="Linha 1", periodo_inicio=date(2026, 10, 19), periodo_fim=date(2026, 10, 25),
+            data_auditoria=date(2026, 10, 20),
+        )
+        self.reg2 = RegistroAuditoria.objects.create(
+            modelo=self.modelo, alvo="Linha 1", periodo_inicio=date(2026, 10, 26), periodo_fim=date(2026, 11, 1),
+            data_auditoria=date(2026, 10, 27),
+        )
+        self.client.force_login(self.user)
+
+    def test_graficos_do_modelo_leem_so_as_colunas_usadas(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        RespostaAuditoria.objects.create(registro=self.reg1, pergunta=self.pergunta, dia_semana="QUARTA", valor="Sim")
+        RespostaAuditoria.objects.create(registro=self.reg2, pergunta=self.pergunta, dia_semana="QUARTA", valor="Não")
+        with CaptureQueriesContext(connection) as ctx:
+            resp = self.client.get(reverse("auditoria:registros_por_modelo", args=[self.modelo.pk]))
+        self.assertEqual(resp.status_code, 200)
+        consultas = [
+            q["sql"] for q in ctx.captured_queries
+            if 'FROM "auditoria_respostaauditoria"' in q["sql"] and "INNER JOIN" in q["sql"] and '"registro_id" IN' in q["sql"]
+        ]
+        self.assertEqual(len(consultas), 1)
+        colunas = consultas[0].split(" FROM ")[0]
+        for pesado in ("observacoes", "grid_itens", "descricao_detalhada", "opcoes_resposta", "item_os"):
+            self.assertNotIn(pesado, colunas)
+        # os gráficos continuam contando as respostas
+        dados = next(v for v in resp.context["chart_data"].values() if v["tipo"] == "SIM_NAO")["perguntas"]["__all__"]
+        self.assertEqual(dados["current"]["datasets"][0]["data"], [1])  # Sim
+        self.assertEqual(dados["current"]["datasets"][1]["data"], [1])  # Não
