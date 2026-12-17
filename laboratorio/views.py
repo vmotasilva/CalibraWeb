@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required, permission_required
 from shared.permissions import nav_permission_required, user_has_nav_perm
 from django.views.decorators.http import require_POST
 from django.http import HttpResponse
-from django.db.models import Count, IntegerField, OuterRef, Q, Max, Subquery
+from django.db.models import Count, IntegerField, OuterRef, Prefetch, Q, Max, Subquery
 from django.db.models.functions import Coalesce, TruncDate
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -1417,7 +1417,7 @@ def coating_painel(request):
     active_tab = request.GET.get('tab', '').strip()
     
     base_qs = RegistroCoating.objects.all().select_related(
-        'turno_coating', 'maquina', 'tratamento', 'preparacao', 'montagem'
+        'turno_coating', 'turno_coating__regra', 'maquina', 'tratamento', 'preparacao', 'montagem'
     )
     
     if lote_search:
@@ -1542,12 +1542,20 @@ def coating_painel(request):
 
     # Update form queryset to only show these machines
     registro_form.fields["maquina"].queryset = evaporadoras
+    # Ciclos ativos (e seus itens de checklist) de todas as máquinas em 2 consultas, em vez de
+    # 1 por máquina + 1 por item de cada registro exibido. O formulário acima mantém a
+    # queryset sem prefetch.
+    evaporadoras = evaporadoras.prefetch_related(Prefetch(
+        'ciclos_coating',
+        queryset=CicloManutencaoCoating.objects.filter(ativo=True).prefetch_related('itens_checklist'),
+        to_attr='ciclos_ativos',
+    ))
     # Configuração de Ciclos de Manutenção
     alertas_ciclos = {}
     status_maquinas = {}
 
     for maquina in evaporadoras:
-        ciclos = list(maquina.ciclos_coating.filter(ativo=True))
+        ciclos = maquina.ciclos_ativos
         status_maquinas[maquina.id] = []
         maquina.em_alerta = False
         
@@ -1620,7 +1628,7 @@ def coating_painel(request):
         # Prepara o status global atual da maquina
         hoje = timezone.now().date()
         for ciclo in ciclos:
-            itens = list(ciclo.itens_checklist.all().values('id', 'texto', 'ordem'))
+            itens = [{'id': it.id, 'texto': it.texto, 'ordem': it.ordem} for it in ciclo.itens_checklist.all()]
             
             if ciclo.criterio == 'LOTES':
                 count = counters.get(ciclo.id, 0)
@@ -1691,6 +1699,19 @@ def coating_painel(request):
                 })
 
     # Cálculo dos tempos Rodando e Parado (NOVA LÓGICA COM CONSULTA DB PARA PRECISÃO NA PAGINAÇÃO)
+    # Entradas ordenadas de cada (turno, máquina) da página, numa única consulta (antes: 2 por registro).
+    pares_turno_maquina = {(r.turno_coating_id, r.maquina_id) for r in registros}
+    entradas_por_turno_maquina = {}
+    if pares_turno_maquina:
+        entradas_qs = RegistroCoating.objects.filter(
+            turno_coating_id__in={t for t, _m in pares_turno_maquina},
+            maquina_id__in={m for _t, m in pares_turno_maquina},
+            hora_entrada__isnull=False,
+        ).order_by('hora_entrada', 'id').values_list('id', 'turno_coating_id', 'maquina_id', 'hora_entrada')
+        for _id, turno_id, maquina_id, hora_entrada in entradas_qs:
+            if (turno_id, maquina_id) in pares_turno_maquina:
+                entradas_por_turno_maquina.setdefault((turno_id, maquina_id), []).append((_id, hora_entrada))
+
     for reg in registros:
         reg.hora_entrada_dt = reg.hora_entrada
         reg.hora_saida_dt = reg.hora_saida
@@ -1733,12 +1754,11 @@ def coating_painel(request):
         # Tempo Parado
         td_parado = timedelta(0)
 
-        # Descobrir se é o PRIMEIRO lote do turno para essa máquina consultando o DB
-        primeiro_do_turno = RegistroCoating.objects.filter(
-            turno_coating=reg.turno_coating, maquina=reg.maquina, hora_entrada__isnull=False
-        ).order_by('hora_entrada', 'id').first()
-        
-        is_first = (primeiro_do_turno and primeiro_do_turno.id == reg.id)
+        # Descobrir se é o PRIMEIRO lote do turno para essa máquina (entradas carregadas acima)
+        entradas_turno = entradas_por_turno_maquina.get((reg.turno_coating_id, reg.maquina_id), [])
+        primeiro_do_turno_id = entradas_turno[0][0] if entradas_turno else None
+
+        is_first = (primeiro_do_turno_id is not None and primeiro_do_turno_id == reg.id)
 
         # Gap Anterior (Aplicado apenas ao primeiro)
         if is_first and reg.hora_entrada_dt and reg.hora_inicio_turno:
@@ -1748,15 +1768,11 @@ def coating_painel(request):
         # Gap Posterior
         if reg.hora_saida_dt:
             # Descobrir qual é o PRÓXIMO lote do turno na mesma máquina
-            prox_reg = RegistroCoating.objects.filter(
-                turno_coating=reg.turno_coating, 
-                maquina=reg.maquina, 
-                hora_entrada__isnull=False,
-                hora_entrada__gt=reg.hora_entrada if reg.hora_entrada else reg.hora_saida
-            ).order_by('hora_entrada', 'id').first()
+            referencia = reg.hora_entrada if reg.hora_entrada else reg.hora_saida
+            prox_entrada = next((he for _id, he in entradas_turno if he > referencia), None)
 
-            if prox_reg:
-                prox_hora_entrada_dt = prox_reg.hora_entrada
+            if prox_entrada is not None:
+                prox_hora_entrada_dt = prox_entrada
                 if prox_hora_entrada_dt and timezone.is_aware(prox_hora_entrada_dt):
                     prox_hora_entrada_dt = timezone.localtime(prox_hora_entrada_dt).replace(tzinfo=None)
                 if isinstance(prox_hora_entrada_dt, time):
@@ -1782,10 +1798,11 @@ def coating_painel(request):
     max_lote = RegistroCoating.objects.aggregate(max_lote=Max('lote'))['max_lote']
     proximo_lote = (max_lote or 0) + 1
 
-    proximos_lotes_map = {}
-    for maq in evaporadoras:
-        max_maq = RegistroCoating.objects.filter(maquina=maq).aggregate(max_lote=Max('lote'))['max_lote']
-        proximos_lotes_map[maq.id] = (max_maq or 0) + 1
+    max_por_maquina = dict(
+        RegistroCoating.objects.filter(maquina_id__in=[m.id for m in evaporadoras])
+        .order_by().values('maquina_id').annotate(max_lote=Max('lote')).values_list('maquina_id', 'max_lote')
+    )
+    proximos_lotes_map = {maq.id: (max_por_maquina.get(maq.id) or 0) + 1 for maq in evaporadoras}
 
     active_tab = str(maquina_ativa.id) if maquina_ativa else ''
     active_equipamento = maquina_ativa.codigo if maquina_ativa else ''
