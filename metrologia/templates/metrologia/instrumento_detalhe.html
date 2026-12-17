@@ -363,7 +363,7 @@
                                             <a href="{% url 'visualizar_certificado' item.id %}" class="text-info text-decoration-none me-1" title="Visualizar no sistema{% if item.certificado_carimbado %} (carimbado){% endif %}"><i class="bi bi-eye"></i></a>
                                             <a href="{% url 'get_certificado_bytes' item.id %}" target="_blank" rel="noopener" class="text-danger text-decoration-none me-1" title="Abrir arquivo anexado (PDF)"><i class="bi bi-file-earmark-pdf"></i></a>
                                             {% endif %}
-                                            {% if item.certificado_carimbado or item.carimbo_fisico %}<i class="bi bi-patch-check-fill text-success" title="{% if item.carimbo_fisico %}Carimbo físico aplicado{% else %}Analisado / carimbado{% endif %}"></i>{% endif %}
+                                            {% if item.certificado_carimbado or item.carimbo_fisico or item.certificado_validado %}<i class="bi bi-patch-check-fill text-success" title="{% if item.carimbo_fisico %}Carimbo físico aplicado{% elif item.certificado_carimbado %}Analisado / carimbado{% else %}Carimbado (arquivo no link associado){% endif %}"></i>{% endif %}
                                         </span>
                                         {% else %}
                                             <small class="text-dark">{{ item.numero_certificado }}</small>
@@ -1711,7 +1711,7 @@ function toggleEditOcorrencia(id) {
                             <td class="fw-semibold">{{ item.data_calibracao|date:"d/m/Y" }}</td>
                             <td>{{ item.numero_certificado|default:"S/N" }}</td>
                             <td>{% if item.aguardando_certificado %}<span class="badge bg-secondary">Aguardando</span>{% elif item.resultado == 'APROVADO_SEM_CORRECAO' %}<span class="badge bg-success">Aprovado</span>{% elif item.resultado == 'APROVADO_COM_CORRECAO' %}<span class="badge bg-warning text-dark">Cond.</span>{% elif item.resultado == 'REPROVADO' %}<span class="badge bg-danger">Reprovado</span>{% else %}<span class="badge bg-secondary">-</span>{% endif %}</td>
-                            <td class="small">{% if item.carimbo_fisico %}<span class="text-success"><i class="bi bi-patch-check-fill"></i> Físico</span>{% elif item.certificado_carimbado %}<span class="text-success"><i class="bi bi-patch-check-fill"></i> Digital</span>{% else %}<span class="text-muted">Sem carimbo</span>{% endif %}</td>
+                            <td class="small">{% if item.carimbo_fisico %}<span class="text-success"><i class="bi bi-patch-check-fill"></i> Físico</span>{% elif item.certificado_carimbado %}<span class="text-success"><i class="bi bi-patch-check-fill"></i> Digital</span>{% elif item.certificado_validado %}<span class="text-success"><i class="bi bi-patch-check-fill"></i> Carimbado (link)</span>{% else %}<span class="text-muted">Sem carimbo</span>{% endif %}</td>
                             <td class="text-end"><button type="button" class="btn btn-sm btn-warning px-3 js-carimbo-temp" data-url="{% url 'visualizar_certificado' item.id %}?modal=1" data-titulo="{{ item.numero_certificado }}">Selecionar</button></td>
                         </tr>
                     {% endfor %}

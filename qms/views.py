@@ -960,8 +960,10 @@ def carimbo_temporario_salvar_link_view(request, historico_id):
     except ValidationError:
         return JsonResponse({'ok': False, 'erro': 'Link inválido. Cole o endereço completo (https://...).'}, status=400)
     historico.link_certificado = link
-    historico.save(update_fields=['link_certificado'])
-    messages.success(request, 'Link do certificado carimbado salvo no registro.')
+    # link do arquivo carimbado associado: o certificado passa a constar como carimbado
+    historico.certificado_validado = True
+    historico.save(update_fields=['link_certificado', 'certificado_validado'])
+    messages.success(request, 'Link do certificado carimbado salvo; o certificado consta como carimbado.')
     return JsonResponse({'ok': True})
 
 
