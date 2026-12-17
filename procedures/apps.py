@@ -15,3 +15,5 @@ class ProceduresConfig(AppConfig):
     def ready(self):
         """Importa signals ao iniciar a aplicação."""
         import procedures.signals
+        from procedures import treinamento_stats_cache
+        treinamento_stats_cache.conectar_invalidacao()

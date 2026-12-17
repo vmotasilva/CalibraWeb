@@ -34,6 +34,7 @@ from rh.forms import ColaboradorForm, OcorrenciaForm, FeriasForm, PlanejamentoHo
 
 # Imports dos helpers
 from qms.views_helpers import get_all_subordinates, get_colaborador_for_user
+from procedures import treinamento_stats_cache
 from shared.permissions import has_view_access
 
 
@@ -149,6 +150,11 @@ def _get_status_colaborador(colab):
 
 
 def _compute_treinamento_stats_por_colaborador_ids(colaborador_ids):
+    """Estatísticas de treinamento por colaborador, com cache compartilhado (ver treinamento_stats_cache)."""
+    return treinamento_stats_cache.obter(colaborador_ids, _calcular_treinamento_stats)
+
+
+def _calcular_treinamento_stats(colaborador_ids):
     """Retorna contagens de treinamentos por colaborador usando a mesma regra do detalhe.
 
     Regra:
