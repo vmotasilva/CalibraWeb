@@ -455,10 +455,10 @@ window.aoFecharCarimbo = function () { return window.atualizarListaPend(); };
             .catch(function () { corpo.innerHTML = '<div class="modal-content p-4 text-danger">Não foi possível carregar o certificado.</div>'; });
     });
 
-    // Salvar dentro do pop-up: envia sem sair da página e atualiza a lista suavemente
+    // Salvar/excluir dentro do pop-up: envia sem sair da página e atualiza a lista suavemente
     corpo.addEventListener('submit', async function (ev) {
         const f = ev.target;
-        if (!f.matches('form[action*="salvar-modal"]')) return;
+        if (!f.matches('form[action*="salvar-modal"], form[action*="/remover/"]')) return;
         ev.preventDefault();
         const btn = f.querySelector('button[type=submit]');
         if (btn) btn.disabled = true;
