@@ -7,3 +7,6 @@ class AuditoriaConfig(AppConfig):
 
     def ready(self):
         import auditoria.signals  # noqa: F401
+        from auditoria import respostas_cache
+
+        respostas_cache.conectar_invalidacao()
