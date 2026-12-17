@@ -3,8 +3,9 @@
 A tela refaz, a cada abertura, o histórico completo de lotes e manutenções de cada máquina para calcular os
 contadores e alertas dos ciclos (centenas de linhas por máquina). Guardamos o resultado por poucos minutos.
 
-- TTL: ``COATING_HISTORICO_CACHE_SEGUNDOS`` (padrão 1800; 0 desliga o cache; a gravação de qualquer dado do histórico invalida).
-- Invalidação: qualquer gravação/exclusão de lote, manutenção, resposta de checklist, ciclo ou item de ciclo
+- TTL: ``COATING_HISTORICO_CACHE_SEGUNDOS`` (padrão 21600 (6 h); 0 desliga o cache; a gravação de qualquer dado do histórico invalida).
+- Invalidação: qualquer gravação/exclusão de lote, manutenção, resposta de checklist, ciclo, item de ciclo, tratamentos específicos do ciclo (M2M)
+  ou data do turno
   troca a "versão" da MÁQUINA afetada, então gravar numa máquina não descarta o cache das outras. Se não for
   possível descobrir a máquina (ex.: exclusão em cascata), troca a versão global (todas as máquinas).
   Com cache em memória local (sem REDIS_URL) isso vale só para a instância que gravou; nas demais o dado
@@ -25,7 +26,7 @@ def _chave_versao_maquina(maquina_id):
 
 
 def _ttl():
-    return int(getattr(settings, "COATING_HISTORICO_CACHE_SEGUNDOS", 1800))
+    return int(getattr(settings, "COATING_HISTORICO_CACHE_SEGUNDOS", 21600))
 
 
 def invalidar(*args, **kwargs):
@@ -109,6 +110,22 @@ def conectar_invalidacao():
         CicloManutencaoCoating: lambda o: o.maquina_id,
         ItemChecklistCiclo: lambda o: o.ciclo.maquina_id,
     }
+    from django.db.models.signals import m2m_changed
+
+    from .models import TurnoCoating
+
+    # Tratamentos específicos do ciclo mudam o histórico sem tocar na tabela do ciclo.
+    def _m2m(sender, instance, **kwargs):
+        if kwargs.get("action") in ("post_add", "post_remove", "post_clear"):
+            invalidar_maquina(getattr(instance, "maquina_id", None))
+
+    m2m_changed.connect(
+        _m2m, sender=CicloManutencaoCoating.tratamentos_especificos.through,
+        weak=False, dispatch_uid="coating_hist_m2m_tratamentos",
+    )
+    # A data do turno ordena e agrupa o histórico de todas as máquinas.
+    for evento in (post_save, post_delete):
+        evento.connect(invalidar, sender=TurnoCoating, weak=False, dispatch_uid=f"coating_hist_turno_{evento is post_save}")
     for modelo, resolver in resolvedores.items():
         receptor = _invalidador(resolver)
         post_save.connect(receptor, sender=modelo, weak=False, dispatch_uid=f"coating_hist_save_{modelo.__name__}")
