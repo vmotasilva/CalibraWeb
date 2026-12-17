@@ -123,6 +123,7 @@ class LaboratorioModuleTests(TestCase):
         categoria = CategoriaLaboratorio.objects.create(
             nome="Falta de Colaborador",
             impacto=CategoriaLaboratorio.IMPACTO_ALTO,
+            exige_colaborador=True,
         )
 
         response = self.client.post(
@@ -146,6 +147,7 @@ class LaboratorioModuleTests(TestCase):
         categoria = CategoriaLaboratorio.objects.create(
             nome="Parada de Maquina",
             impacto=CategoriaLaboratorio.IMPACTO_ALTO,
+            exige_maquina=True,
         )
 
         response = self.client.post(

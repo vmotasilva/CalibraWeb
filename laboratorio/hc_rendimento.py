@@ -110,7 +110,7 @@ def gerar_ocorrencia_parada(registro, usuario=None):
                       c.nome_normalizado.startswith("parada de maquina")), None)
     if categoria is None:
         categoria, _ = CategoriaLaboratorio.objects.get_or_create(
-            nome="Parada de Máquina", defaults={"impacto": CategoriaLaboratorio.IMPACTO_MEDIO,
+            nome="Parada de Máquina", defaults={"impacto": CategoriaLaboratorio.IMPACTO_MEDIO, "exige_maquina": True,
                                                  "descricao": "Parada de máquina sinalizada no Rendimento HC."})
     abertura = timezone.make_aware(datetime.combine(registro.data, registro.hora or time()))
     tipo = registro.categoria_parada.nome if registro.categoria_parada_id else "sem tipo informado"

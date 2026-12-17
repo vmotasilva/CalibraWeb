@@ -21,12 +21,14 @@ from maquinas.models import Maquina
 class CategoriaLaboratorioForm(forms.ModelForm):
     class Meta:
         model = CategoriaLaboratorio
-        fields = ["nome", "impacto", "descricao", "ativo"]
+        fields = ["nome", "impacto", "descricao", "ativo", "exige_colaborador", "exige_maquina"]
         widgets = {
             "nome": forms.TextInput(attrs={"class": "form-control", "placeholder": "Ex.: Queda de energia"}),
             "impacto": forms.Select(attrs={"class": "form-select"}),
             "descricao": forms.Textarea(attrs={"class": "form-control", "rows": 4}),
             "ativo": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "exige_colaborador": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "exige_maquina": forms.CheckboxInput(attrs={"class": "form-check-input"}),
         }
 
 
