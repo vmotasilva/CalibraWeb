@@ -3612,9 +3612,12 @@ def registros_por_modelo(request, modelo_id):
     perguntas = list(perguntas_qs.order_by("ordem", "id"))
     pergunta_map = {p.id: p for p in perguntas}
 
+    # Só três campos são usados nos gráficos (pergunta_id, valor, registro.data_auditoria). Antes vinham as colunas
+    # completas de resposta + registro + pergunta (observações, grid, descrições), milhares de linhas por abertura.
     respostas_qs = (
         RespostaAuditoria.objects.filter(pergunta__in=perguntas, registro__in=registros_qs)
-        .select_related("registro", "pergunta")
+        .select_related("registro")
+        .only("id", "pergunta_id", "valor", "registro_id", "registro__data_auditoria")
         .order_by("registro__data_auditoria", "id")
     )
 
