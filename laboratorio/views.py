@@ -1236,7 +1236,7 @@ def _simular_historico_coating(maquina, ciclos):
     registro_status = {}
     
     # Pre-fetch tratamentos_especificos for cycles
-    ciclos_tratamentos_map = {c.id: set(c.tratamentos_especificos.values_list('id', flat=True)) for c in ciclos}
+    ciclos_tratamentos_map = {c.id: {t.id for t in c.tratamentos_especificos.all()} for c in ciclos}
     
     first_lote_date = lotes_historico[0]['turno_coating__data'] if lotes_historico else None
 
@@ -1547,7 +1547,7 @@ def coating_painel(request):
     # queryset sem prefetch.
     evaporadoras = evaporadoras.prefetch_related(Prefetch(
         'ciclos_coating',
-        queryset=CicloManutencaoCoating.objects.filter(ativo=True).prefetch_related('itens_checklist'),
+        queryset=CicloManutencaoCoating.objects.filter(ativo=True).prefetch_related('itens_checklist', 'tratamentos_especificos'),
         to_attr='ciclos_ativos',
     ))
     # Configuração de Ciclos de Manutenção
@@ -1816,12 +1816,13 @@ def coating_painel(request):
         for d in TurnoCoating.objects.dates('data', 'month', order='DESC')
     ]
     registros_all = RegistroCoating.objects.all()
+    # Só id e nome: Colaborador carrega a foto em base64 e estes filtros só listam nomes.
     colaboradores_prep = Colaborador.objects.filter(
         id__in=registros_all.exclude(preparacao__isnull=True).values('preparacao_id')
-    ).order_by('nome_completo')
+    ).only('id', 'nome_completo').order_by('nome_completo')
     colaboradores_mont = Colaborador.objects.filter(
         id__in=registros_all.exclude(montagem__isnull=True).values('montagem_id')
-    ).order_by('nome_completo')
+    ).only('id', 'nome_completo').order_by('nome_completo')
 
     context = {
         "filtros": filtros,

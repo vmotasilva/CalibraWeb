@@ -73,6 +73,28 @@ class CoatingHistoricoCacheTests(TestCase):
         alertas = resposta.context["alertas_ciclos"][self.maquina.id]["alertas"]
         self.assertTrue(alertas[0]["estourou_agora"])
 
+    def test_tratamentos_especificos_do_ciclo_invalidam_o_cache(self):
+        ciclo = CicloManutencaoCoating.objects.get(maquina=self.maquina)
+        self._painel()
+        ciclo.tratamentos_especificos.add(self.trat)
+        _, ctx = self._painel()
+        self.assertEqual(len(_consultas_historico(ctx)), 1)
+        _, ctx = self._painel()
+        self.assertEqual(len(_consultas_historico(ctx)), 0)
+        ciclo.tratamentos_especificos.clear()
+        _, ctx = self._painel()
+        self.assertEqual(len(_consultas_historico(ctx)), 1)
+
+    def test_alterar_data_do_turno_invalida_o_cache(self):
+        self._painel()
+        self.turno.data = self.turno.data - timedelta(days=1)
+        self.turno.save()
+        _, ctx = self._painel()
+        self.assertEqual(len(_consultas_historico(ctx)), 1)
+
+    def test_ttl_padrao_e_de_seis_horas(self):
+        self.assertEqual(coating_cache._ttl(), 21600)
+
     def test_gravar_em_uma_maquina_nao_invalida_as_outras(self):
         outra = Maquina.objects.create(codigo="DLX1500", categoria=self.maquina.categoria, setor=self.maquina.setor)
         CicloManutencaoCoating.objects.create(maquina=outra, nome="Limpeza", tipo="LIMPEZA", criterio="LOTES", limite_lotes=2)
