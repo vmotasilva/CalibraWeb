@@ -705,10 +705,9 @@ class PendenciasPreenchimentoTests(_Base):
     def test_contagens_e_preenchimento(self):
         c = self.pend.contagens()
         # 'aplicacao_unidade' só existe para equipamento com mais de uma unidade
-        sem_registro = ('aplicacao_unidade', 'anexo_padrao')  # dependem de várias unidades / de um padrão
+        sem_registro = ('aplicacao_unidade',)  # depende de várias unidades
         self.assertTrue(all(c[k] == 1 for k in self.pend.TIPOS if k not in sem_registro), c)
         self.assertEqual(c['aplicacao_unidade'], 0)
-        self.assertEqual(c['anexo_padrao'], 0)
         self.pend.salvar('aplicacao', self.inst.pk, 'Pesar')
         self.pend.salvar('nominal', self.fx.pk, '50,5')
         self.pend.salvar('tolerancia', self.fx.pk, '2')
@@ -717,30 +716,12 @@ class PendenciasPreenchimentoTests(_Base):
         self.pend.salvar('erro', self.r.pk, '0,3')
         self.pend.salvar('incerteza', self.r.pk, '0,31')
         self.pend.salvar('documento_referencia', self.inst.pk, 'PCP.049')
-        self.pend.salvar('padroes_utilizados', self.h.pk, 'PAD-01')
-        self.assertEqual(self.pend.contagens()['anexo_padrao'], 1)  # padrão criado, ainda sem anexo
-        self.assertEqual(self.pend.contagens()['anexo_certificado'], 0)  # o link já preencheu
-        padrao = self.h.padroes_arquivo.get()
-        self.pend.salvar('anexo_padrao', padrao.pk, 'https://drive.test/padrao')
+        self.assertEqual(self.pend.contagens()['link_certificado'], 0)  # o link já preencheu
         self.assertTrue(all(v == 0 for v in self.pend.contagens().values()))
         self.r.refresh_from_db()
         self.assertEqual(self.r.eme, Decimal('0.61'))
         self.assertEqual(svc.linhas_do_instrumento(Instrumento.objects.get(pk=self.inst.pk))[0]['resultado_escolhido'],
                          'Faixa de Trabalho')
-
-    def test_padrao_reutilizado_herda_anexo_e_auxiliar_opcional(self):
-        from metrologia.models import ArquivoPadrao
-        outra = HistoricoCalibracao.objects.create(
-            instrumento=self.inst, data_calibracao=date(2025, 1, 5), numero_certificado='C0')
-        ArquivoPadrao.objects.create(historico=outra, nome='PAD-01', link='https://drive.test/p1')
-        self.assertIn(('https://drive.test/p1', 'cert. C0 — 05/01/2025'),
-                      self.pend.sugestoes_anexo(ArquivoPadrao(nome='pad-01', tipo='PADRAO')))
-        self.assertIn('PAD-01', self.pend.codigos_conhecidos())
-        self.pend.salvar('padroes_utilizados', self.h.pk, 'pad-01; aux:TERM-9')
-        p = self.h.padroes_arquivo.get(tipo='PADRAO')
-        self.assertEqual((p.nome, p.link), ('PAD-01', 'https://drive.test/p1'))  # herdou, sem pendência de anexo
-        self.assertEqual(self.h.padroes_arquivo.filter(tipo='AUXILIAR').count(), 1)
-        self.assertEqual(self.pend.contagens()['anexo_padrao'], 0)  # auxiliar sem anexo não é pendência
 
     def test_faixa_rejeitada_nao_gera_pendencia_de_erro_incerteza_nem_criterio(self):
         self.r.rejeitada = True
@@ -824,12 +805,6 @@ class PendenciasPreenchimentoTests(_Base):
         c = self.pend.contagens()
         self.assertEqual((c['erro'], c['incerteza']), (1, 1))
 
-    def test_rbc_nao_exige_padroes(self):
-        self.h.tem_selo_rbc = True
-        self.h.save()
-        c = self.pend.contagens()
-        self.assertEqual((c['padroes_utilizados'], c['anexo_padrao']), (0, 0))
-
     def test_valores_invalidos_e_vazios(self):
         self.assertFalse(self.pend.salvar('aplicacao', self.inst.pk, '  '))
         for tipo, pk, v in (('nominal', self.fx.pk, 'abc'), ('link_certificado', self.h.pk, 'drive/x'),
@@ -863,14 +838,14 @@ class PendenciasPorCategoriaTests(PendenciasPreenchimentoTests):
     def test_visao_por_categoria_agrupa_e_grava(self):
         outra = Instrumento.objects.create(tag='TE-01', descricao='Termômetro', categoria=self.cat_term)
         por_cat = self.pend.contagens_por_categoria()
-        # erro e incerteza aparecem juntos (1 linha por resultado) na visão por categoria: 12 tipos
-        # - aplicacao_unidade - anexo_padrao (dependem de várias unidades / de um padrão) - 1 (erro+incerteza)
-        self.assertEqual(por_cat[self.cat_bal.pk], 9)
+        # erro e incerteza aparecem juntos (1 linha por resultado) na visão por categoria: 9 tipos
+        # - aplicacao_unidade (depende de várias unidades) - 1 (erro+incerteza)
+        self.assertEqual(por_cat[self.cat_bal.pk], 7)
         self.assertEqual(por_cat[self.cat_term.pk], 2)  # aplicação e documento
 
         grupos = self.pend.pendencias_da_categoria(self.cat_bal.pk)
         self.assertEqual([g['tag'] for g in grupos], ['BA-01'])
-        self.assertEqual(len(grupos[0]['itens']), 9)
+        self.assertEqual(len(grupos[0]['itens']), 7)
 
         url = reverse('metrologia:pendencias_preenchimento')
         r = self.client.get(url, {'visao': 'categoria', 'categoria': self.cat_bal.pk})
@@ -897,13 +872,13 @@ class PendenciasImportacaoExcelTests(PendenciasPreenchimentoTests):
     def test_exporta_preenche_e_reimporta(self):
         arq = self.pend.exportar_xlsx()
         ws = openpyxl.load_workbook(io.BytesIO(arq))['Pendências']
-        self.assertEqual(ws.max_row - 1, 10)
+        self.assertEqual(ws.max_row - 1, 8)
         cheio = self._preencher(arq, {
             'aplicacao': 'Pesar', 'nominal': '50,5', 'erro': '0,3', 'incerteza': '0,31',
             'criterio_resultado': 'Faixa de Trabalho', 'link_certificado': 'drive/errado'})
 
         simul = self.pend.importar_xlsx(cheio)
-        self.assertEqual((simul['gravaveis'], len(simul['erros']), simul['em_branco']), (5, 1, 4))
+        self.assertEqual((simul['gravaveis'], len(simul['erros']), simul['em_branco']), (5, 1, 2))
         self.inst.refresh_from_db(); self.assertEqual(self.inst.aplicacao, '')  # simulação não grava
 
         rel = self.pend.importar_xlsx(cheio, aplicar=True)
