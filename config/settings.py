@@ -150,6 +150,7 @@ MIDDLEWARE = [
     "shared.middleware.TwoFactorRequiredMiddleware",  # Força ativação do 2FA (após messages)
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "shared.middleware.ModuleAccessMiddleware",  # Controle de acesso por módulo
+    "shared.middleware.egress_metrics.EgressMetricsMiddleware",  # Linhas lidas do banco por rota (Redis)
 ]
 
 # Aplicação das permissões nav_* no servidor: "log" (só registra), "enforce" (bloqueia) ou "off".
