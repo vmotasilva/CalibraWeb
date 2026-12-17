@@ -23,6 +23,7 @@ import unicodedata
 from urllib.parse import urlencode
 from shared.permissions import has_view_access
 
+from . import respostas_cache
 from .forms import (
     ComentarioAuditoriaForm, 
     ModeloAuditoriaForm, 
@@ -3621,8 +3622,8 @@ def registros_por_modelo(request, modelo_id):
         .order_by("registro__data_auditoria", "id")
     )
 
-    respostas_por_pergunta: dict[int, list[RespostaAuditoria]] = {}
-    for r in respostas_qs:
+    respostas_por_pergunta: dict[int, list] = {}
+    for r in respostas_cache.obter(respostas_qs):
         respostas_por_pergunta.setdefault(r.pergunta_id, []).append(r)
 
     comentarios_resposta_qs = (
