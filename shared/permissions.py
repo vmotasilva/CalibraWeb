@@ -14,6 +14,8 @@ Compatibilidade:
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 
+from shared.permissoes_cache import esta_no_grupo, tem_permissao_direta
+
 # Definição dos módulos e suas permissões
 MODULES_PERMISSIONS = {
     'boards': {
@@ -2197,12 +2199,8 @@ def _has_legacy_module_group_access(user, module_key: str) -> bool:
     if not user or not module_info:
         return False
 
-    try:
-        group = Group.objects.get(name=module_info["name"])
-    except Group.DoesNotExist:
-        return False
-
-    return user.groups.filter(id=group.id).exists()
+    # Equivale a "o grupo existe e o usuário pertence a ele": o nome só aparece nos grupos do usuário se existir.
+    return esta_no_grupo(user, module_info["name"])
 
 
 def _user_has_direct_perm(user, full_perm: str | None) -> bool:
@@ -2220,10 +2218,7 @@ def _user_has_direct_perm(user, full_perm: str | None) -> bool:
         return False
 
     try:
-        return user.user_permissions.filter(
-            content_type__app_label=app_label,
-            codename=codename,
-        ).exists()
+        return tem_permissao_direta(user, f"{app_label}.{codename}")
     except Exception:
         return False
 

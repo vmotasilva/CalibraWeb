@@ -6,6 +6,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.contrib import messages
 from django_otp import user_has_device
+from shared.permissoes_cache import esta_no_grupo
 
 
 class TwoFactorRequiredMiddleware:
@@ -47,7 +48,7 @@ class TwoFactorRequiredMiddleware:
         # Verificar se o usuário está autenticado
         if request.user.is_authenticated:
             # Verificar se o usuário pertence ao grupo de isentos
-            if request.user.groups.filter(name='Isentos 2FA').exists():
+            if esta_no_grupo(request.user, 'Isentos 2FA'):
                 return self.get_response(request)
                 
             # Verificar se a URL atual é permitida
