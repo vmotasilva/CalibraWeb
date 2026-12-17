@@ -96,16 +96,6 @@ def pendencias_preenchimento_view(request):
                 erros.append(str(exc))
             except (ValueError, LookupError) as exc:
                 erros.append(f'Registro {chave[2:]}: {exc}')
-        if tipo in svc.TIPOS_COM_UPLOAD:
-            for chave, arq in request.FILES.items():
-                if not chave.startswith('f_'):
-                    continue
-                try:
-                    gravados += svc.salvar_arquivo(tipo, int(chave[2:]), arq)
-                except svc.ErroPreenchimento as exc:
-                    erros.append(str(exc))
-                except (ValueError, LookupError) as exc:
-                    erros.append(f'Registro {chave[2:]}: {exc}')
         if _ajax(request):  # upload um a um (JS): resposta curta, sem mensagens/redirect
             return JsonResponse({'gravados': gravados, 'erros': erros[:10]})
         if gravados:
@@ -135,11 +125,9 @@ def pendencias_preenchimento_view(request):
                             cert_url=svc.certificado_url(tipo, o),
                             hist_id=svc.historico_id(tipo, o),
                             erro_atual=svc.valor_atual(o, 'erro'), incerteza_atual=svc.valor_atual(o, 'incerteza'),
-                            pasta_url=svc.pasta_categoria_url(tipo, o),
-                            sugestoes=svc.sugestoes_anexo(o) if tipo == 'anexo_padrao' else [])
+                            pasta_url=svc.pasta_categoria_url(tipo, o))
                        for o in pagina],
             'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES,
-            'codigos': svc.codigos_conhecidos(),
         })
     return render(request, 'metrologia/pendencias_preenchimento.html', ctx)
 
@@ -168,16 +156,6 @@ def _visao_categoria(request, inativos, so_ultima, qs_url):
                 erros.append(str(exc))
             except (ValueError, LookupError) as exc:
                 erros.append(f'Registro {pk}: {exc}')
-        for chave, arq in request.FILES.items():
-            if not chave.startswith('cf_'):
-                continue
-            tipo, _, pk = chave[3:].rpartition('_')
-            try:
-                gravados += svc.salvar_arquivo(tipo, int(pk), arq)
-            except svc.ErroPreenchimento as exc:
-                erros.append(str(exc))
-            except (ValueError, LookupError) as exc:
-                erros.append(f'Registro {pk}: {exc}')
         if _ajax(request):
             return JsonResponse({'gravados': gravados, 'erros': erros[:10]})
         if gravados:
@@ -197,8 +175,7 @@ def _visao_categoria(request, inativos, so_ultima, qs_url):
         categorias.append({'id': 'sem', 'nome': 'Sem categoria', 'qtd': por_cat[None]})
     ctx = {'visao': 'categoria', 'categorias': categorias, 'categoria': cat, 'inativos': inativos,
            'so_ultima': so_ultima, 'qs_url': qs_url, 'total': sum(por_cat.values()),
-           'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES,
-           'codigos': svc.codigos_conhecidos()}
+           'opcoes': HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES}
     ctx.update({'ordem': ordem, 'ordem_qs': ordem_qs, 'camadas': _botoes_camadas(ordem)})
     if categoria_id is not False:
         itens = svc.itens_da_categoria(categoria_id, inativos, so_ultima)
@@ -226,7 +203,7 @@ def historico_detalhe_popup_view(request, historico_id):
     from shared.templatetags.nav_access import can_nav_view
     hist = get_object_or_404(HistoricoCalibracao.objects.select_related('instrumento'), pk=historico_id)
     return render(request, 'metrologia/_historico_modal_form.html', {
-        'item': hist, 'instrumento': hist.instrumento, 'sem_salvar_carimbar': True,
+        'item': hist, 'instrumento': hist.instrumento, 'sem_salvar_carimbar': True, 'so_link': True,
         'can_editar_historico': can_nav_view(request.user, 'editar_historico_calibracao', 'metrologia'),
         'can_remover_historico': can_nav_view(request.user, 'remover_historico', 'metrologia'),
         'can_carimbar_certificado': False,

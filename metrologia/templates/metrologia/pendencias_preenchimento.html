@@ -71,7 +71,6 @@
             <input type="hidden" name="ordem" value="{{ ordem|join:',' }}">
             {% if inativos %}<input type="hidden" name="inativos" value="1">{% endif %}
             {% if not so_ultima %}<input type="hidden" name="todas" value="1">{% endif %}
-            <datalist id="lista-codigos">{% for c in codigos %}<option value="{{ c }}">{% endfor %}</datalist>
             <table class="table table-sm align-middle mb-3">
                 <tbody>
                 {% for l in linhas %}
@@ -84,7 +83,7 @@
                 <tr>
                     <td class="small" style="padding-left: {{ l.nivel }}rem; width:12%">{% if 'tag' not in ordem %}<strong>{{ l.item.tag }}</strong>{% endif %}</td>
                     <td class="small" style="width:26%">{% if 'tipo' not in ordem %}{{ l.item.rotulo }}{% endif %}</td>
-                    <td class="small text-muted">{{ l.item.registro }}{% if l.item.cert_url %}<a href="{{ l.item.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if l.item.tipo == 'link_certificado' or l.item.tipo == 'anexo_certificado' %}<button type="button" class="btn btn-sm btn-success py-0 px-1 ms-1 js-assoc-link" data-campo="c_{{ l.item.tipo }}_{{ l.item.pk }}" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Associar o link do certificado (pop-up)"><i class="bi bi-link-45deg"></i> Associar link</button>{% endif %}{% if l.item.hist_id %}<button type="button" class="btn btn-sm btn-info text-white py-0 px-1 ms-1 js-hist-detalhe" data-url="{% url 'metrologia:historico_detalhe_popup' l.item.hist_id %}" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Detalhamento do certificado (pop-up)"><i class="bi bi-eye"></i> Detalhes</button>{% endif %}{% if can_carimbar_certificado and l.item.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.item.hist_id %}?modal=1" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
+                    <td class="small text-muted">{{ l.item.registro }}{% if l.item.cert_url %}<a href="{{ l.item.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if l.item.tipo == 'link_certificado' or l.item.tipo == 'link_padroes' %}<button type="button" class="btn btn-sm btn-success py-0 px-1 ms-1 js-assoc-link" data-campo="c_{{ l.item.tipo }}_{{ l.item.pk }}" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Associar o link do certificado (pop-up)"><i class="bi bi-link-45deg"></i> Associar link</button>{% endif %}{% if l.item.hist_id %}<button type="button" class="btn btn-sm btn-info text-white py-0 px-1 ms-1 js-hist-detalhe" data-url="{% url 'metrologia:historico_detalhe_popup' l.item.hist_id %}" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Detalhamento do certificado (pop-up)"><i class="bi bi-eye"></i> Detalhes</button>{% endif %}{% if can_carimbar_certificado and l.item.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.item.hist_id %}?modal=1" data-titulo="{{ l.item.tag }} · {{ l.item.registro }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
                     <td style="width:420px">
                         {% if l.item.campo == 'combinado' %}
                         <div class="d-flex gap-2">
@@ -95,9 +94,7 @@
                         <select name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-select form-select-sm"><option value="">—</option>
                             {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
                         {% else %}
-                        {% if l.item.sugestoes %}<datalist id="sug-c{{ l.item.pk }}">{% for u, r in l.item.sugestoes %}<option value="{{ u }}">{{ r }}</option>{% endfor %}</datalist>{% endif %}
-                        <input name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-control form-control-sm" {% if l.item.tipo == 'padroes_utilizados' %}list="lista-codigos" placeholder="Código; outro; aux:código"{% elif l.item.sugestoes %}list="sug-c{{ l.item.pk }}" placeholder="Reutilize um link já usado ou cole outro"{% endif %} {% if l.item.campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif l.item.campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
-                        {% if l.item.tipo == 'anexo_certificado' or l.item.tipo == 'anexo_padrao' %}<input type="file" name="cf_{{ l.item.tipo }}_{{ l.item.pk }}" accept=".pdf,.png,.jpg,.jpeg" class="form-control form-control-sm mt-1" title="Ou envie o arquivo (PDF/imagem)">{% endif %}
+                        <input name="c_{{ l.item.tipo }}_{{ l.item.pk }}" class="form-control form-control-sm" {% if l.item.campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif l.item.campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
                         {% endif %}
                     </td>
                 </tr>
@@ -143,7 +140,6 @@
             <input type="hidden" name="tag" value="{{ tag }}">
             {% if inativos %}<input type="hidden" name="inativos" value="1">{% endif %}
             {% if not so_ultima %}<input type="hidden" name="todas" value="1">{% endif %}
-            <datalist id="lista-codigos">{% for c in codigos %}<option value="{{ c }}">{% endfor %}</datalist>
             {% if permite_nao_atende %}
             <div class="border rounded p-2 mb-3 bg-light">
                 <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
@@ -174,7 +170,7 @@
                     <tr>
                         {% if permite_nao_atende %}<td><input type="checkbox" class="form-check-input" name="sel" value="{{ l.pk }}"></td>{% endif %}
                         <td><strong>{{ l.codigo }}</strong></td>
-                        <td class="small">{{ l.descricao }}{% if l.cert_url %}<a href="{{ l.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if tipo == 'link_certificado' or tipo == 'anexo_certificado' %}<button type="button" class="btn btn-sm btn-success py-0 px-1 ms-1 js-assoc-link" data-campo="v_{{ l.pk }}" data-titulo="{{ l.codigo }} · {{ l.descricao }}" data-pasta="{{ l.pasta_url }}" title="Associar o link do certificado (pop-up)"><i class="bi bi-link-45deg"></i> Associar link</button>{% endif %}{% if l.hist_id %}<button type="button" class="btn btn-sm btn-info text-white py-0 px-1 ms-1 js-hist-detalhe" data-url="{% url 'metrologia:historico_detalhe_popup' l.hist_id %}" data-titulo="{{ l.codigo }} · {{ l.descricao }}" title="Detalhamento do certificado (pop-up)"><i class="bi bi-eye"></i> Detalhes</button>{% endif %}{% if can_carimbar_certificado and l.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.hist_id %}?modal=1" data-titulo="{{ l.codigo }} · {{ l.descricao }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
+                        <td class="small">{{ l.descricao }}{% if l.cert_url %}<a href="{{ l.cert_url }}" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="Visualizar o certificado (abre em pop-up)" onclick="return abrirCertPopup(this.href)"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}{% if tipo == 'link_certificado' or tipo == 'link_padroes' %}<button type="button" class="btn btn-sm btn-success py-0 px-1 ms-1 js-assoc-link" data-campo="v_{{ l.pk }}" data-titulo="{{ l.codigo }} · {{ l.descricao }}" data-pasta="{{ l.pasta_url }}" title="Associar o link do certificado (pop-up)"><i class="bi bi-link-45deg"></i> Associar link</button>{% endif %}{% if l.hist_id %}<button type="button" class="btn btn-sm btn-info text-white py-0 px-1 ms-1 js-hist-detalhe" data-url="{% url 'metrologia:historico_detalhe_popup' l.hist_id %}" data-titulo="{{ l.codigo }} · {{ l.descricao }}" title="Detalhamento do certificado (pop-up)"><i class="bi bi-eye"></i> Detalhes</button>{% endif %}{% if can_carimbar_certificado and l.hist_id %}<button type="button" class="btn btn-sm btn-warning py-0 px-1 ms-1 js-carimbo-temp" data-url="{% url 'visualizar_certificado' l.hist_id %}?modal=1" data-titulo="{{ l.codigo }} · {{ l.descricao }}" title="Carimbo temporário, erros e incertezas deste certificado"><i class="bi bi-patch-check"></i> Carimbar</button>{% endif %}</td>
                         <td>
                             {% if campo == 'combinado' %}
                             <div class="d-flex gap-2">
@@ -185,11 +181,9 @@
                             <select name="v_{{ l.pk }}" class="form-select form-select-sm"><option value="">—</option>
                                 {% for v, r in opcoes %}<option value="{{ v }}">{{ r }}</option>{% endfor %}</select>
                             {% else %}
-                            {% if l.sugestoes %}<datalist id="sug-{{ l.pk }}">{% for u, r in l.sugestoes %}<option value="{{ u }}">{{ r }}</option>{% endfor %}</datalist>{% endif %}
                             {% if l.pasta_url and campo == 'url' %}<div class="input-group input-group-sm">{% endif %}
-                            <input name="v_{{ l.pk }}" class="form-control form-control-sm" {% if tipo == 'padroes_utilizados' %}list="lista-codigos" placeholder="Código; outro; aux:código"{% elif l.sugestoes %}list="sug-{{ l.pk }}" placeholder="Reutilize um link já usado ou cole outro"{% endif %} {% if campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
+                            <input name="v_{{ l.pk }}" class="form-control form-control-sm" {% if campo == 'numero' %}inputmode="decimal" placeholder="0,00"{% elif campo == 'url' %}type="url" placeholder="https://..."{% endif %}>
                             {% if l.pasta_url and campo == 'url' %}<a href="{{ l.pasta_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary" title="Abrir a pasta da categoria (atalho; cole aqui o link direto do certificado)"><i class="bi bi-folder2-open"></i></a></div>{% endif %}
-                            {% if tipo == 'anexo_certificado' or tipo == 'anexo_padrao' %}<input type="file" name="f_{{ l.pk }}" accept=".pdf,.png,.jpg,.jpeg" class="form-control form-control-sm mt-1" title="Ou envie o arquivo (PDF/imagem)">{% endif %}
                             {% endif %}
                         </td>
                     </tr>
@@ -200,7 +194,7 @@
                 </table>
             </div>
             <div class="d-flex justify-content-between align-items-center">
-                <div class="small text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · linhas deixadas em branco são ignoradas. Nos anexos, informe o link <em>ou</em> envie o arquivo.
+                <div class="small text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · linhas deixadas em branco são ignoradas.
                     {% if pagina.has_previous %}<a href="?tipo={{ tipo }}&{{ qs_url }}{% if tag %}&tag={{ tag }}{% endif %}&page={{ pagina.previous_page_number }}">‹ anterior</a>{% endif %}
                     {% if pagina.has_next %}<a href="?tipo={{ tipo }}&{{ qs_url }}{% if tag %}&tag={{ tag }}{% endif %}&page={{ pagina.next_page_number }}">próxima ›</a>{% endif %}</div>
                 {% if linhas %}<button class="btn btn-primary">Salvar preenchidos</button>{% endif %}

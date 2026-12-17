@@ -20,7 +20,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 from django.db.models import Count, Exists, Min, OuterRef, Q, Subquery
 
-from metrologia.models import AplicacaoUnidade, ArquivoPadrao, FaixaMedicao, HistoricoCalibracao, Instrumento, ResultadoFaixaCalibracao
+from metrologia.models import AplicacaoUnidade, FaixaMedicao, HistoricoCalibracao, Instrumento, ResultadoFaixaCalibracao
 
 # chave -> (rótulo, nível, tipo de campo)
 TIPOS = {
@@ -30,14 +30,12 @@ TIPOS = {
     'nominal': ('Nominal', 'faixa', 'numero'),
     'tolerancia': ('Tolerância (+/-)', 'faixa', 'numero'),
     'link_certificado': ('Link do certificado (Drive)', 'calibracao', 'url'),
+    # calibração sem selo RBC: o certificado não traz a rastreabilidade, então se cobra um único link
+    # para o certificado dos padrões (não se cadastra padrão por padrão)
+    'link_padroes': ('Link do certificado dos padrões (sem selo RBC)', 'calibracao', 'url'),
     'erro': ('Erro (absoluto) do certificado', 'resultado', 'numero'),
     'incerteza': ('Incerteza (absoluta) do certificado', 'resultado', 'numero'),
     'criterio_resultado': ('Resultado escolhido para análise do certificado', 'calibracao', 'escolha'),
-    # calibrações sem selo RBC: o certificado não traz a rastreabilidade, então os padrões
-    # usados e seus certificados precisam estar no Calibra
-    'padroes_utilizados': ('Padrões utilizados (calibração sem selo RBC)', 'calibracao', 'texto'),
-    'anexo_padrao': ('Anexo do certificado dos padrões (sem selo RBC)', 'padrao', 'url'),
-    'anexo_certificado': ('Anexo do certificado (sem arquivo nem link)', 'calibracao', 'url'),
 }
 
 # Visão "por campo": erro e incerteza aparecem juntos numa só lista (uma linha por faixa, com os
@@ -98,19 +96,8 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
                                             **{f'{campo}__isnull': True})
                 .select_related('instrumento', 'unidade').order_by('instrumento__tag', 'valor_minimo'))
     cal = _calibracoes(incluir_inativos, so_ultima)
-    if tipo == 'padroes_utilizados':
-        com_padrao = ArquivoPadrao.objects.filter(historico=OuterRef('pk'), tipo='PADRAO')
+    if tipo == 'link_padroes':
         return (cal.filter(tem_selo_rbc=False).filter(Q(link_padroes='') | Q(link_padroes__isnull=True))
-                .annotate(tem=Exists(com_padrao)).filter(tem=False)
-                .order_by('instrumento__tag', '-data_calibracao'))
-    if tipo == 'anexo_padrao':
-        return (ArquivoPadrao.objects.filter(historico__in=cal.filter(tem_selo_rbc=False), tipo='PADRAO')
-                .filter(Q(arquivo='') | Q(arquivo__isnull=True), Q(link='') | Q(link__isnull=True))
-                .select_related('historico__instrumento')
-                .order_by('historico__instrumento__tag', '-historico__data_calibracao', 'nome'))
-    if tipo == 'anexo_certificado':
-        return (cal.filter(Q(certificado='') | Q(certificado__isnull=True),
-                           Q(link_certificado='') | Q(link_certificado__isnull=True))
                 .order_by('instrumento__tag', '-data_calibracao'))
     if tipo == 'link_certificado':
         return cal.filter(Q(link_certificado__isnull=True) | Q(link_certificado='')).order_by(
@@ -148,10 +135,6 @@ def descrever(tipo, obj):
     if nivel == 'calibracao':
         return (obj.instrumento.tag,
                 f'Certificado {obj.numero_certificado} — {obj.data_calibracao:%d/%m/%Y}', '')
-    if nivel == 'padrao':
-        h = obj.historico
-        return (h.instrumento.tag, f'Padrão {obj.nome} — cert. {h.numero_certificado} '
-                f'({h.data_calibracao:%d/%m/%Y})', '')
     h = obj.historico
     return (h.instrumento.tag, f'Cert. {h.numero_certificado} ({h.data_calibracao:%d/%m/%Y}) — faixa '
             f'{obj.valor_minimo.normalize():f} a {obj.valor_maximo.normalize():f}', '')
@@ -164,7 +147,7 @@ def certificado_url(tipo, obj):
     nivel = TIPOS_TELA[tipo][1]
     if nivel == 'calibracao':
         h = obj
-    elif nivel in ('resultado', 'padrao'):
+    elif nivel == 'resultado':
         h = obj.historico
     else:
         return ''
@@ -178,7 +161,7 @@ def historico_id(tipo, obj):
     nivel = TIPOS_TELA[tipo][1]
     if nivel == 'calibracao':
         return obj.pk
-    if nivel in ('resultado', 'padrao'):
+    if nivel in ('resultado',):
         return obj.historico_id
     return None
 
@@ -189,45 +172,12 @@ def pasta_categoria_url(tipo, obj):
     nivel = TIPOS_TELA[tipo][1]
     if nivel == 'calibracao':
         inst = obj.instrumento
-    elif nivel in ('resultado', 'padrao'):
+    elif nivel == 'resultado':
         inst = obj.historico.instrumento
     else:
         inst = getattr(obj, 'instrumento', obj)
     cat = getattr(inst, 'categoria', None)
     return (cat.link_pasta_certificados or '') if cat is not None else ''
-
-
-def _com_anexo(nome, tipo):
-    """Padrões/auxiliares já cadastrados com esse código e algum anexo (arquivo ou link), mais recentes primeiro."""
-    return (ArquivoPadrao.objects.filter(nome__iexact=nome, tipo=tipo)
-            .filter(~Q(arquivo='') | ~Q(link=''))
-            .select_related('historico').order_by('-historico__data_calibracao', '-pk'))
-
-
-def _reaproveitar_anexo(novo):
-    """Se o código já foi usado em outro certificado, herda arquivo, link, certificado e validade."""
-    ref = _com_anexo(novo.nome, novo.tipo).first()
-    if ref:
-        novo.nome = ref.nome
-        novo.arquivo, novo.link = ref.arquivo, ref.link
-        novo.certificado_ref, novo.validade, novo.descricao = ref.certificado_ref, ref.validade, ref.descricao
-
-
-def sugestoes_anexo(padrao):
-    """Links já usados por outros registros do mesmo código: [(link, 'cert. X — dd/mm/aaaa')]."""
-    vistos, saida = set(), []
-    for r in _com_anexo(padrao.nome, padrao.tipo).exclude(pk=padrao.pk).exclude(link=''):
-        if r.link not in vistos:
-            vistos.add(r.link)
-            saida.append((r.link, f'cert. {r.historico.numero_certificado} — {r.historico.data_calibracao:%d/%m/%Y}'))
-    return saida[:8]
-
-
-def codigos_conhecidos():
-    """Códigos de padrões e auxiliares já cadastrados, para busca/autocompletar ('aux:' nos auxiliares)."""
-    padroes = ArquivoPadrao.objects.filter(tipo='PADRAO').values_list('nome', flat=True).distinct()
-    aux = ArquivoPadrao.objects.filter(tipo='AUXILIAR').values_list('nome', flat=True).distinct()
-    return sorted(set(padroes)) + ['aux:' + n for n in sorted(set(aux))]
 
 
 def _decimal(txt):
@@ -253,27 +203,7 @@ def salvar(tipo, pk, valor):
     if not valor:
         return False
     nivel = TIPOS[tipo][1]
-    if tipo in ('anexo_padrao', 'anexo_certificado'):
-        _validar_link(valor)
-    if tipo == 'padroes_utilizados':
-        hist = HistoricoCalibracao.objects.get(pk=pk)
-        # vários códigos separados por ';'. Prefixo "aux:" = equipamento auxiliar (opcional).
-        for parte in [p.strip() for p in valor.split(';') if p.strip()]:
-            tipo_arq = 'PADRAO'
-            if parte.lower().startswith('aux:'):
-                tipo_arq, parte = 'AUXILIAR', parte[4:].strip()
-            if not parte:
-                continue
-            if len(parte) > ArquivoPadrao._meta.get_field('nome').max_length:
-                raise ErroPreenchimento('Código do padrão muito longo.')
-            novo = ArquivoPadrao(historico=hist, nome=parte, tipo=tipo_arq)
-            _reaproveitar_anexo(novo)
-            novo.save()
-    elif tipo == 'anexo_padrao':
-        ArquivoPadrao.objects.filter(pk=pk).update(link=valor)
-    elif tipo == 'anexo_certificado':
-        HistoricoCalibracao.objects.filter(pk=pk).update(link_certificado=valor)
-    elif nivel == 'instrumento':
+    if nivel == 'instrumento':
         obj = Instrumento.objects.get(pk=pk)
         if tipo == 'documento_referencia':
             limite = Instrumento._meta.get_field('documento_referencia').max_length
@@ -292,9 +222,9 @@ def salvar(tipo, pk, valor):
         obj.save(update_fields=[campo])
     elif nivel == 'calibracao':
         obj = HistoricoCalibracao.objects.get(pk=pk)
-        if tipo == 'link_certificado':
+        if tipo in ('link_certificado', 'link_padroes'):
             _validar_link(valor)
-            obj.link_certificado = valor
+            setattr(obj, tipo, valor)
         else:
             opcoes = dict(HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES)
             por_rotulo = {r.lower(): c for c, r in opcoes.items()}
@@ -335,38 +265,13 @@ def marcar_nao_atende(tipo, pks, justificativa, resultado_encontrado='', tipo_re
     return n
 
 
-TIPOS_COM_UPLOAD = ('anexo_certificado', 'anexo_padrao')
-EXT_UPLOAD = ('.pdf', '.png', '.jpg', '.jpeg')
-MAX_UPLOAD_MB = 20
-
-
-def salvar_arquivo(tipo, pk, arquivo):
-    """Anexa um arquivo enviado (upload) à pendência de anexo. Devolve True se gravou."""
-    if tipo not in TIPOS_COM_UPLOAD:
-        raise ErroPreenchimento('Este campo não aceita arquivo.')
-    if not arquivo.name.lower().endswith(EXT_UPLOAD):
-        raise ErroPreenchimento(f'{arquivo.name}: envie PDF ou imagem (PNG/JPG).')
-    if arquivo.size > MAX_UPLOAD_MB * 1024 * 1024:
-        raise ErroPreenchimento(f'{arquivo.name}: passa de {MAX_UPLOAD_MB} MB.')
-    if tipo == 'anexo_certificado':
-        obj = HistoricoCalibracao.objects.get(pk=pk)
-        obj.certificado.save(arquivo.name, arquivo, save=False)
-        obj.save(update_fields=['certificado'])
-    else:
-        obj = ArquivoPadrao.objects.get(pk=pk)
-        obj.arquivo.save(arquivo.name, arquivo, save=False)
-        obj.save(update_fields=['arquivo'])
-    return True
-
-
 # ---------------------------------------------------------------------------------------------
 # Visão por categoria do instrumento
 # ---------------------------------------------------------------------------------------------
 
 _CAMINHO_CATEGORIA = {'instrumento': 'categoria_id', 'faixa': 'instrumento__categoria_id',
                       'calibracao': 'instrumento__categoria_id',
-                      'resultado': 'historico__instrumento__categoria_id',
-                      'padrao': 'historico__instrumento__categoria_id'}
+                      'resultado': 'historico__instrumento__categoria_id'}
 
 
 def valor_atual(obj, campo):
@@ -400,7 +305,7 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
         qs = _filtrar(queryset(tipo, incluir_inativos, so_ultima), nivel, categoria)
         for o in qs:
             tag, desc, _ = descrever(tipo, o)
-            hist = o if nivel == 'calibracao' else (o.historico if nivel in ('resultado', 'padrao') else None)
+            hist = o if nivel == 'calibracao' else (o.historico if nivel == 'resultado' else None)
             inst = o if nivel == 'instrumento' else (hist.instrumento if hist else o.instrumento)
             itens.append({
                 'tag': tag, 'instrumento': inst.descricao,
@@ -410,8 +315,7 @@ def itens_da_categoria(categoria, incluir_inativos=False, so_ultima=True):
                 'registro': '' if nivel == 'instrumento' else desc,
                 'erro_atual': valor_atual(o, 'erro'), 'incerteza_atual': valor_atual(o, 'incerteza'),
                 'cert_url': certificado_url(tipo, o),
-                'hist_id': hist.pk if hist else None,
-                'sugestoes': sugestoes_anexo(o) if tipo == 'anexo_padrao' else []})
+                'hist_id': hist.pk if hist else None})
     return itens
 
 
@@ -534,7 +438,6 @@ def exportar_xlsx(tipo=None, categoria=TODAS, incluir_inativos=False, so_ultima=
         'Não altere as colunas Tipo e ID: é por elas que o Calibra localiza o registro.',
         'Linhas deixadas em branco são ignoradas.',
         'Números: use vírgula ou ponto (ex.: 0,25). Link: começa com http:// ou https://.',
-        'Padrões utilizados: informe o código; vários separados por ";" e "aux:" antes do código para equipamento auxiliar. Código já usado em outro certificado herda o anexo.',
         'Resultado escolhido: "Maior Erro e Incerteza" ou "Faixa de Trabalho".'):
         nota.append([linha])
     nota.column_dimensions['A'].width = 100
