@@ -36,6 +36,16 @@
                     </div>
                     {% if form.ativo.errors %}<div class="text-danger small mt-1">{{ form.ativo.errors|join:', ' }}</div>{% endif %}
                 </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        {{ form.exige_colaborador }}
+                        <label class="form-check-label" for="id_exige_colaborador">{{ form.exige_colaborador.label }}</label>
+                    </div>
+                    <div class="form-check mt-2">
+                        {{ form.exige_maquina }}
+                        <label class="form-check-label" for="id_exige_maquina">{{ form.exige_maquina.label }}</label>
+                    </div>
+                </div>
             </div>
         </div>
         <div class="card-footer bg-white d-flex justify-content-end gap-2">

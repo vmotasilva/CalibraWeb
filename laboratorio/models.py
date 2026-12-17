@@ -34,6 +34,16 @@ class CategoriaLaboratorio(models.Model):
     )
     descricao = models.TextField(blank=True, verbose_name="Descricao")
     ativo = models.BooleanField(default=True, verbose_name="Ativa")
+    exige_colaborador = models.BooleanField(
+        default=False,
+        verbose_name="Associar colaborador",
+        help_text="Permite/exige associar um colaborador nas ocorrencias desta categoria.",
+    )
+    exige_maquina = models.BooleanField(
+        default=False,
+        verbose_name="Associar maquina",
+        help_text="Permite/exige associar uma maquina nas ocorrencias desta categoria.",
+    )
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
 
@@ -48,14 +58,6 @@ class CategoriaLaboratorio(models.Model):
     @property
     def nome_normalizado(self):
         return _normalizar_texto_categoria(self.nome)
-
-    @property
-    def exige_colaborador(self):
-        return self.nome_normalizado.startswith("falta de colaborador")
-
-    @property
-    def exige_maquina(self):
-        return self.nome_normalizado.startswith("parada de maquina") or self.nome_normalizado.startswith("parada de manutencao")
 
 
 from rh.models import Colaborador
