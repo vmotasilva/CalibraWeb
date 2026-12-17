@@ -590,6 +590,18 @@ def _resolve_cor_resposta(pergunta: PerguntaAuditoria, valor: str) -> str:
 _VALORES_NAO_CONFORME = {"nao conforme", "nao", "nc", "reprovado", "critico"}
 
 
+def _so_respostas_nc(respostas_qs):
+    """Restringe o queryset às respostas não conformes, filtrando no banco.
+
+    A normalização (minúsculas, sem acento) é feita em Python sobre os valores distintos do conjunto;
+    em seguida o banco devolve só as linhas com esses valores. Antes, todas as respostas do histórico
+    (até 104 semanas) eram trazidas e descartadas em Python, o que gerava milhares de linhas por abertura.
+    """
+    valores = respostas_qs.order_by().values_list("valor", flat=True).distinct()
+    nc = [v for v in valores if _normalize_text_token(v) in _VALORES_NAO_CONFORME]
+    return respostas_qs.filter(valor__in=nc) if nc else respostas_qs.none()
+
+
 def _calcular_semanas_consecutivas_nc(registro: RegistroAuditoria, pergunta_ids: list[int]) -> dict[int, int]:
     """
     Para cada pergunta, conta quantas semanas seguidas (terminando na semana deste registro)
@@ -605,22 +617,18 @@ def _calcular_semanas_consecutivas_nc(registro: RegistroAuditoria, pergunta_ids:
     semana_atual = segunda_da_semana(registro.periodo_inicio)
     limite_inferior = semana_atual - timedelta(weeks=104)
 
-    linhas = (
-        RespostaAuditoria.objects.filter(
-            registro__modelo_id=registro.modelo_id,
-            registro__alvo=registro.alvo,
-            registro__periodo_inicio__lte=registro.periodo_inicio,
-            registro__periodo_inicio__gte=limite_inferior,
-            pergunta_id__in=pergunta_ids,
-        )
-        .exclude(valor="")
-        .values_list("pergunta_id", "registro__periodo_inicio", "valor")
-    )
+    respostas = RespostaAuditoria.objects.filter(
+        registro__modelo_id=registro.modelo_id,
+        registro__alvo=registro.alvo,
+        registro__periodo_inicio__lte=registro.periodo_inicio,
+        registro__periodo_inicio__gte=limite_inferior,
+        pergunta_id__in=pergunta_ids,
+    ).exclude(valor="")
+    linhas = _so_respostas_nc(respostas).order_by().values_list("pergunta_id", "registro__periodo_inicio").distinct()
 
     semanas_nc: set[tuple[int, dt_date]] = set()
-    for pergunta_id, inicio, valor in linhas:
-        if _normalize_text_token(valor) in _VALORES_NAO_CONFORME:
-            semanas_nc.add((pergunta_id, segunda_da_semana(inicio)))
+    for pergunta_id, inicio in linhas:
+        semanas_nc.add((pergunta_id, segunda_da_semana(inicio)))
 
     resultado: dict[int, int] = {}
     for pergunta_id in pergunta_ids:
@@ -4300,14 +4308,16 @@ def _adicionar_aba_semanas_nc(wb, modelo, perguntas, registros) -> None:
         return d - timedelta(days=d.weekday())
 
     semanas_nc: set[tuple[str, int, dt_date]] = set()
+    respostas = RespostaAuditoria.objects.filter(registro__modelo=modelo, pergunta__in=perguntas).exclude(valor="")
     linhas = (
-        RespostaAuditoria.objects.filter(registro__modelo=modelo, pergunta__in=perguntas)
-        .exclude(valor="")
-        .values_list("registro__alvo", "pergunta_id", "registro__periodo_inicio", "valor")
+        _so_respostas_nc(respostas)
+        .filter(registro__periodo_inicio__isnull=False)
+        .order_by()
+        .values_list("registro__alvo", "pergunta_id", "registro__periodo_inicio")
+        .distinct()
     )
-    for alvo, pergunta_id, inicio, valor in linhas:
-        if inicio and _normalize_text_token(valor) in _VALORES_NAO_CONFORME:
-            semanas_nc.add((alvo, pergunta_id, segunda_da_semana(inicio)))
+    for alvo, pergunta_id, inicio in linhas:
+        semanas_nc.add((alvo, pergunta_id, segunda_da_semana(inicio)))
 
     ws = wb.create_sheet("Semanas NC")
     ws.append(["ID", "Período Início", "Período Fim", "Alvo"] + [p.pergunta for p in perguntas])

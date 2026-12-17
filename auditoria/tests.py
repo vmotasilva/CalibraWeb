@@ -1,6 +1,6 @@
 import io
 import json
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
 from django.contrib.messages import get_messages
@@ -1706,6 +1706,28 @@ class SemanasConsecutivasNaoConformeTests(TestCase):
         atual = self._registro(date(2026, 10, 26), "Sim")
         res = _calcular_semanas_consecutivas_nc(atual, [self.pergunta.id])
         self.assertEqual(res[self.pergunta.id], 0)
+
+    def test_variacoes_de_grafia_continuam_contando(self):
+        self._registro(date(2026, 10, 12), " CRÍTICO ")
+        self._registro(date(2026, 10, 19), "NÃO CONFORME")
+        atual = self._registro(date(2026, 10, 26), "nc")
+        res = _calcular_semanas_consecutivas_nc(atual, [self.pergunta.id])
+        self.assertEqual(res[self.pergunta.id], 3)
+
+    def test_banco_devolve_so_respostas_nao_conformes(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        for i in range(6):
+            self._registro(date(2026, 9, 7) + timedelta(weeks=i), "Sim")
+        atual = self._registro(date(2026, 10, 26), "Não")
+        with CaptureQueriesContext(connection) as ctx:
+            res = _calcular_semanas_consecutivas_nc(atual, [self.pergunta.id])
+        self.assertEqual(res[self.pergunta.id], 1)
+        sql_dados = [q["sql"] for q in ctx.captured_queries if "periodo_inicio" in q["sql"].split("FROM")[0]]
+        self.assertEqual(len(sql_dados), 1)
+        self.assertIn('"valor" IN', sql_dados[0])  # filtro de valores NC feito no banco
+        self.assertNotIn('"auditoria_respostaauditoria"."valor"', sql_dados[0].split("FROM")[0])  # valor nem é lido
 
 
 class OcorrenciasAcompanhamentoTests(TestCase):
