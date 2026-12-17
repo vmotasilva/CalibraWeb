@@ -10,7 +10,7 @@ from django.views.static import serve
 from django.views.generic import RedirectView
 from django.views.decorators.csrf import csrf_exempt
 import os
-from shared.egress_views import egress_metricas_view
+from shared.egress_views import acessos_view, egress_metricas_view
 
 # Conditionally import 2FA URLs if two_factor is installed
 try:
@@ -167,6 +167,7 @@ urlpatterns = [
     
     # 3. Admin
     path("metricas/egress/", egress_metricas_view, name="egress_metricas"),
+    path("metricas/acessos/", acessos_view, name="acessos_metricas"),
     path("admin/", admin.site.urls),
     
     # 4. Autenticação com 2FA

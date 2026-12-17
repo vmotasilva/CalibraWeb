@@ -11,6 +11,7 @@ from django.contrib import messages
 from django.http import HttpResponse, Http404, JsonResponse
 from django.db import transaction
 from procedures.models import TemplateDocumentoTreinamento
+from procedures.template_cache import conteudo_base64
 from procedures.services.controle_treinamento_service import TAGS_DOCUMENTO as TAGS_CONTROLE_TREINAMENTO
 
 
@@ -231,7 +232,7 @@ def template_config_download_view(request, template_id):
     import base64
     from django.http import FileResponse
 
-    template = get_object_or_404(TemplateDocumentoTreinamento, id=template_id)
+    template = get_object_or_404(TemplateDocumentoTreinamento.objects.defer('arquivo_base64'), id=template_id)
     
     content_types = {
         'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -242,9 +243,10 @@ def template_config_download_view(request, template_id):
     filename = template.nome_arquivo_original or (os.path.basename(template.arquivo.name) if template.arquivo else f"{template.codigo}.{template.tipo_arquivo}")
 
     # 1. Prioridade: Servir diretamente do Base64 gravado no banco de dados
-    if template.arquivo_base64:
+    conteudo_b64 = conteudo_base64(template)
+    if conteudo_b64:
         try:
-            data = base64.b64decode(template.arquivo_base64)
+            data = base64.b64decode(conteudo_b64)
             response = HttpResponse(data, content_type=content_type)
             response['Content-Disposition'] = f'attachment; filename="{filename}"'
             return response

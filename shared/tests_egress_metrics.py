@@ -32,6 +32,14 @@ class _FakeRedis:
     def hgetall(self, chave):
         return dict(self.hashes.get(chave, {}))
 
+    def hincrby(self, chave, campo, valor):
+        h = self.hashes.setdefault(chave, {})
+        h[campo.encode()] = int(h.get(campo.encode(), 0)) + valor
+        return h[campo.encode()]
+
+    def expire(self, chave, segundos):
+        self.expirou[chave] = segundos
+
 
 class ContadorTests(TestCase):
     def test_conta_so_select_e_usa_rowcount(self):
@@ -119,3 +127,52 @@ class EgressMetricsTests(TestCase):
         self.client.force_login(comum)
         with mock.patch.dict("os.environ", {"EGRESS_METRICS": "off"}):
             self.assertEqual(self.client.get("/metricas/egress/").status_code, 403)
+
+
+class ContadorDeAcessosTests(TestCase):
+    def setUp(self):
+        self.redis = _FakeRedis()
+        self.user = get_user_model().objects.create_superuser(username="acessos.admin", password="x")
+        self.client.force_login(self.user)
+
+    def _acessos(self):
+        return {k.decode(): v for k, v in self.redis.hashes.get(egress_metrics.chave_acessos_do_dia(), {}).items()}
+
+    def test_conta_cada_acesso_quando_a_amostra_e_um(self):
+        for _ in range(3):
+            self.assertTrue(egress_metrics.contar_acesso("rh/", amostra=1, redis=self.redis))
+        self.assertEqual(self._acessos(), {"rh/": 3})
+        self.assertEqual(self.redis.expirou[egress_metrics.chave_acessos_do_dia()], egress_metrics.RETENCAO_ACESSOS)
+
+    def test_amostra_pondera_o_acesso_sorteado(self):
+        self.assertTrue(egress_metrics.contar_acesso("rh/", amostra=4, redis=self.redis, sorteio=lambda: 0.1))
+        self.assertFalse(egress_metrics.contar_acesso("rh/", amostra=4, redis=self.redis, sorteio=lambda: 0.9))
+        self.assertEqual(self._acessos(), {"rh/": 4})
+
+    def test_rotas_ignoradas_e_desligado(self):
+        for rota in ("static/x", "metricas/egress/", "sem-rota"):
+            self.assertFalse(egress_metrics.contar_acesso(rota, amostra=1, redis=self.redis))
+        self.assertFalse(egress_metrics.contar_acesso("rh/", amostra=0, redis=self.redis))
+        self.assertEqual(self._acessos(), {})
+
+    def test_middleware_conta_o_acesso_da_rota(self):
+        with mock.patch.object(egress_metrics, "cliente_redis", return_value=self.redis), \
+                mock.patch.dict("os.environ", {"EGRESS_ACESSOS_AMOSTRA": "1", "EGRESS_METRICS_MIN_LINHAS": "100000",
+                                               "EGRESS_METRICS_MIN_CONSULTAS": "100000"}):
+            self.client.get("/rh/api/setores/")
+        self.assertIn("rh/api/setores/", self._acessos())
+
+    def test_relatorio_lista_acessos_e_rotas_sem_acesso(self):
+        egress_metrics.contar_acesso("rh/api/setores/", amostra=1, redis=self.redis)
+        with mock.patch.object(egress_metrics, "cliente_redis", return_value=self.redis):
+            resp = self.client.get("/metricas/acessos/?format=json&dias=7")
+        dados = resp.json()
+        self.assertEqual(dados["acessos"], [{"rota": "rh/api/setores/", "acessos": 1}])
+        self.assertIn("rh/api/cargos/", dados["sem_acesso"])
+        self.assertNotIn("rh/api/setores/", dados["sem_acesso"])
+        self.assertFalse([r for r in dados["sem_acesso"] if r.startswith(("admin/", "metricas/"))])
+
+    def test_relatorio_so_para_superusuario(self):
+        comum = get_user_model().objects.create_user(username="acessos.comum", password="x", is_staff=True)
+        self.client.force_login(comum)
+        self.assertEqual(self.client.get("/metricas/acessos/").status_code, 403)

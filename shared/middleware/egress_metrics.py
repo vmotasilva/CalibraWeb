@@ -13,10 +13,17 @@ Como funciona
 - Só funciona com o cache Redis (django-redis). Sem Redis, ou com ``EGRESS_METRICS=off``, não faz nada.
 - Nunca derruba a requisição: qualquer erro na medição é ignorado.
 
-Leitura: ``/metricas/egress/`` (somente superusuário).
+Contador de acessos (para decidir o que remover)
+- Além do consumo, conta quantas vezes cada rota foi acessada, num hash por dia (``acessos:AAAA-MM-DD``, 60 dias).
+- Para poupar comandos do Redis a contagem é amostrada: cada acesso sorteado vale ``EGRESS_ACESSOS_AMOSTRA`` acessos
+  (padrão 3; ``1`` conta tudo; ``0`` desliga). A soma continua sendo uma estimativa sem viés.
+- Rotas de estáticos, de métricas e de login/healthchecks não entram.
+
+Leitura: ``/metricas/egress/`` e ``/metricas/acessos/`` (somente superusuário).
 """
 import logging
 import os
+import random
 from datetime import timedelta
 
 from django.core.cache import cache
@@ -27,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 PREFIXO = "egress:"
 RETENCAO_SEGUNDOS = 14 * 24 * 3600
+PREFIXO_ACESSOS = "acessos:"
+RETENCAO_ACESSOS = 60 * 24 * 3600
+_IGNORAR_ROTAS = ("metricas/", "static/", "media/", "favicon", "health", "sem-rota")
 
 
 def ativo():
@@ -45,6 +55,13 @@ def _min_consultas():
         return int(os.environ.get("EGRESS_METRICS_MIN_CONSULTAS", "30"))
     except ValueError:
         return 30
+
+
+def _amostra_acessos():
+    try:
+        return max(int(os.environ.get("EGRESS_ACESSOS_AMOSTRA", "3")), 0)
+    except ValueError:
+        return 3
 
 
 def cliente_redis():
@@ -70,6 +87,41 @@ def nome_da_rota(request):
 def _linhas_da_consulta(cursor):
     """Linhas devolvidas pela última consulta. No PostgreSQL, ``rowcount`` do SELECT já é o total (o SQLite dos testes devolve -1)."""
     return max(getattr(cursor, "rowcount", 0) or 0, 0)
+
+
+def chave_acessos_do_dia(dia=None):
+    return f"{PREFIXO_ACESSOS}{dia or timezone.localdate()}"
+
+
+def contar_acesso(rota, amostra=None, redis=None, sorteio=random.random):
+    """Soma 1 acesso (ponderado pela amostra) à rota. Devolve True se gravou."""
+    amostra = _amostra_acessos() if amostra is None else amostra
+    if amostra <= 0 or rota.startswith(_IGNORAR_ROTAS):
+        return False
+    if amostra > 1 and sorteio() >= 1.0 / amostra:
+        return False
+    redis = redis or cliente_redis()
+    if redis is None:
+        return False
+    chave = chave_acessos_do_dia()
+    novo = redis.hincrby(chave, rota, max(amostra, 1))
+    if novo <= amostra or sorteio() < 0.02:  # renova a validade na criação e de vez em quando
+        redis.expire(chave, RETENCAO_ACESSOS)
+    return True
+
+
+def ler_acessos(dias=7, redis=None):
+    """Soma os últimos ``dias`` dias: {rota: acessos estimados}; None sem Redis."""
+    redis = redis or cliente_redis()
+    if redis is None:
+        return None
+    total = {}
+    hoje = timezone.localdate()
+    for i in range(dias):
+        for campo, valor in (redis.hgetall(chave_acessos_do_dia(hoje - timedelta(days=i))) or {}).items():
+            campo = campo.decode() if isinstance(campo, bytes) else campo
+            total[campo] = total.get(campo, 0) + int(valor)
+    return total
 
 
 class _Contador:
@@ -114,8 +166,10 @@ class EgressMetricsMiddleware:
         with connection.execute_wrapper(contador):
             response = self.get_response(request)
         try:
+            rota = nome_da_rota(request)
             if contador.linhas >= _min_linhas() or contador.consultas >= _min_consultas():
-                registrar(nome_da_rota(request), contador.linhas, contador.consultas)
+                registrar(rota, contador.linhas, contador.consultas)
+            contar_acesso(rota)
         except Exception:
             logger.debug("egress_metrics: falha ao gravar", exc_info=True)
         return response
