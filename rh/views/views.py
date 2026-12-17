@@ -11,7 +11,11 @@ from django.views.decorators.http import require_http_methods, require_POST
 from django.views.decorators.cache import cache_page
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Q, Prefetch, Count, Max
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
+from django.db.models.functions import Length
+from django.urls import reverse
+import base64
+import binascii
 from django.core.paginator import Paginator
 from django.core.cache import cache
 import logging
@@ -2589,10 +2593,21 @@ def api_colaboradores_filtrados(request):
     )
 
     # 2. Aplicar filtros
+    # Só as colunas que a resposta usa. A foto (base64) NÃO é lida aqui: ela é a maior
+    # coluna da tabela e relê-la para todos os colaboradores a cada filtro gerava a maior
+    # parte do egress. Só se calcula `foto_tam` (no banco) e a imagem vem de
+    # `api_foto_colaborador`, que o navegador mantém em cache.
     funcionarios = Colaborador.objects.filter(
         id__in=list(ids_permitidos)
     ).select_related(
         'setor', 'centro_custo', 'lider', 'supervisor', 'gerente'
+    ).only(
+        'id', 'nome_completo', 'matricula', 'cargo', 'turno',
+        'is_active', 'afastado', 'em_ferias',
+        'setor__nome', 'centro_custo__codigo',
+        'lider__nome_completo', 'supervisor__nome_completo', 'gerente__nome_completo',
+    ).annotate(
+        foto_tam=Length('foto')
     ).order_by("nome_completo")
 
     # Busca por nome/matrícula/ID
@@ -2685,7 +2700,10 @@ def api_colaboradores_filtrados(request):
             'id': colab.id,
             'nome': colab.nome_completo,
             'matricula': colab.matricula or '',
-            'foto': colab.foto if colab.foto else '',
+            'foto': (
+                reverse('rh:api_foto_colaborador', args=[colab.id]) + f'?v={colab.foto_tam}'
+                if colab.foto_tam else ''
+            ),
             'cargo': str(colab.cargo) if colab.cargo else '',
             'setor': colab.setor.nome if colab.setor else '',
             'centro_custo': colab.centro_custo.codigo if colab.centro_custo else '',
@@ -2702,6 +2720,38 @@ def api_colaboradores_filtrados(request):
         'total': len(dados),
         'colaboradores': dados
     })
+
+
+@login_required
+@require_http_methods(["GET"])
+def api_foto_colaborador(request, colab_id):
+    """Devolve a foto do colaborador como imagem, com cache no navegador.
+
+    A listagem passa `?v=<tamanho da foto>`, então uma foto nova muda a URL e o navegador
+    busca de novo; sem mudança, não volta ao banco. Respeita a mesma visibilidade da listagem.
+    """
+    foto = (
+        get_colaboradores_acessiveis(request.user)
+        .filter(pk=colab_id)
+        .values_list("foto", flat=True)
+        .first()
+    )
+    if not foto:
+        return HttpResponse(status=404)
+
+    mime = "image/jpeg"
+    dados = foto
+    if foto.startswith("data:"):
+        cabecalho, _, dados = foto.partition(",")
+        mime = cabecalho[5:].split(";")[0] or mime
+    try:
+        conteudo = base64.b64decode(dados, validate=False)
+    except (ValueError, binascii.Error):
+        return HttpResponse(status=404)
+
+    resposta = HttpResponse(conteudo, content_type=mime)
+    resposta["Cache-Control"] = "private, max-age=86400"
+    return resposta
 
 
 @login_required

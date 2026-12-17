@@ -4,8 +4,10 @@ Mede quantas linhas cada rota lê do banco, para achar o que gera egress no Supa
 
 Como funciona
 - Cada requisição passa por um ``connection.execute_wrapper`` que soma ``cursor.rowcount`` das consultas SELECT.
-- Só requisições que leram pelo menos ``EGRESS_METRICS_MIN_LINHAS`` linhas (padrão 100) são gravadas, para
-  gastar poucos comandos do Redis (plano grátis da Upstash: 500 mil comandos/mês).
+- Só são gravadas as requisições que leram pelo menos ``EGRESS_METRICS_MIN_LINHAS`` linhas (padrão 100) **ou**
+  fizeram pelo menos ``EGRESS_METRICS_MIN_CONSULTAS`` consultas (padrão 30): muitas consultas pequenas também
+  geram egress (cada resposta leva metadados do protocolo), mesmo lendo poucas linhas. O corte existe para gastar
+  poucos comandos do Redis (plano grátis da Upstash: 500 mil comandos/mês).
 - Grava em um hash por dia no Redis (``egress:AAAA-MM-DD``) com os campos ``<rota>|r`` (linhas), ``<rota>|q``
   (consultas) e ``<rota>|h`` (requisições). Os hashes expiram em 14 dias.
 - Só funciona com o cache Redis (django-redis). Sem Redis, ou com ``EGRESS_METRICS=off``, não faz nada.
@@ -36,6 +38,13 @@ def _min_linhas():
         return int(os.environ.get("EGRESS_METRICS_MIN_LINHAS", "100"))
     except ValueError:
         return 100
+
+
+def _min_consultas():
+    try:
+        return int(os.environ.get("EGRESS_METRICS_MIN_CONSULTAS", "30"))
+    except ValueError:
+        return 30
 
 
 def cliente_redis():
@@ -105,7 +114,7 @@ class EgressMetricsMiddleware:
         with connection.execute_wrapper(contador):
             response = self.get_response(request)
         try:
-            if contador.linhas >= _min_linhas():
+            if contador.linhas >= _min_linhas() or contador.consultas >= _min_consultas():
                 registrar(nome_da_rota(request), contador.linhas, contador.consultas)
         except Exception:
             logger.debug("egress_metrics: falha ao gravar", exc_info=True)

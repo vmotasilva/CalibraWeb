@@ -72,9 +72,20 @@ class EgressMetricsTests(TestCase):
         self.assertEqual(self.redis.expirou[egress_metrics.chave_do_dia()], egress_metrics.RETENCAO_SEGUNDOS)
 
     def test_requisicao_leve_nao_grava(self):
-        with mock.patch.dict("os.environ", {"EGRESS_METRICS_MIN_LINHAS": "100000"}):
+        with mock.patch.dict("os.environ", {"EGRESS_METRICS_MIN_LINHAS": "100000", "EGRESS_METRICS_MIN_CONSULTAS": "100000"}):
             self.client.get("/metricas/egress/?format=json")
         self.assertEqual(self.redis.hashes, {})
+
+    def test_muitas_consultas_com_poucas_linhas_tambem_grava(self):
+        with mock.patch.dict("os.environ", {"EGRESS_METRICS_MIN_LINHAS": "100000", "EGRESS_METRICS_MIN_CONSULTAS": "1"}):
+            self.client.get("/metricas/egress/?format=json")
+        self.assertEqual(self._rota("metricas/egress/"), 1)
+
+    def test_relatorio_ordena_por_consultas(self):
+        egress_metrics.registrar("poucas-linhas/", 10, 900, redis=self.redis)
+        egress_metrics.registrar("muitas-linhas/", 5000, 3, redis=self.redis)
+        resp = self.client.get("/metricas/egress/?format=json&ordem=consultas")
+        self.assertEqual([r["rota"] for r in resp.json()["rotas"][:2]], ["poucas-linhas/", "muitas-linhas/"])
 
     def test_desligado_por_variavel_de_ambiente(self):
         with mock.patch.dict("os.environ", {"EGRESS_METRICS": "off", "EGRESS_METRICS_MIN_LINHAS": "1"}):
