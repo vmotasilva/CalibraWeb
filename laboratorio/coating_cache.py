@@ -3,7 +3,7 @@
 A tela refaz, a cada abertura, o histórico completo de lotes e manutenções de cada máquina para calcular os
 contadores e alertas dos ciclos (centenas de linhas por máquina). Guardamos o resultado por poucos minutos.
 
-- TTL: ``COATING_HISTORICO_CACHE_SEGUNDOS`` (padrão 120; 0 desliga o cache).
+- TTL: ``COATING_HISTORICO_CACHE_SEGUNDOS`` (padrão 1800; 0 desliga o cache; a gravação de qualquer dado do histórico invalida).
 - Invalidação: qualquer gravação/exclusão de lote, manutenção, resposta de checklist, ciclo ou item de ciclo
   troca a "versão" da MÁQUINA afetada, então gravar numa máquina não descarta o cache das outras. Se não for
   possível descobrir a máquina (ex.: exclusão em cascata), troca a versão global (todas as máquinas).
@@ -25,7 +25,7 @@ def _chave_versao_maquina(maquina_id):
 
 
 def _ttl():
-    return int(getattr(settings, "COATING_HISTORICO_CACHE_SEGUNDOS", 120))
+    return int(getattr(settings, "COATING_HISTORICO_CACHE_SEGUNDOS", 1800))
 
 
 def invalidar(*args, **kwargs):
