@@ -203,7 +203,7 @@ def historico_detalhe_popup_view(request, historico_id):
     from shared.templatetags.nav_access import can_nav_view
     hist = get_object_or_404(HistoricoCalibracao.objects.select_related('instrumento'), pk=historico_id)
     return render(request, 'metrologia/_historico_modal_form.html', {
-        'item': hist, 'instrumento': hist.instrumento, 'sem_salvar_carimbar': True,
+        'item': hist, 'instrumento': hist.instrumento, 'sem_salvar_carimbar': True, 'so_link': True,
         'can_editar_historico': can_nav_view(request.user, 'editar_historico_calibracao', 'metrologia'),
         'can_remover_historico': can_nav_view(request.user, 'remover_historico', 'metrologia'),
         'can_carimbar_certificado': False,

@@ -30,6 +30,9 @@ TIPOS = {
     'nominal': ('Nominal', 'faixa', 'numero'),
     'tolerancia': ('Tolerância (+/-)', 'faixa', 'numero'),
     'link_certificado': ('Link do certificado (Drive)', 'calibracao', 'url'),
+    # calibração sem selo RBC: o certificado não traz a rastreabilidade, então se cobra um único link
+    # para o certificado dos padrões (não se cadastra padrão por padrão)
+    'link_padroes': ('Link do certificado dos padrões (sem selo RBC)', 'calibracao', 'url'),
     'erro': ('Erro (absoluto) do certificado', 'resultado', 'numero'),
     'incerteza': ('Incerteza (absoluta) do certificado', 'resultado', 'numero'),
     'criterio_resultado': ('Resultado escolhido para análise do certificado', 'calibracao', 'escolha'),
@@ -93,6 +96,9 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
                                             **{f'{campo}__isnull': True})
                 .select_related('instrumento', 'unidade').order_by('instrumento__tag', 'valor_minimo'))
     cal = _calibracoes(incluir_inativos, so_ultima)
+    if tipo == 'link_padroes':
+        return (cal.filter(tem_selo_rbc=False).filter(Q(link_padroes='') | Q(link_padroes__isnull=True))
+                .order_by('instrumento__tag', '-data_calibracao'))
     if tipo == 'link_certificado':
         return cal.filter(Q(link_certificado__isnull=True) | Q(link_certificado='')).order_by(
             'instrumento__tag', '-data_calibracao')
@@ -216,9 +222,9 @@ def salvar(tipo, pk, valor):
         obj.save(update_fields=[campo])
     elif nivel == 'calibracao':
         obj = HistoricoCalibracao.objects.get(pk=pk)
-        if tipo == 'link_certificado':
+        if tipo in ('link_certificado', 'link_padroes'):
             _validar_link(valor)
-            obj.link_certificado = valor
+            setattr(obj, tipo, valor)
         else:
             opcoes = dict(HistoricoCalibracao.CRITERIO_RESULTADO_CHOICES)
             por_rotulo = {r.lower(): c for c, r in opcoes.items()}
