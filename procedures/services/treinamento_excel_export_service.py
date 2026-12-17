@@ -21,6 +21,7 @@ from openpyxl.utils import get_column_letter
 
 from django.conf import settings
 from django.utils import timezone
+from procedures.template_cache import conteudo_base64
 from procedures.models import (
     PlanejamentoTreinamento,
     RegistroTreinamento,
@@ -38,27 +39,27 @@ def _obter_raw_bytes_template(funcao: str, codigo_busca: str, nome_padrao: str):
     Recupera os bytes brutos do arquivo .xlsx original (do banco Neon ou do disco local),
     preservando 100% dos arquivos internos (drawings, vml, media, shapes, charts, rels).
     """
-    template_config = TemplateDocumentoTreinamento.objects.filter(
+    template_config = TemplateDocumentoTreinamento.objects.defer('arquivo_base64').filter(
         funcao=funcao,
         tipo_arquivo='xlsx',
         ativo=True
     ).first()
 
     if not template_config and codigo_busca:
-        template_config = TemplateDocumentoTreinamento.objects.filter(
+        template_config = TemplateDocumentoTreinamento.objects.defer('arquivo_base64').filter(
             codigo__icontains=codigo_busca,
             tipo_arquivo='xlsx',
             ativo=True
         ).first()
 
     if not template_config:
-        template_config = TemplateDocumentoTreinamento.objects.filter(
+        template_config = TemplateDocumentoTreinamento.objects.defer('arquivo_base64').filter(
             funcao=funcao,
             tipo_arquivo='xlsx'
         ).first()
 
     if not template_config and codigo_busca:
-        template_config = TemplateDocumentoTreinamento.objects.filter(
+        template_config = TemplateDocumentoTreinamento.objects.defer('arquivo_base64').filter(
             codigo__icontains=codigo_busca,
             tipo_arquivo='xlsx'
         ).first()
@@ -66,9 +67,10 @@ def _obter_raw_bytes_template(funcao: str, codigo_busca: str, nome_padrao: str):
     raw_bytes = None
 
     if template_config:
-        if getattr(template_config, 'arquivo_base64', None):
+        conteudo_b64 = conteudo_base64(template_config)
+        if conteudo_b64:
             try:
-                raw_bytes = base64.b64decode(template_config.arquivo_base64)
+                raw_bytes = base64.b64decode(conteudo_b64)
             except Exception:
                 raw_bytes = None
 

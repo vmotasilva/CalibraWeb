@@ -24,6 +24,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from procedures.models import TemplateDocumentoTreinamento
+from procedures.template_cache import conteudo_base64
 from procedures.services import controle_treinamento_service as svc
 
 FUNCAO = 'CONTROLE_TREINAMENTO'
@@ -33,15 +34,16 @@ XLSX_CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 # ------------------------------------------------------------------ helpers --
 
 def _template_atual():
-    return (TemplateDocumentoTreinamento.objects
+    return (TemplateDocumentoTreinamento.objects.defer('arquivo_base64')
             .filter(funcao=FUNCAO, tipo_arquivo='xlsx')
             .order_by('-ativo', '-atualizado_em').first())
 
 
 def _bytes_template(t):
-    if t and t.arquivo_base64:
+    conteudo_b64 = conteudo_base64(t)
+    if t and conteudo_b64:
         try:
-            return base64.b64decode(t.arquivo_base64)
+            return base64.b64decode(conteudo_b64)
         except Exception:
             pass
     if t and t.arquivo:

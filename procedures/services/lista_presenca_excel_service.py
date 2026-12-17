@@ -191,40 +191,42 @@ def gerar_lista_presenca_xlsx(planejamento: PlanejamentoTreinamento, overrides: 
     """Carrega o template e preenche cabeçalhos, checkboxes e procedimentos em todas as abas."""
     import base64
     from procedures.models import TemplateDocumentoTreinamento
+    from procedures.template_cache import conteudo_base64
 
     wb = None
 
     # 1. Prioridade: Buscar template ativo configurado na sessão de Templates de Treinamento
-    template_config = TemplateDocumentoTreinamento.objects.filter(
+    template_config = TemplateDocumentoTreinamento.objects.defer('arquivo_base64').filter(
         funcao='LISTA_PRESENCA',
         tipo_arquivo='xlsx',
         ativo=True
     ).first()
 
     if not template_config:
-        template_config = TemplateDocumentoTreinamento.objects.filter(
+        template_config = TemplateDocumentoTreinamento.objects.defer('arquivo_base64').filter(
             codigo__icontains='FOR.033',
             tipo_arquivo='xlsx',
             ativo=True
         ).first()
 
     if not template_config:
-        template_config = TemplateDocumentoTreinamento.objects.filter(
+        template_config = TemplateDocumentoTreinamento.objects.defer('arquivo_base64').filter(
             funcao='LISTA_PRESENCA',
             tipo_arquivo='xlsx'
         ).first()
 
     if not template_config:
-        template_config = TemplateDocumentoTreinamento.objects.filter(
+        template_config = TemplateDocumentoTreinamento.objects.defer('arquivo_base64').filter(
             codigo__icontains='FOR.033',
             tipo_arquivo='xlsx'
         ).first()
 
     if template_config:
         # A. Tentar ler do Base64 gravado no banco de dados (100% persistente em nuvem)
-        if getattr(template_config, 'arquivo_base64', None):
+        conteudo_b64 = conteudo_base64(template_config)
+        if conteudo_b64:
             try:
-                arquivo_bytes = base64.b64decode(template_config.arquivo_base64)
+                arquivo_bytes = base64.b64decode(conteudo_b64)
                 wb = openpyxl.load_workbook(BytesIO(arquivo_bytes))
             except Exception:
                 wb = None
