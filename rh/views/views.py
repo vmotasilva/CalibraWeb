@@ -27,7 +27,9 @@ logger = logging.getLogger(__name__)
 # Imports dos models
 from rh.models import Colaborador, Ocorrencia, Ferias, PlanejamentoHoraExtra, VencimentoFerias, ConfiguracaoFerias
 from organization.models import Setor, CentroCusto, HierarquiaSetor
-from procedures.models import ColaboradorPerfil, PerfilTreinamento, Procedimento, RegistroTreinamento
+from procedures.models import (
+    ColaboradorPerfil, GrupoTreinamento, PerfilTreinamento, Procedimento, RegistroTreinamento, SubGrupoTreinamento,
+)
 
 # Imports dos forms
 from rh.forms import ColaboradorForm, OcorrenciaForm, FeriasForm, PlanejamentoHoraExtraForm, VencimentoFeriasForm
@@ -660,7 +662,11 @@ def detalhe_colaborador_view(request, colab_id):
     perfis_colab = ColaboradorPerfil.objects.filter(
         colaborador=alvo, ativo=True
     ).select_related('perfil').prefetch_related(
-        'perfil__grupos__subgrupos__procedimentos'
+        # ordenado no próprio Prefetch: `.order_by()` sobre o prefetch descartava o cache e refazia a consulta
+        # a cada grupo/subgrupo (centenas de consultas por abertura).
+        Prefetch('perfil__grupos', queryset=GrupoTreinamento.objects.order_by('ordem', 'nome')),
+        Prefetch('perfil__grupos__subgrupos', queryset=SubGrupoTreinamento.objects.order_by('ordem', 'nome')),
+        Prefetch('perfil__grupos__subgrupos__procedimentos', queryset=Procedimento.objects.order_by('codigo')),
     )
     
     for cp in perfis_colab:
@@ -676,7 +682,7 @@ def detalhe_colaborador_view(request, colab_id):
                 'total': 0
             }
         
-        for grupo in perfil.grupos.all().order_by('ordem', 'nome'):
+        for grupo in perfil.grupos.all():
             # Filtrar grupos selecionados se houver filtro
             if grupos_selecionados_ids and grupo.id not in grupos_selecionados_ids:
                 continue
@@ -689,7 +695,7 @@ def detalhe_colaborador_view(request, colab_id):
                     'total': 0
                 }
             
-            for subgrupo in grupo.subgrupos.all().order_by('ordem', 'nome'):
+            for subgrupo in grupo.subgrupos.all():
                 # Filtrar subgrupos selecionados se houver filtro
                 if subgrupos_selecionados_ids and subgrupo.id not in subgrupos_selecionados_ids:
                     continue
@@ -703,7 +709,7 @@ def detalhe_colaborador_view(request, colab_id):
                     }
                 
                 # Para cada procedimento do subgrupo, buscar o registro de treinamento
-                for proc in subgrupo.procedimentos.all().order_by('codigo'):
+                for proc in subgrupo.procedimentos.all():
                     treinamento = ultimo_treinamento_por_procedimento.get(proc.id)
                     
                     # Verificar se este procedimento já foi contabilizado (em outro perfil)
@@ -739,7 +745,10 @@ def detalhe_colaborador_view(request, colab_id):
     
     perfis_disponiveis = PerfilTreinamento.objects.filter(ativo=True).exclude(
         id__in=perfis_ja_associados
-    ).prefetch_related('grupos__subgrupos').order_by('codigo')
+    ).prefetch_related(
+        Prefetch('grupos', queryset=GrupoTreinamento.objects.order_by('ordem', 'nome')),
+        Prefetch('grupos__subgrupos', queryset=SubGrupoTreinamento.objects.order_by('ordem', 'nome')),
+    ).order_by('codigo')
     
     # Estruturar dados dos perfis para JavaScript (grupos e subgrupos)
     perfis_data = {}
@@ -749,13 +758,13 @@ def detalhe_colaborador_view(request, colab_id):
             'nome': perfil.nome,
             'grupos': []
         }
-        for grupo in perfil.grupos.all().order_by('ordem', 'nome'):
+        for grupo in perfil.grupos.all():
             grupo_data = {
                 'id': grupo.id,
                 'nome': grupo.nome,
                 'subgrupos': []
             }
-            for subgrupo in grupo.subgrupos.all().order_by('ordem', 'nome'):
+            for subgrupo in grupo.subgrupos.all():
                 grupo_data['subgrupos'].append({
                     'id': subgrupo.id,
                     'nome': subgrupo.nome

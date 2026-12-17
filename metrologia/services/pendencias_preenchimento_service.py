@@ -82,19 +82,19 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
                           .annotate(m=Min('pk')).values('m'))
         return (FaixaMedicao.objects.filter(instrumento__in=multi, pk__in=representantes)
                 .annotate(tem=Exists(com_texto)).filter(tem=False)
-                .select_related('instrumento', 'unidade').order_by('instrumento__tag', 'unidade__nome'))
+                .select_related('instrumento__categoria', 'unidade').order_by('instrumento__tag', 'unidade__nome'))
     if tipo in ('aplicacao', 'documento_referencia'):
         campo = 'aplicacao' if tipo == 'aplicacao' else 'documento_referencia'
         qs = _instrumentos(incluir_inativos).filter(
             Q(**{f'{campo}__isnull': True}) | Q(**{campo: ''}))
         if tipo == 'aplicacao':  # com várias unidades, vale a aplicação de cada unidade
             qs = qs.annotate(n_un=Count('faixas__unidade', distinct=True)).filter(n_un__lte=1)
-        return qs.order_by('tag')
+        return qs.select_related('categoria').order_by('tag')
     if tipo in ('nominal', 'tolerancia'):
         campo = 'nominal' if tipo == 'nominal' else 'tolerancia_mais_menos'
         return (FaixaMedicao.objects.filter(instrumento__in=_instrumentos(incluir_inativos),
                                             **{f'{campo}__isnull': True})
-                .select_related('instrumento', 'unidade').order_by('instrumento__tag', 'valor_minimo'))
+                .select_related('instrumento__categoria', 'unidade').order_by('instrumento__tag', 'valor_minimo'))
     cal = _calibracoes(incluir_inativos, so_ultima)
     if tipo == 'link_padroes':
         return (cal.filter(tem_selo_rbc=False).filter(Q(link_padroes='') | Q(link_padroes__isnull=True))
@@ -114,7 +114,7 @@ def queryset(tipo, incluir_inativos=False, so_ultima=True):
         falta = Q(**{f"{'erro' if tipo == 'erro' else 'incerteza'}__isnull": True})
     return (ResultadoFaixaCalibracao.objects
             .filter(falta, historico__in=cal.exclude(criterio_resultado='FAIXA_TRABALHO'), rejeitada=False)
-            .select_related('historico__instrumento', 'faixa__unidade')
+            .select_related('historico__instrumento__categoria', 'faixa__unidade')
             .order_by('historico__instrumento__tag', '-historico__data_calibracao', 'valor_minimo'))
 
 

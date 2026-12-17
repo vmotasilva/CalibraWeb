@@ -452,7 +452,7 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
                 colaborador__is_active=True,
                 colaborador__afastado=False,
                 colaborador__em_ferias=False,
-            ).select_related("colaborador", "procedimento", "gestor_responsavel", "colaborador__lider", "colaborador__supervisor", "colaborador__gerente")
+            ).select_related("colaborador", "procedimento", "gestor_responsavel", "colaborador__lider", "colaborador__supervisor", "colaborador__gerente").defer("colaborador__foto", "colaborador__lider__foto", "colaborador__supervisor__foto", "colaborador__gerente__foto")
 
             if not can_eficacia or (not is_global_viewer and not colaborador):
                 qs_eficacia = qs_eficacia.none()
@@ -558,7 +558,7 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
                 _in_perfil=True
             ).filter(
                 pendencias_demanda
-            ).select_related("colaborador", "procedimento")
+            ).select_related("colaborador", "procedimento").defer("colaborador__foto")
 
             # 5.2 Demandas de Treinamento Pendentes por Liderança (Agrupadas por Colaborador)
             if not can_dash_trein or (not is_global_viewer and not colaborador):
@@ -619,7 +619,7 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
             try:
                 qs_matriz = SolicitacaoValidacaoMatriz.objects.filter(
                     status="pendente",
-                ).select_related("colaborador")
+                ).select_related("colaborador").defer("colaborador__foto")
                 if not can_matriz_val or (not is_global_viewer and not colaborador):
                     qs_matriz = qs_matriz.none()
                 if not is_global_viewer and colaborador:
@@ -1182,5 +1182,5 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
     # Sort items: oldest date first (most urgent)
     items.sort(key=lambda x: x.date if x.date else date.max)
 
-    cache.set(cache_key, items, timeout=30)  # Short cache
+    cache.set(cache_key, items, timeout=120)  # Cache curto (invalidar_cache_inbox limpa ao mudar pendências)
     return items
