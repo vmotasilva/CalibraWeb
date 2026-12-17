@@ -9,4 +9,6 @@ class SharedConfig(AppConfig):
     def ready(self):
         import shared.signals
         shared.signals.conectar_limpeza_de_arquivos()
+        from shared import permissoes_cache
+        permissoes_cache.conectar_invalidacao()
 
