@@ -172,7 +172,7 @@ def hc_dia_hora(request):
 # --------------------------------------------------------------------------- registros
 def _filtrar_registros(request):
     """Queryset de registros conforme os filtros da tela (usado na listagem e na exportação)."""
-    qs = RendimentoHCRegistro.objects.select_related("colaborador", "turno", "tipo_garra", "tratamento", "categoria_parada", "maquina")
+    qs = RendimentoHCRegistro.objects.select_related("colaborador", "turno", "tipo_garra", "tratamento", "categoria_parada", "maquina").defer("colaborador__foto")
     ini, fim = _data(request.GET.get("inicio"), None), _data(request.GET.get("fim"), None)
     if ini:
         qs = qs.filter(data__gte=ini)

@@ -1044,7 +1044,7 @@ def contar_ocorrencias(user: Any) -> dict[str, int]:
         except Exception:
             continue
     dados = {"minhas": minhas, "abertas": abertas}
-    cache.set(chave, dados, timeout=60)
+    cache.set(chave, dados, timeout=120)
     return dados
 
 

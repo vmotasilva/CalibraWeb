@@ -123,7 +123,7 @@ def cf_dia_hora(request):
 
 # --------------------------------------------------------------------------- registros
 def _filtrar_registros(request):
-    qs = RetrabalhoCFRegistro.objects.select_related("colaborador_cf", "colaborador_ar", "turno", "maquina", "tratamento")
+    qs = RetrabalhoCFRegistro.objects.select_related("colaborador_cf", "colaborador_ar", "turno", "maquina", "tratamento").defer("colaborador_cf__foto", "colaborador_ar__foto")
     ini, fim = _data(request.GET.get("inicio"), None), _data(request.GET.get("fim"), None)
     if ini:
         qs = qs.filter(data__gte=ini)
