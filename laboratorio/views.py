@@ -1699,18 +1699,26 @@ def coating_painel(request):
                 })
 
     # Cálculo dos tempos Rodando e Parado (NOVA LÓGICA COM CONSULTA DB PARA PRECISÃO NA PAGINAÇÃO)
-    # Entradas ordenadas de cada (turno, máquina) da página, numa única consulta (antes: 2 por registro).
-    pares_turno_maquina = {(r.turno_coating_id, r.maquina_id) for r in registros}
-    entradas_por_turno_maquina = {}
-    if pares_turno_maquina:
-        entradas_qs = RegistroCoating.objects.filter(
-            turno_coating_id__in={t for t, _m in pares_turno_maquina},
-            maquina_id__in={m for _t, m in pares_turno_maquina},
-            hora_entrada__isnull=False,
-        ).order_by('hora_entrada', 'id').values_list('id', 'turno_coating_id', 'maquina_id', 'hora_entrada')
-        for _id, turno_id, maquina_id, hora_entrada in entradas_qs:
-            if (turno_id, maquina_id) in pares_turno_maquina:
-                entradas_por_turno_maquina.setdefault((turno_id, maquina_id), []).append((_id, hora_entrada))
+    # Primeiro lote do turno e próxima entrada de cada registro da página, numa única consulta de ≤ 10 linhas.
+    # (Antes lia TODAS as entradas dos turnos/máquinas da página e escolhia em Python: milhares de linhas.)
+    mesmos_turno_maquina = RegistroCoating.objects.filter(
+        turno_coating_id=OuterRef('turno_coating_id'), maquina_id=OuterRef('maquina_id'),
+    )
+    info_turno_maquina = {}
+    if registros:
+        for _id, primeiro_id, prox_entrada in RegistroCoating.objects.filter(
+            pk__in=[r.pk for r in registros]
+        ).annotate(
+            primeiro_id=Subquery(
+                mesmos_turno_maquina.filter(hora_entrada__isnull=False).order_by('hora_entrada', 'id').values('id')[:1]
+            ),
+            prox_entrada=Subquery(
+                mesmos_turno_maquina.filter(
+                    hora_entrada__gt=Coalesce(OuterRef('hora_entrada'), OuterRef('hora_saida'))
+                ).order_by('hora_entrada').values('hora_entrada')[:1]
+            ),
+        ).values_list('id', 'primeiro_id', 'prox_entrada'):
+            info_turno_maquina[_id] = (primeiro_id, prox_entrada)
 
     for reg in registros:
         reg.hora_entrada_dt = reg.hora_entrada
@@ -1755,8 +1763,7 @@ def coating_painel(request):
         td_parado = timedelta(0)
 
         # Descobrir se é o PRIMEIRO lote do turno para essa máquina (entradas carregadas acima)
-        entradas_turno = entradas_por_turno_maquina.get((reg.turno_coating_id, reg.maquina_id), [])
-        primeiro_do_turno_id = entradas_turno[0][0] if entradas_turno else None
+        primeiro_do_turno_id, prox_entrada = info_turno_maquina.get(reg.pk, (None, None))
 
         is_first = (primeiro_do_turno_id is not None and primeiro_do_turno_id == reg.id)
 
@@ -1768,9 +1775,6 @@ def coating_painel(request):
         # Gap Posterior
         if reg.hora_saida_dt:
             # Descobrir qual é o PRÓXIMO lote do turno na mesma máquina
-            referencia = reg.hora_entrada if reg.hora_entrada else reg.hora_saida
-            prox_entrada = next((he for _id, he in entradas_turno if he > referencia), None)
-
             if prox_entrada is not None:
                 prox_hora_entrada_dt = prox_entrada
                 if prox_hora_entrada_dt and timezone.is_aware(prox_hora_entrada_dt):

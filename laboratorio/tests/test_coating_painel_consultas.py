@@ -69,3 +69,40 @@ class CoatingPainelConsultasTests(TestCase):
 
         self.assertEqual(len(resp.context["registros"]), 10)
         self.assertEqual(pequeno, grande, f"consultas cresceram: {pequeno} -> {grande}")
+
+
+class CoatingPainelTempoParadoTests(CoatingPainelConsultasTests):
+    """Tempo parado (gap inicial, entre lotes e final do turno) calculado por consulta limitada à página."""
+
+    def test_tempo_parado_primeiro_meio_e_ultimo_lote(self):
+        maquina = self._maquina("EVAPT", ciclos=1, itens=1)
+        hoje = timezone.localdate()
+
+        def _hora(h, m):
+            return timezone.make_aware(datetime.combine(hoje, time(h, m)))
+
+        for lote, (he, hs) in enumerate([((8, 0), (8, 40)), ((9, 0), (9, 30)), ((10, 0), (10, 20))], start=1):
+            RegistroCoating.objects.create(
+                turno_coating=self.turno, maquina=maquina, lote=lote, tratamento=self.tratamento, lado="CC",
+                hora_entrada=_hora(*he), hora_saida=_hora(*hs),
+            )
+        cache.clear()
+        resp = self.client.get(reverse("laboratorio:coating_painel"), {"maquina": maquina.id})
+        por_lote = {r.lote: r.tempo_parado for r in resp.context["registros"]}
+        self.assertEqual(por_lote[1], time(8, 20))   # 8h até a 1ª entrada + 20 min até o lote 2
+        self.assertEqual(por_lote[2], time(0, 30))   # 30 min até o lote 3
+        self.assertEqual(por_lote[3], time(13, 39))  # 10:20 até o fim do turno (23:59)
+
+    def test_nenhuma_consulta_devolve_as_entradas_de_todo_o_turno(self):
+        maquina = self._maquina("EVAPQ", ciclos=1, itens=1)
+        self._registros(maquina, 40)  # 80 registros no mesmo turno
+        cache.clear()
+        self.client.get(reverse("laboratorio:coating_painel"), {"maquina": maquina.id})
+        with CaptureQueriesContext(connection) as ctx:
+            self.client.get(reverse("laboratorio:coating_painel"), {"maquina": maquina.id})
+        largas = [
+            q for q in ctx.captured_queries
+            if 'SELECT "laboratorio_registrocoating"."id", "laboratorio_registrocoating"."turno_coating_id", '
+               '"laboratorio_registrocoating"."maquina_id", "laboratorio_registrocoating"."hora_entrada" FROM' in q["sql"]
+        ]
+        self.assertEqual(largas, [])
