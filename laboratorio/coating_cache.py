@@ -92,6 +92,27 @@ def obter(maquina, ciclos, calcular):
     return resultado
 
 
+def obter_por_maquina(maquina_id, sufixo, calcular):
+    """Guarda ``calcular()`` por máquina sob ``sufixo``, com a mesma versão/TTL/invalidação do histórico."""
+    ttl = _ttl()
+    if ttl <= 0:
+        return calcular()
+    try:
+        chave_maq = _chave_versao_maquina(maquina_id)
+        versoes = cache.get_many([_VERSAO, chave_maq])
+        chave = f"coating:{sufixo}:{versoes.get(_VERSAO, 0)}:{versoes.get(chave_maq, 0)}:{maquina_id}"
+        resultado = cache.get(chave)
+    except Exception:
+        return calcular()
+    if resultado is None:
+        resultado = calcular()
+        try:
+            cache.set(chave, resultado, ttl)
+        except Exception:
+            pass
+    return resultado
+
+
 def conectar_invalidacao():
     from django.db.models.signals import post_delete, post_save
 

@@ -143,7 +143,19 @@ def validar_horarios(entrada, saida, lado=None):
 # ---------------------------------------------------------------------------
 
 def duracao_tipica(maquina, tratamento):
-    """Mediana da duração dos ciclos válidos (tratamento na máquina > máquina > padrão)."""
+    """Mediana da duração dos ciclos válidos (tratamento na máquina > máquina > padrão).
+
+    Lê até 300 ciclos por chamada; o resultado fica em cache por máquina/tratamento e é descartado quando
+    qualquer lote da máquina é gravado (mesma invalidação do histórico, ver coating_cache)."""
+    from . import coating_cache
+
+    trat_id = getattr(tratamento, "pk", None)
+    return coating_cache.obter_por_maquina(
+        getattr(maquina, "pk", None), f"tip:{trat_id}", lambda: _calcular_duracao_tipica(maquina, tratamento)
+    )
+
+
+def _calcular_duracao_tipica(maquina, tratamento):
     base = RegistroCoating.objects.filter(
         maquina=maquina, hora_entrada__isnull=False, hora_saida__isnull=False
     ).order_by("-hora_entrada")
