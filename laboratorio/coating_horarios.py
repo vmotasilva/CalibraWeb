@@ -199,6 +199,14 @@ def _coluna_data(turno):
     return {"data": f"{turno.data:%d/%m}", "turno": turno.regra.nome if turno.regra_id else ""}
 
 
+# Só o que _Ciclo lê: evita trazer observação, colaboradores, auditoria etc. de centenas de linhas por chamada.
+CAMPOS_CICLO = (
+    "id", "lote", "lado", "hora_entrada", "hora_saida", "mix_servico",
+    "turno_coating", "turno_coating__data", "turno_coating__regra", "turno_coating__regra__nome",
+    "tratamento", "tratamento__nome",
+)
+
+
 class _Ciclo:
     """Um ciclo (linha CC ou CX de um lote) numa máquina, com os horários considerados."""
 
@@ -292,7 +300,7 @@ def conflitos_horario(registro_id, maquina_id, entrada, saida):
         mix_servico=False,
         hora_entrada__lt=saida - TOLERANCIA_SOBREPOSICAO,
         hora_saida__gt=entrada + TOLERANCIA_SOBREPOSICAO,
-    ).exclude(pk=registro_id).select_related("turno_coating__regra", "tratamento")
+    ).exclude(pk=registro_id).select_related("turno_coating__regra", "tratamento").only(*CAMPOS_CICLO)
     return [
         c for c in map(_Ciclo, qs)
         if c.valido and _sobreposicao(entrada, saida, c.entrada, c.saida) > TOLERANCIA_SOBREPOSICAO
@@ -353,7 +361,7 @@ class _Contexto:
         self.ciclos = [
             _Ciclo(r) for r in RegistroCoating.objects.filter(
                 maquina=maquina, hora_entrada__range=(janela_ini, janela_fim)
-            ).select_related("turno_coating__regra", "tratamento")[:800]
+            ).select_related("turno_coating__regra", "tratamento").only(*CAMPOS_CICLO)[:800]
         ]
         self.regras = list(RegraTurnoCoating.objects.filter(ativo=True))
         self._tipicas = {}
@@ -541,7 +549,7 @@ def analisar_horarios(registro, entrada, saida, maquina=None, tratamento=None, l
     qs_lotes = RegistroCoating.objects.filter(
         maquina=maquina,
         turno_coating__data__range=(data_ref - timedelta(days=3), data_ref + timedelta(days=3)),
-    ).exclude(pk=registro.pk).select_related("turno_coating__regra", "tratamento")
+    ).exclude(pk=registro.pk).select_related("turno_coating__regra", "tratamento").only(*CAMPOS_CICLO)
     anteriores = list(qs_lotes.filter(lote__lt=lote).order_by("-lote").values_list("lote", flat=True).distinct()[:LOTES_VIZINHOS])
     posteriores = list(qs_lotes.filter(lote__gt=lote).order_by("lote").values_list("lote", flat=True).distinct()[:LOTES_VIZINHOS])
     em_conflito = {a.get("registro_id") for a in anomalias} | {c["registro_id"] for c in correcoes_vizinhos}
