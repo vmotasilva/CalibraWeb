@@ -2954,25 +2954,26 @@ def dashboard_coating(request):
     
     default_colors = ['#0d6efd', '#198754', '#ffc107', '#dc3545', '#6f42c1', '#fd7e14', '#0dcaf0', '#6c757d']
     
+    # Uma única consulta agrupada por (tratamento, dia) em vez de uma contagem
+    # por tratamento × dia/semana/mês (dezenas de consultas por requisição).
+    registros_por_trat_dia = {}
+    for row in qs_registros.values('tratamento__nome', 'turno_coating__data').annotate(n=Count('id')).order_by():
+        por_dia_trat = registros_por_trat_dia.setdefault(row['tratamento__nome'], {})
+        por_dia_trat[row['turno_coating__data']] = por_dia_trat.get(row['turno_coating__data'], 0) + row['n']
+
+    def _meio_lote(total):
+        c = total * 0.5
+        return c if not c.is_integer() else int(c)
+
     for i, trat in enumerate(tratamentos_db):
         trat_nome = trat['tratamento__nome']
         trat_cor = trat['tratamento__cor'] or default_colors[i % len(default_colors)]
         trat_label = trat_nome if trat_nome else 'Sem Tratamento'
-        
-        data_dia = []
-        for d in dias:
-            c = qs_registros.filter(tratamento__nome=trat_nome, turno_coating__data=d).count() * 0.5
-            data_dia.append(c if not c.is_integer() else int(c))
-            
-        data_sem = []
-        for w_lbl, w_dias in weeks_dict.items():
-            c = qs_registros.filter(tratamento__nome=trat_nome, turno_coating__data__in=w_dias).count() * 0.5
-            data_sem.append(c if not c.is_integer() else int(c))
-            
-        data_mes = []
-        for m_lbl, m_dias in months_dict.items():
-            c = qs_registros.filter(tratamento__nome=trat_nome, turno_coating__data__in=m_dias).count() * 0.5
-            data_mes.append(c if not c.is_integer() else int(c))
+        por_dia_trat = registros_por_trat_dia.get(trat_nome, {})
+
+        data_dia = [_meio_lote(por_dia_trat.get(d, 0)) for d in dias]
+        data_sem = [_meio_lote(sum(por_dia_trat.get(d, 0) for d in w_dias)) for w_dias in weeks_dict.values()]
+        data_mes = [_meio_lote(sum(por_dia_trat.get(d, 0) for d in m_dias)) for m_dias in months_dict.values()]
             
         base_dataset = {
             'label': trat_label,
@@ -3168,7 +3169,7 @@ def dashboard_coating(request):
             
             lotes_set.add(reg.lote)
             
-            manuts = list(reg.manutencoes.select_related('ciclo').all())
+            manuts = list(reg.manutencoes.all())  # já vem de prefetch_related('manutencoes__ciclo')
             manutencao_str = ", ".join([m.ciclo.nome for m in manuts]) if manuts else "Não"
             manutencao_count = len(manuts)
             
