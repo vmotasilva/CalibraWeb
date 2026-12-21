@@ -995,6 +995,14 @@ def _linhas_erro_incerteza(historico):
 
 
 @login_required
+def erros_incertezas_popup_view(request, historico_id):
+    """Página enxuta de 'Erros e incertezas' para abrir num pop-up solto da página (fora do quadro
+    do carimbo, podendo ser arrastado por toda a tela). Usa o endpoint JSON de erros_incertezas_certificado."""
+    historico = get_object_or_404(HistoricoCalibracao, id=historico_id)
+    return render(request, 'metrologia/erros_incertezas_popup.html', {'historico': historico})
+
+
+@login_required
 def erros_incertezas_certificado_view(request, historico_id):
     """Pop-up de conferência/preenchimento do erro, da incerteza e do "não atende" de cada faixa.
     GET devolve as faixas. POST: ve_<id>/vi_<id> gravam erro e incerteza com as regras da tela de

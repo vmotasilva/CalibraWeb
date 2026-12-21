@@ -341,7 +341,37 @@ document.addEventListener('DOMContentLoaded', function () {
     head.addEventListener('pointerup', fim); head.addEventListener('pointercancel', fim);
     el.addEventListener('show.bs.modal', function () { ox = 0; oy = 0; aplicar(); });
   })();
-  btn.addEventListener('click', function () { bootstrap.Modal.getOrCreateInstance(el).show(); carregar(); });
+  // No pop-up do carimbo (iframe) o quadro de Erros e incertezas abre solto na página-mãe, onde pode ser
+  // arrastado por toda a tela. Sem resposta dela (outra tela), abre aqui mesmo.
+  const URL_POPUP = "{% url 'erros_incertezas_popup' historico.id %}";
+  let abertoNoPai = false;
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.tipo === 'ei-aberto') abertoNoPai = true;
+    else if (e.data.tipo === 'ei-resultado') aplicarResultado(e.data);
+  });
+  function aplicarResultado(j) {
+    // o carimbo usa o resultado do formulário: mantém-no igual ao recém-calculado
+    const hidRes = document.querySelector('#carimboForm [name=resultado]');
+    if (hidRes && j.resultado_codigo) hidRes.value = j.resultado_codigo;
+    const bd = document.getElementById('badgeResultado');
+    if (bd && j.resultado) {
+      bd.textContent = j.resultado;
+      bd.className = 'badge ' + (j.resultado_codigo === 'REPROVADO' ? 'bg-danger' : j.resultado_codigo === 'APROVADO_COM_CORRECAO' ? 'bg-warning text-dark' : 'bg-success');
+    }
+  }
+  btn.addEventListener('click', function () {
+    const abrirAqui = function () { bootstrap.Modal.getOrCreateInstance(el).show(); carregar(); };
+    {% if modal %}
+    if (window.parent !== window) {
+      abertoNoPai = false;
+      window.parent.postMessage({tipo: 'ei-abrir', url: URL_POPUP, titulo: 'Certificado {{ historico.numero_certificado|escapejs }}'}, location.origin);
+      setTimeout(function () { if (!abertoNoPai) abrirAqui(); }, 400);
+      return;
+    }
+    {% endif %}
+    abrirAqui();
+  });
   document.getElementById('eiSalvar').addEventListener('click', async function () {
     const b = this; b.disabled = true; msg.className = 'small mt-2'; msg.textContent = '';
     const fd = new FormData();
