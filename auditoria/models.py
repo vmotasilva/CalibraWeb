@@ -486,6 +486,16 @@ class RegistroAuditoria(models.Model):
         if not perguntas.exists():
             perguntas = self.modelo.perguntas.filter(ativo=True)
         
+        perguntas = list(perguntas)
+        # Uma única consulta agrupada em vez de um count() por pergunta.
+        respondidas_por_pergunta = dict(
+            self.respostas.filter(pergunta__in=[p.pk for p in perguntas])
+            .exclude(valor="")
+            .order_by()
+            .values_list('pergunta_id')
+            .annotate(n=models.Count('id'))
+        )
+
         for p in perguntas:
             # Multiplicador (GRID)
             fator_grid = len(grid_items) if grid_items else 1
@@ -496,8 +506,7 @@ class RegistroAuditoria(models.Model):
             total_esperado += (fator_grid * fator_semanal)
             
             # Conta respostas não vazias
-            respostas_validas = self.respostas.filter(pergunta=p).exclude(valor="")
-            total_respondido += respostas_validas.count()
+            total_respondido += respondidas_por_pergunta.get(p.pk, 0)
             
         if total_esperado == 0:
             return 100
