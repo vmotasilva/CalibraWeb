@@ -38,6 +38,7 @@ from .models import (
     ComentarioRespostaAuditoria,
     ModeloAuditoria,
     PerguntaAuditoria,
+    TopicoAuditoria,
     RelatorioCompartilhadoAuditoria,
     RegistroAuditoria,
     RespostaAuditoria,
@@ -656,21 +657,50 @@ def _anexar_semanas_nc(registro: RegistroAuditoria, resumo: dict) -> bool:
     return True
 
 
+def _nomes_completos_topicos(modelo_id) -> dict:
+    """{topico_id: "Raiz > Filho > Neto"} para todos os tópicos do modelo, em uma consulta."""
+    por_id = {t.id: t for t in TopicoAuditoria.objects.filter(modelo_id=modelo_id).only("id", "nome", "parent_id")}
+    while True:  # pais fora do modelo (dado antigo): busca o que faltar
+        faltam = {t.parent_id for t in por_id.values() if t.parent_id and t.parent_id not in por_id}
+        if not faltam:
+            break
+        por_id.update(TopicoAuditoria.objects.filter(id__in=faltam).only("id", "nome", "parent_id").in_bulk())
+    nomes: dict = {}
+
+    def nome(topico_id):
+        if topico_id in nomes:
+            return nomes[topico_id]
+        partes, atual, visto = [], por_id.get(topico_id), set()
+        while atual is not None and atual.id not in visto:
+            visto.add(atual.id)
+            partes.append(atual.nome)
+            atual = por_id.get(atual.parent_id) if atual.parent_id else None
+        nomes[topico_id] = " > ".join(reversed(partes))
+        return nomes[topico_id]
+
+    for tid in por_id:
+        nome(tid)
+    return nomes
+
+
 def _build_resumo_respostas_registro(registro: RegistroAuditoria) -> dict:
     """Monta estrutura consolidada por pergunta para exibição em blocos e exportação."""
-    todas_perguntas = list(
-        registro.modelo.perguntas.filter(ativo=True)
-        .select_related("topico")
-        .order_by("ordem", "id")
-    )
-    todas_perguntas = sorted(
-        todas_perguntas,
-        key=lambda p: (p.topico.get_full_name() if p.topico else "", p.ordem, p.id),
-    )
+    # Nome completo de todos os tópicos do modelo em uma consulta (get_full_name() subia a
+    # hierarquia com uma consulta por nível, por pergunta e por chamada).
+    nomes_topicos = _nomes_completos_topicos(registro.modelo_id)
 
-    respostas = list(
-        registro.respostas.select_related("pergunta").order_by("pergunta__ordem", "pergunta_id", "id")
-    )
+    def _nome_topico(pergunta):
+        return nomes_topicos.get(pergunta.topico_id, "") if pergunta.topico_id else ""
+
+    todas_perguntas = list(registro.modelo.perguntas.filter(ativo=True).order_by("ordem", "id"))
+    todas_perguntas = sorted(todas_perguntas, key=lambda p: (_nome_topico(p), p.ordem, p.id))
+    perguntas_por_id = {p.id: p for p in todas_perguntas}
+
+    # Sem select_related("pergunta"): repetia a pergunta inteira (descrição, opções) em cada resposta.
+    respostas = list(registro.respostas.order_by("pergunta__ordem", "pergunta_id", "id"))
+    faltantes = {r.pergunta_id for r in respostas} - set(perguntas_por_id)
+    if faltantes:  # respostas de perguntas hoje inativas
+        perguntas_por_id.update(PerguntaAuditoria.objects.in_bulk(faltantes))
     ocorrencias_por_pergunta = _build_ocorrencias_por_pergunta(registro)
     comentarios_por_pergunta = {
         k: [o["texto"] for o in v] for k, v in ocorrencias_por_pergunta.items()
@@ -706,7 +736,7 @@ def _build_resumo_respostas_registro(registro: RegistroAuditoria) -> dict:
             "tipo_resposta_display": pergunta.get_tipo_resposta_display(),
             "opcoes_resposta_com_cores": list(getattr(pergunta, "opcoes_resposta_com_cores", []) or []),
             "opcoes_disponiveis": opcoes_disponiveis,
-            "topico": pergunta.topico.get_full_name() if pergunta.topico else "",
+            "topico": _nome_topico(pergunta),
             "resposta_geral": "",
             "resposta_geral_cor": "",
             "respostas_por_dia": {},
@@ -718,7 +748,9 @@ def _build_resumo_respostas_registro(registro: RegistroAuditoria) -> dict:
 
     # Preencher respostas existentes
     for resposta in respostas:
-        pergunta = resposta.pergunta
+        pergunta = perguntas_por_id.get(resposta.pergunta_id)
+        if pergunta is None:
+            continue
         item = perguntas_consolidadas.get(pergunta.id)
         if not item:
             opcoes_disponiveis = []
@@ -744,7 +776,7 @@ def _build_resumo_respostas_registro(registro: RegistroAuditoria) -> dict:
                 "tipo_resposta_display": pergunta.get_tipo_resposta_display(),
                 "opcoes_resposta_com_cores": list(getattr(pergunta, "opcoes_resposta_com_cores", []) or []),
                 "opcoes_disponiveis": opcoes_disponiveis,
-                "topico": pergunta.topico.get_full_name() if pergunta.topico else "",
+                "topico": _nome_topico(pergunta),
                 "resposta_geral": "",
                 "resposta_geral_cor": "",
                 "respostas_por_dia": {},
