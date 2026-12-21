@@ -1,0 +1,164 @@
+{% comment %}
+Página enxuta de "Erros e incertezas" do certificado. Aberta dentro de um pop-up solto da página
+(ver _carimbo_popup_modal.html), para poder ser arrastado por toda a tela e não só dentro do
+quadro do carimbo. Fala com a página-mãe por postMessage.
+{% endcomment %}<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erros e incertezas · Certificado {{ historico.numero_certificado }}</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+<style>
+  body { background: #fff; }
+  .ei-bg-reprov > td { background-color: #f8d7da !important; }
+  .ei-bg-restr > td { background-color: #ffe5cc !important; }
+  .ei-bg-conc > td { background-color: #dbeafe !important; }
+  .ei-badge-restr { background-color: #fd7e14; color: #fff; }
+  .ei-rodape { position: sticky; bottom: 0; background: #fff; border-top: 1px solid #dee2e6; }
+</style>
+</head>
+<body>
+{% csrf_token %}
+<div class="p-3">
+  <p class="small text-muted mb-2">Erro e incerteza absolutos, na unidade da faixa. Vazio não altera o gravado. Marque <strong>Não atende</strong> se o certificado não cobre a faixa de trabalho.</p>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Faixa</th><th style="width:130px">Erro (E)</th><th style="width:130px">Incerteza (U)</th><th class="text-end">EME</th><th class="text-end">EMA</th><th>Resultado</th><th class="text-center text-danger">Não atende</th></tr></thead>
+      <tbody id="eiCorpo"><tr><td colspan="7" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr></tbody>
+    </table>
+  </div>
+  <div id="eiMsg" class="small mt-2"></div>
+</div>
+<div class="ei-rodape d-flex justify-content-end gap-2 px-3 py-2">
+  <button type="button" class="btn btn-secondary btn-sm" id="eiFechar">Fechar</button>
+  <button type="button" class="btn btn-success btn-sm" id="eiSalvar"><i class="bi bi-save"></i> Gravar valores</button>
+</div>
+<script>
+(function () {
+  const URL_EI = "{% url 'erros_incertezas_certificado' historico.id %}";
+  const corpo = document.getElementById('eiCorpo'), msg = document.getElementById('eiMsg');
+  const csrf = function () { return document.querySelector('[name=csrfmiddlewaretoken]').value; };
+  const avisarPai = function (m) { if (window.parent !== window) window.parent.postMessage(m, location.origin); };
+  const esc = function (t) { const d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; };
+  const fmt = function (v) { return v == null ? '-' : esc(v); };
+  function desenhar(linhas) {
+    if (!linhas.length) { corpo.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3">Este certificado não tem faixas registradas.</td></tr>'; return; }
+    corpo.innerHTML = linhas.map(function (l) {
+      const falta = function (v) { return (v == null && !l.rejeitada) ? ' is-invalid' : ''; };
+      const bgTipo = l.tipo_rejeicao === 'REPROVACAO' ? 'ei-bg-reprov' : (l.tipo_rejeicao === 'CONCESSAO' ? 'ei-bg-conc' : 'ei-bg-restr');
+      const rej = l.rejeitada ? ' class="' + bgTipo + '"' : '';
+      let html = '<tr' + rej + ' data-id="' + l.id + '"><td class="text-nowrap fw-semibold">' + esc(l.faixa_curta) + '</td>' +
+        '<td><input class="form-control form-control-sm' + falta(l.erro) + '" inputmode="decimal" autocomplete="off" name="ve_' + l.id + '" value="' + esc(l.erro || '') + '" placeholder="pendente"></td>' +
+        '<td><input class="form-control form-control-sm' + falta(l.incerteza) + '" inputmode="decimal" autocomplete="off" name="vi_' + l.id + '" value="' + esc(l.incerteza || '') + '" placeholder="pendente"></td>' +
+        '<td class="text-end ei-eme">' + fmt(l.eme) + '</td><td class="text-end ei-ema" data-ema="' + esc(l.ema || '') + '">' + fmt(l.ema) + '</td><td class="small ei-res" data-calc="' + esc(codigoRes(l.resultado)) + '"></td>' +
+        '<td class="text-center"><input type="checkbox" class="form-check-input ei-rej" name="rej_' + l.id + '"' + (l.rejeitada ? ' checked' : '') + ' title="O certificado não cobre esta faixa de trabalho"></td></tr>';
+      const sel = function (v, t) { return '<option value="' + v + '"' + ((l.tipo_rejeicao || 'RESTRICAO') === v ? ' selected' : '') + '>' + t + '</option>'; };
+      html += '<tr class="ei-det' + (l.rejeitada ? ' ' + bgTipo : ' d-none') + '" data-det="' + l.id + '"><td colspan="7">' +
+        '<div class="row g-2 align-items-end">' +
+        '<div class="col-md-4"><label class="form-label small fw-bold mb-0">Consequência</label>' +
+        '<select class="form-select form-select-sm" name="tipo_' + l.id + '">' +
+        sel('RESTRICAO', 'Restrição — só nesta faixa') + sel('REPROVACAO', 'Reprovação — reprova o certificado') + sel('CONCESSAO', 'Aprovação sob Concessão') +
+        '</select></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold mb-0">Encontrado no certificado</label>' +
+        '<input class="form-control form-control-sm" autocomplete="off" name="enc_' + l.id + '" maxlength="300" value="' + esc(l.resultado_encontrado || '') + '"></div>' +
+        '<div class="col-md-5"><label class="form-label small fw-bold mb-0">Justificativa <span class="text-danger">*</span></label>' +
+        '<textarea class="form-control form-control-sm" rows="1" autocomplete="off" name="just_' + l.id + '">' + esc(l.justificativa || '') + '</textarea></div>' +
+        '</div></td></tr>';
+      return html;
+    }).join('');
+    corpo.querySelectorAll('tr[data-id]').forEach(atualizarResultado);
+  }
+  // Hierarquia de gravidade: Reprovado > Restrição > Aprovado com Correção > Aprovado sem Correção
+  const RES = {
+    REPROVADO: ['Reprovado', 'bg-danger'],
+    RESTRICAO: ['Restrição', 'ei-badge-restr'],
+    APROVADO_COM_CORRECAO: ['Aprovado com Correção', 'bg-warning text-dark'],
+    APROVADO_SEM_CORRECAO: ['Aprovado sem Correção', 'bg-success']
+  };
+  function codigoRes(t) {
+    t = String(t || '').toLowerCase();
+    if (t.indexOf('reprov') >= 0) return 'REPROVADO';
+    if (t.indexOf('com corre') >= 0) return 'APROVADO_COM_CORRECAO';
+    if (t.indexOf('sem corre') >= 0) return 'APROVADO_SEM_CORRECAO';
+    return '';
+  }
+  // Cálculo ao vivo (mesma regra do modelo): EME = |E + U|; EME <= EMA aprova; <= 3·EMA aprova com correção; acima reprova.
+  const num = function (v) { const n = parseFloat(String(v).replace(',', '.').trim()); return isNaN(n) ? NaN : n; };
+  function atualizarResultado(tr) {
+    if (!tr || !tr.dataset.id) return;
+    const id = tr.dataset.id, det = corpo.querySelector('tr[data-det="' + id + '"]');
+    const rejeitada = tr.querySelector('.ei-rej').checked;
+    const emeC = tr.querySelector('.ei-eme'), resC = tr.querySelector('.ei-res');
+    const e = num(tr.querySelector('[name^="ve_"]').value), u = num(tr.querySelector('[name^="vi_"]').value);
+    const ema = Math.abs(num(tr.querySelector('.ei-ema').dataset.ema));
+    let cod = resC.dataset.calc || '';
+    if (!isNaN(e) && !isNaN(u)) {
+      const eme = Math.abs(e + u);
+      emeC.textContent = eme.toFixed(4);
+      if (!isNaN(ema)) cod = eme > ema * 3 ? 'REPROVADO' : (eme <= ema ? 'APROVADO_SEM_CORRECAO' : 'APROVADO_COM_CORRECAO');
+      resC.dataset.calc = cod;
+      tr.querySelectorAll('input[name^="ve_"],input[name^="vi_"]').forEach(function (i) { i.classList.remove('is-invalid'); });
+    } else if (!rejeitada) { emeC.textContent = '-'; resC.dataset.calc = cod = ''; }
+    let tipo = '';
+    if (rejeitada) {
+      const r = det && det.querySelector('select[name^="tipo_"]');
+      tipo = r && r.value === 'REPROVACAO' ? 'REPROVADO' : (r && r.value === 'CONCESSAO' ? 'CONCESSAO' : 'RESTRICAO');
+    }
+    // "Não atende" prevalece sobre o cálculo, exceto na concessão: o avaliador libera e vale o calculado
+    const final = (tipo && tipo !== 'CONCESSAO') ? tipo : cod;
+    resC.innerHTML = final ? '<span class="badge ' + RES[final][1] + '">' + RES[final][0] + '</span>' +
+      (tipo === 'CONCESSAO' ? '<div class="small text-primary mt-1"><i class="bi bi-shield-check"></i> sob concessão</div>' : '')
+      : '<span class="text-muted">pendente</span>';
+    [tr, det].forEach(function (x) {
+      if (!x) return;
+      x.classList.toggle('ei-bg-reprov', tipo === 'REPROVADO');
+      x.classList.toggle('ei-bg-restr', tipo === 'RESTRICAO');
+      x.classList.toggle('ei-bg-conc', tipo === 'CONCESSAO');
+    });
+    if (det) det.classList.toggle('d-none', !rejeitada);
+  }
+  corpo.addEventListener('input', function (e) {
+    if (/^v[ei]_/.test(e.target.name || '')) atualizarResultado(e.target.closest('tr'));
+  });
+  corpo.addEventListener('change', function (e) {
+    const t = e.target;
+    if (t.classList.contains('ei-rej')) atualizarResultado(t.closest('tr'));
+    else if (/^tipo_/.test(t.name || '')) atualizarResultado(corpo.querySelector('tr[data-id="' + t.name.slice(5) + '"]'));
+  });
+  async function carregar() {
+    msg.textContent = '';
+    corpo.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
+    try {
+      const r = await fetch(URL_EI, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+      const j = await r.json(); if (!r.ok) throw new Error();
+      desenhar(j.linhas);
+    } catch (e) { corpo.innerHTML = '<tr><td colspan="7" class="text-danger py-3">Não foi possível carregar as faixas.</td></tr>'; }
+  }
+  document.getElementById('eiSalvar').addEventListener('click', async function () {
+    const b = this; b.disabled = true; msg.className = 'small mt-2'; msg.textContent = '';
+    const fd = new FormData();
+    fd.append('rej_ok', '1');
+    corpo.querySelectorAll('input[name], textarea[name], select[name]').forEach(function (i) {
+      if (i.type === 'file') { Array.prototype.forEach.call(i.files, function (f) { fd.append(i.name, f); }); }
+      else if (i.type === 'checkbox') { if (i.checked) fd.append(i.name, 'on'); }
+      else if (i.type === 'radio') { if (i.checked) fd.append(i.name, i.value); }
+      else { fd.append(i.name, i.value); }
+    });
+    try {
+      const r = await fetch(URL_EI, {method: 'POST', body: fd, headers: {'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest'}});
+      const j = await r.json();
+      desenhar(j.linhas || []);
+      avisarPai({tipo: 'ei-salvo', resultado: j.resultado, resultado_codigo: j.resultado_codigo, gravados: j.gravados || 0});
+      if (j.erros && j.erros.length) { msg.className = 'small mt-2 text-danger'; msg.textContent = j.erros.join(' '); }
+      else { msg.className = 'small mt-2 text-success'; msg.textContent = j.gravados ? j.gravados + ' valor(es) gravado(s); EME e resultado recalculados.' : 'Nada alterado (campos vazios).'; }
+    } catch (e) { msg.className = 'small mt-2 text-danger'; msg.textContent = 'Falha ao gravar.'; }
+    b.disabled = false;
+  });
+  document.getElementById('eiFechar').addEventListener('click', function () { avisarPai({tipo: 'ei-fechar'}); });
+  carregar();
+})();
+</script>
+</body>
+</html>

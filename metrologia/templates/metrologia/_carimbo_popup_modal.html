@@ -15,6 +15,14 @@ para atualizar o que mostra quando algo foi gravado no pop-up (senão a página 
             </div>
         </div>
     </div>
+    {# Pop-up de Erros e incertezas: solto na página (não preso ao quadro do certificado), arrastável por toda a tela #}
+    <div id="carimboEIPanel" style="display:none;position:fixed;z-index:1090;left:0;top:0;width:min(920px,94vw);height:min(480px,78vh);min-width:420px;min-height:260px;flex-direction:column;background:#fff;border:1px solid rgba(0,0,0,.25);border-radius:.5rem;box-shadow:0 .5rem 2rem rgba(0,0,0,.35);overflow:hidden;resize:both;">
+        <div id="carimboEIHead" class="d-flex align-items-center px-3 py-2 border-bottom bg-light" style="cursor:move;user-select:none;">
+            <h6 class="mb-0"><i class="bi bi-rulers me-2"></i>Erros e incertezas <span id="carimboEITitulo" class="text-muted fw-normal"></span></h6>
+            <button type="button" class="btn-close ms-auto" id="carimboEIFechar" aria-label="Fechar"></button>
+        </div>
+        <iframe id="carimboEIFrame" title="Erros e incertezas" style="flex:1;border:0;width:100%;"></iframe>
+    </div>
 </div>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
@@ -43,6 +51,51 @@ document.addEventListener('DOMContentLoaded', function () {
         const fim = function () { mover = false; };
         head.addEventListener('pointerup', fim); head.addEventListener('pointercancel', fim);
         el.addEventListener('show.bs.modal', function () { ox = 0; oy = 0; aplicar(); });
+    })();
+    // Pop-up de Erros e incertezas: aberto pela tela do certificado (iframe) por mensagem
+    (function () {
+        const painel = document.getElementById('carimboEIPanel'), pf = document.getElementById('carimboEIFrame'),
+              head = document.getElementById('carimboEIHead');
+        let sx = 0, sy = 0, mover = false;
+        const abrir = function (url, titulo) {
+            painel.style.display = 'flex';
+            painel.style.left = Math.max(0, (window.innerWidth - painel.offsetWidth) / 2) + 'px';
+            painel.style.top = Math.round(window.innerHeight * 0.08) + 'px';
+            document.getElementById('carimboEITitulo').textContent = titulo ? '· ' + titulo : '';
+            pf.src = url;
+        };
+        const fechar = function () { painel.style.display = 'none'; pf.src = 'about:blank'; };
+        head.addEventListener('pointerdown', function (e) {
+            if (e.target.closest('button')) return;
+            mover = true; sx = e.clientX - painel.offsetLeft; sy = e.clientY - painel.offsetTop;
+            head.setPointerCapture(e.pointerId);
+        });
+        head.addEventListener('pointermove', function (e) {
+            if (!mover) return;
+            // o título fica sempre visível e alcançável, em qualquer ponto da tela
+            const l = Math.min(Math.max(e.clientX - sx, 80 - painel.offsetWidth), window.innerWidth - 80);
+            const t = Math.min(Math.max(e.clientY - sy, 0), window.innerHeight - 48);
+            painel.style.left = l + 'px'; painel.style.top = t + 'px';
+        });
+        const fim = function () { mover = false; };
+        head.addEventListener('pointerup', fim); head.addEventListener('pointercancel', fim);
+        document.getElementById('carimboEIFechar').addEventListener('click', fechar);
+        el.addEventListener('hidden.bs.modal', fechar);
+        window.addEventListener('message', function (e) {
+            if (e.origin !== location.origin || !e.data) return;
+            const t = e.data.tipo;
+            if (t === 'ei-abrir' && e.source === frame.contentWindow) {
+                let u; try { u = new URL(e.data.url, location.href); } catch (_) { return; }
+                if (u.origin !== location.origin) return;
+                abrir(u.href, e.data.titulo || '');
+                e.source.postMessage({tipo: 'ei-aberto'}, location.origin);   // confirma: o quadro não precisa abrir o dele
+            } else if (t === 'ei-salvo' && e.source === pf.contentWindow) {
+                if (e.data.gravados) el.dataset.sujo = '1';
+                frame.contentWindow.postMessage({tipo: 'ei-resultado', resultado: e.data.resultado, resultado_codigo: e.data.resultado_codigo}, location.origin);
+            } else if (t === 'ei-fechar' && e.source === pf.contentWindow) {
+                fechar();
+            }
+        });
     })();
     document.addEventListener('click', function (e) {
         const a = e.target.closest('.js-carimbo-temp');
