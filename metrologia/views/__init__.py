@@ -56,6 +56,7 @@ from .views import (
 from .novo_fluxo_cotacao import (
     solicitacao_list,
     solicitacao_create,
+    solicitacao_reparo_create,
     solicitacao_compras,
     solicitacao_compras_link,
     solicitacao_detail,

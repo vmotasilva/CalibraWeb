@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+
+{% block title %}Solicitar reparo{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4" style="max-width: 760px;">
+    <h1 class="h3 mb-1"><i class="bi bi-tools me-2"></i>Solicitar reparo</h1>
+    <div class="text-muted small mb-3">Abre uma cotação de reparo para ser enviada aos fornecedores.</div>
+
+    {% if messages %}
+        {% for m in messages %}<div class="alert alert-{{ m.tags|default:'info' }} py-2">{{ m }}</div>{% endfor %}
+    {% endif %}
+
+    <form method="post" class="card shadow-sm card-body">
+        {% csrf_token %}
+        {% if ocorrencia %}
+            <input type="hidden" name="ocorrencia_id" value="{{ ocorrencia.id }}">
+            <div class="alert alert-light border small">
+                <i class="bi bi-exclamation-circle me-1"></i>
+                Origem: ocorrência #{{ ocorrencia.id }} &middot; {{ ocorrencia.get_tipo_display }} &middot; {{ ocorrencia.data_ocorrencia|date:"d/m/Y" }}
+            </div>
+        {% endif %}
+
+        <div class="mb-3">
+            <label class="form-label fw-semibold">Instrumento</label>
+            {% if instrumento %}
+                <input type="hidden" name="instrumento_id" value="{{ instrumento.id }}">
+                <div class="form-control-plaintext fw-bold font-monospace">{{ instrumento.tag }} <span class="fw-normal text-muted">&mdash; {{ instrumento.descricao }}</span></div>
+            {% else %}
+                <select name="instrumento_id" class="form-select" required>
+                    <option value="">Selecione...</option>
+                    {% for i in instrumentos %}<option value="{{ i.id }}">{{ i.tag }} &mdash; {{ i.descricao }}</option>{% endfor %}
+                </select>
+            {% endif %}
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label fw-semibold" for="descricao_reparo">Defeito / reparo necessário</label>
+            <textarea id="descricao_reparo" name="descricao_reparo" rows="5" class="form-control" required
+                      placeholder="Descreva o defeito observado e o reparo esperado...">{{ descricao_reparo }}</textarea>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2">
+            <a href="{% url 'metrologia:solicitacao_list' %}" class="btn btn-outline-secondary">Cancelar</a>
+            <button type="submit" class="btn btn-primary"><i class="bi bi-send me-1"></i>Abrir cotação de reparo</button>
+        </div>
+    </form>
+</div>
+{% endblock %}
