@@ -67,6 +67,25 @@ def obter(queryset):
     return _como_objetos(linhas)
 
 
+def memoizar(nome, parte, calcular):
+    """Resultado de ``calcular()`` guardado no cache compartilhado, atrelado à versão global (ver ``invalidar_tudo``)."""
+    if not _compartilhado():
+        return calcular()
+    try:
+        versao = cache.get(_VERSAO) or 0
+        chave = f"aud:{nome}:{versao}:{hashlib.sha1(str(parte).encode()).hexdigest()}"
+        valor = cache.get(chave)
+    except Exception:
+        return calcular()
+    if valor is None:
+        valor = calcular()
+        try:
+            cache.set(chave, valor, _ttl())
+        except Exception:
+            logger.debug("auditoria.respostas_cache: falha ao gravar", exc_info=True)
+    return valor
+
+
 def invalidar_tudo(*args, **kwargs):
     try:
         cache.set(_VERSAO, (cache.get(_VERSAO) or 0) + 1, None)
@@ -75,8 +94,8 @@ def invalidar_tudo(*args, **kwargs):
 
 
 def conectar_invalidacao():
-    from .models import PerguntaAuditoria, RegistroAuditoria, RespostaAuditoria
+    from .models import ComentarioRespostaAuditoria, PerguntaAuditoria, RegistroAuditoria, RespostaAuditoria
 
-    for modelo in (RespostaAuditoria, RegistroAuditoria, PerguntaAuditoria):
+    for modelo in (RespostaAuditoria, RegistroAuditoria, PerguntaAuditoria, ComentarioRespostaAuditoria):
         post_save.connect(invalidar_tudo, sender=modelo, weak=False, dispatch_uid=f"audresp_save_{modelo.__name__}")
         post_delete.connect(invalidar_tudo, sender=modelo, weak=False, dispatch_uid=f"audresp_del_{modelo.__name__}")
