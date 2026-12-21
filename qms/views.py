@@ -5,6 +5,7 @@ This module consolidates views for the metrologia, procedures, and import module
 """
 
 from django.shortcuts import render, redirect, get_object_or_404
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.contrib import messages
@@ -995,6 +996,7 @@ def _linhas_erro_incerteza(historico):
 
 
 @login_required
+@xframe_options_sameorigin  # abre dentro de um quadro (iframe) do próprio site; em produção o padrão é DENY
 def erros_incertezas_popup_view(request, historico_id):
     """Página enxuta de 'Erros e incertezas' para abrir num pop-up solto da página (fora do quadro
     do carimbo, podendo ser arrastado por toda a tela). Usa o endpoint JSON de erros_incertezas_certificado."""
