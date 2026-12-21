@@ -207,7 +207,7 @@ class AssociarCertificadoTests(TestCase):
         r = self.client.get(reverse("metrologia:atendimento_certificado_form", args=[self.atends["RC-01"].id]))
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'name="numero_certificado"')
-        self.assertContains(r, "Faixas de Medição")
+        self.assertContains(r, "Erro e incerteza")
 
     def test_laboratorio_com_retorno_realizado_tem_o_botao(self):
         self._preparar()
@@ -516,7 +516,7 @@ class AssociarCertificadoTests(TestCase):
             h.refresh_from_db()
             self.assertFalse(h.certificado_validado)
             self.assertFalse(h.certificado_carimbado)
-            # rotação: grava o PDF já rotacionado (anexo atual e carimbado, se houver)
+            # rotação: grava o PDF já rotacionado, com a rotação incorporada ao conteúdo (anexo atual e carimbado, se houver)
             from PyPDF2 import PdfReader
             h.refresh_from_db()
             self.client.post(reverse("anexar_certificado_historico", args=[h.id]),
@@ -525,10 +525,15 @@ class AssociarCertificadoTests(TestCase):
             rr = self.client.post(reverse("rotacionar_certificado", args=[h.id]), {"rotacoes": '{"1": 90}'})
             self.assertEqual(rr.status_code, 302)
             h.refresh_from_db()
-            self.assertEqual(PdfReader(h.certificado.open("rb")).pages[0].get("/Rotate"), 90)
+            # a rotação é incorporada ao conteúdo: /Rotate fica 0 e a página passa a ser paisagem
+            pg = PdfReader(h.certificado.open("rb")).pages[0]
+            self.assertEqual(pg.get("/Rotate") or 0, 0)
+            self.assertGreater(float(pg.mediabox.width), float(pg.mediabox.height))
             self.client.post(reverse("rotacionar_certificado", args=[h.id]), {"rotacoes": '{"1": -90}'})
             h.refresh_from_db()
-            self.assertEqual(PdfReader(h.certificado.open("rb")).pages[0].get("/Rotate"), 0)
+            pg = PdfReader(h.certificado.open("rb")).pages[0]
+            self.assertEqual(pg.get("/Rotate") or 0, 0)
+            self.assertLess(float(pg.mediabox.width), float(pg.mediabox.height))
             # na tela da cotação aparece o link de visualização
             html = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
             self.assertIn(reverse("visualizar_certificado", args=[h.id]), html)
