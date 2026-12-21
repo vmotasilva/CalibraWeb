@@ -66,12 +66,20 @@ def solicitacao_list(request):
     if status:
         qs = qs.filter(status=status)
 
+    # Filtro por tipo de serviço dos itens (reparo / calibração)
+    tipo = (request.GET.get('tipo') or '').strip().upper()
+    if tipo in ('REPARO', 'CALIBRACAO'):
+        qs = qs.filter(itens__tipo_servico=tipo).distinct()
+    else:
+        tipo = ''
+
     busca = (request.GET.get('q') or '').strip()
     if busca:
         qs = qs.filter(
             Q(numero__icontains=busca)
             | Q(itens__instrumento__tag__icontains=busca)
             | Q(itens__instrumento__descricao__icontains=busca)
+            | Q(itens__descricao_reparo__icontains=busca)
             | Q(cotacoes_fornecedores__fornecedor__empresa__icontains=busca)
         ).distinct()
 
@@ -81,6 +89,7 @@ def solicitacao_list(request):
         'status': status,
         'cobranca': cobranca,
         'aba': aba,
+        'tipo': tipo,
         'busca': busca,
         'total_abertas': total_abertas,
         'total_encerradas': total_encerradas,
@@ -476,6 +485,67 @@ def solicitacao_create(request):
     except Exception as e:
         messages.error(request, f"Erro ao criar cotação: {str(e)}")
         return redirect('modulo_metrologia')
+
+
+@login_required
+def solicitacao_reparo_create(request):
+    """Abre uma cotação de REPARO para um instrumento.
+
+    Pode partir de uma ocorrência do instrumento (``?ocorrencia_id=``), de um
+    instrumento (``?instrumento_id=``) ou da própria tela de cotações (escolhendo
+    o instrumento). A descrição do defeito segue para a cotação com o fornecedor.
+    """
+    from qms.models import OcorrenciaInstrumento
+
+    ocorrencia = None
+    oc_id = request.POST.get('ocorrencia_id') or request.GET.get('ocorrencia_id')
+    if oc_id and str(oc_id).isdigit():
+        ocorrencia = OcorrenciaInstrumento.objects.select_related('instrumento').filter(pk=oc_id).first()
+
+    inst_id = request.POST.get('instrumento_id') or request.GET.get('instrumento_id')
+    if ocorrencia and ocorrencia.instrumento_id:
+        inst_id = ocorrencia.instrumento_id
+    instrumento = Instrumento.objects.filter(pk=inst_id).first() if inst_id and str(inst_id).isdigit() else None
+
+    if request.method == 'POST':
+        descricao = (request.POST.get('descricao_reparo') or '').strip()
+        erro = None
+        if not instrumento:
+            erro = "Selecione o instrumento."
+        elif not descricao:
+            erro = "Descreva o defeito ou o reparo necessário."
+        if not erro:
+            ja_em_cotacao = instrumentos_em_cotacao()
+            if instrumento.id in ja_em_cotacao:
+                sol_id, numero = ja_em_cotacao[instrumento.id]
+                messages.warning(request, f"{instrumento.tag} já está na cotação {numero}.")
+                return redirect('metrologia:solicitacao_detail', pk=sol_id)
+            with transaction.atomic():
+                solicitacao = SolicitacaoCotacao.objects.create(
+                    responsavel=request.user,
+                    dias_vencimento=30,
+                    data_solicitacao_orcamento=timezone.localdate(),
+                )
+                ItemSolicitacaoCotacao.objects.create(
+                    solicitacao=solicitacao, instrumento=instrumento, tipo_servico='REPARO',
+                    descricao_reparo=descricao, ocorrencia=ocorrencia)
+                solicitacao.atualizar_status_automatico()
+            messages.success(
+                request,
+                f"Cotação de reparo {solicitacao.numero} criada para {instrumento.tag}. "
+                "Registre abaixo as propostas dos fornecedores.")
+            return redirect('metrologia:solicitacao_detail', pk=solicitacao.id)
+        messages.error(request, erro)
+
+    descricao_inicial = request.POST.get('descricao_reparo') if request.method == 'POST' else (
+        ocorrencia.descricao if ocorrencia else '')
+    context = {
+        'ocorrencia': ocorrencia,
+        'instrumento': instrumento,
+        'instrumentos': Instrumento.objects.filter(ativo=True).order_by('tag') if not instrumento else [],
+        'descricao_reparo': descricao_inicial,
+    }
+    return render(request, 'metrologia/novo_fluxo/solicitacao_reparo_form.html', context)
 
 
 @login_required
@@ -904,6 +974,8 @@ def cotacao_fornecedor_create(request, solicitacao_pk):
                     defaults={
                         'item_solicitacao': item_solicitacao,
                         'valor_unitario': Decimal('0.00'),
+                        'tipo_servico': item_solicitacao.tipo_servico,
+                        'descricao_servico': item_solicitacao.descricao_reparo or None,
                     }
                 )
             
@@ -1142,6 +1214,8 @@ def cotacao_fornecedor_update(request, pk):
                         defaults={
                             'item_solicitacao': item_sol,
                             'valor_unitario': Decimal('0.00'),
+                            'tipo_servico': item_sol.tipo_servico,
+                            'descricao_servico': item_sol.descricao_reparo or None,
                         }
                     )
                 

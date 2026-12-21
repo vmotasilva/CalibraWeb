@@ -60,6 +60,7 @@ urlpatterns = [
     # ETAPA 1: SOLICITAÇÃO DE COTAÇÃO
     path('solicitacoes/', views.solicitacao_list, name='solicitacao_list'),
     path('solicitacoes/nova/', views.solicitacao_create, name='solicitacao_create'),
+    path('solicitacoes/reparo/nova/', views.solicitacao_reparo_create, name='solicitacao_reparo_create'),
     path('solicitacoes/<int:pk>/', views.solicitacao_detail, name='solicitacao_detail'),
     path('solicitacoes/<int:pk>/itens/', views.solicitacao_itens, name='solicitacao_itens'),
     path('solicitacoes/<int:pk>/editar/', views.solicitacao_update, name='solicitacao_update'),

@@ -1317,6 +1317,32 @@ class ItemSolicitacaoCotacao(models.Model):
         verbose_name='Instrumento'
     )
     
+    # Tipo de serviço solicitado para o instrumento (a mesma cotação pode misturar os dois)
+    TIPO_SERVICO_CHOICES = [
+        ('CALIBRACAO', 'Calibração'),
+        ('REPARO', 'Reparo'),
+    ]
+    tipo_servico = models.CharField(
+        max_length=20,
+        choices=TIPO_SERVICO_CHOICES,
+        default='CALIBRACAO',
+        verbose_name='Tipo de Serviço'
+    )
+    descricao_reparo = models.TextField(
+        blank=True,
+        default='',
+        verbose_name='Defeito / Reparo Solicitado',
+        help_text='Descreva o defeito ou o reparo necessário (usado quando o tipo é Reparo).'
+    )
+    ocorrencia = models.ForeignKey(
+        'qms.OcorrenciaInstrumento',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='itens_solicitacao_reparo',
+        verbose_name='Ocorrência de Origem'
+    )
+
     # Pontos de Calibração
     TIPO_PONTOS_CHOICES = [
         ('3', '3 Pontos'),
@@ -1775,6 +1801,7 @@ class ItemCotacao(models.Model):
     TIPO_SERVICO_CHOICES = [
         ('CALIBRACAO', 'Calibração de Instrumento Existente'),
         ('AQUISICAO', 'Aquisição de Instrumento Novo'),
+        ('REPARO', 'Reparo de Instrumento'),
     ]
     
     LOCAL_ATENDIMENTO_CHOICES = [
