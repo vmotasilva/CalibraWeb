@@ -60,3 +60,58 @@ class CotacaoRapidaTests(TestCase):
         html = self.client.get(reverse("modulo_metrologia")).content.decode()
         self.assertIn("ajustarAlturaMetrologia", html)
         self.assertNotIn("body { overflow: hidden; }", html)
+
+
+class SolicitacaoReparoTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("u", password="p")
+        self.client.force_login(self.user)
+        self.a = Instrumento.objects.create(tag="R-01", descricao="Paquímetro")
+
+    def test_form_a_partir_da_ocorrencia_preenche_instrumento_e_descricao(self):
+        from qms.models import OcorrenciaInstrumento
+        oc = OcorrenciaInstrumento.objects.create(
+            instrumento=self.a, tipo="AVARIA", descricao="Encosto solto", usuario_responsavel=self.user)
+        r = self.client.get(reverse("metrologia:solicitacao_reparo_create"), {"ocorrencia_id": oc.id})
+        self.assertContains(r, "R-01")
+        self.assertContains(r, "Encosto solto")
+
+    def test_cria_cotacao_de_reparo_vinculada_a_ocorrencia(self):
+        from qms.models import OcorrenciaInstrumento
+        oc = OcorrenciaInstrumento.objects.create(
+            instrumento=self.a, tipo="AVARIA", descricao="x", usuario_responsavel=self.user)
+        r = self.client.post(reverse("metrologia:solicitacao_reparo_create"), {
+            "instrumento_id": self.a.id, "ocorrencia_id": oc.id, "descricao_reparo": "Trocar encosto"})
+        sol = SolicitacaoCotacao.objects.get()
+        self.assertRedirects(r, reverse("metrologia:solicitacao_detail", args=[sol.id]))
+        item = sol.itens.get()
+        self.assertEqual((item.tipo_servico, item.descricao_reparo, item.ocorrencia_id),
+                         ("REPARO", "Trocar encosto", oc.id))
+        self.assertIn(self.a.id, instrumentos_em_cotacao())
+
+    def test_exige_descricao(self):
+        self.client.post(reverse("metrologia:solicitacao_reparo_create"),
+                         {"instrumento_id": self.a.id, "descricao_reparo": " "})
+        self.assertEqual(SolicitacaoCotacao.objects.count(), 0)
+
+    def test_lista_filtra_por_tipo_e_mostra_selo(self):
+        b = Instrumento.objects.create(tag="C-01", descricao="Cal")
+        self.client.post(reverse("metrologia:solicitacao_create"), {"instrumentos_ids": str(b.id)})
+        self.client.post(reverse("metrologia:solicitacao_reparo_create"),
+                         {"instrumento_id": self.a.id, "descricao_reparo": "Quebrado"})
+        r = self.client.get(reverse("metrologia:solicitacao_list"), {"tipo": "REPARO"})
+        self.assertContains(r, "R-01")
+        self.assertNotContains(r, "C-01")
+        self.assertContains(r, "bi-tools")
+
+    def test_item_da_cotacao_do_fornecedor_herda_tipo_reparo(self):
+        from metrologia.models import ItemCotacao
+        from fornecedores.models import Fornecedor
+        self.client.post(reverse("metrologia:solicitacao_reparo_create"),
+                         {"instrumento_id": self.a.id, "descricao_reparo": "Quebrado"})
+        sol = SolicitacaoCotacao.objects.get()
+        forn = Fornecedor.objects.create(empresa="Oficina X")
+        r = self.client.post(reverse("metrologia:cotacao_fornecedor_create", args=[sol.id]),
+                             {"fornecedor": forn.id})
+        item = ItemCotacao.objects.get()
+        self.assertEqual((item.tipo_servico, item.descricao_servico), ("REPARO", "Quebrado"))

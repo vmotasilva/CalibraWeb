@@ -413,6 +413,8 @@
                             <td>
                                 {% if item.tipo_servico == 'CALIBRACAO' %}
                                     <span class="badge bg-info">Calibração</span>
+                                {% elif item.tipo_servico == 'REPARO' %}
+                                    <span class="badge bg-danger"><i class="bi bi-tools me-1"></i>Reparo</span>
                                 {% else %}
                                     <span class="badge bg-warning text-dark">Aquisição</span>
                                 {% endif %}
