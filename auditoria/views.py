@@ -293,6 +293,7 @@ def _replace_comentarios_resposta(
         ComentarioRespostaAuditoria.objects.filter(id__in=ids_remover).delete()
     if novos:
         ComentarioRespostaAuditoria.objects.bulk_create(novos)
+        respostas_cache.invalidar_tudo()  # bulk_create não dispara signals
 
 
 def _modelos_como_auditado(user, qs=None):
@@ -356,24 +357,28 @@ def _norm_texto_comentario(texto: str) -> str:
     return re.sub(r"\s+", " ", str(texto or "")).strip().lower().rstrip(" .;,!")
 
 
-def _chave_semana(comentario) -> tuple:
-    ref = None
-    if comentario.registro_id and comentario.registro.periodo_inicio:
-        ref = comentario.registro.periodo_inicio
-    if ref is None:
-        ref = timezone.localtime(comentario.criado_em).date()
-    iso = ref.isocalendar()
-    return (iso[0], iso[1])
-
-
 def _semanas_por_texto(pergunta_ids) -> dict:
-    """{(pergunta_id, texto_normalizado): nº de semanas distintas em que o mesmo texto aparece}."""
-    semanas: dict = {}
-    qs = ComentarioRespostaAuditoria.objects.filter(pergunta_id__in=list(pergunta_ids)).select_related("registro")
-    for c in qs:
-        chave = (c.pergunta_id, _norm_texto_comentario(c.texto))
-        semanas.setdefault(chave, set()).add(_chave_semana(c))
-    return {k: len(v) for k, v in semanas.items()}
+    """{(pergunta_id, texto_normalizado): nº de semanas distintas em que o mesmo texto aparece}.
+
+    Lê só as colunas usadas (antes trazia cada comentário com o registro inteiro: observações, grid etc.) e guarda o
+    resultado no cache compartilhado; comentários e registros gravados invalidam (ver ``respostas_cache``).
+    """
+    ids = sorted({int(i) for i in pergunta_ids})
+    if not ids:
+        return {}
+
+    def _calcular():
+        semanas: dict = {}
+        linhas = ComentarioRespostaAuditoria.objects.filter(pergunta_id__in=ids).values_list(
+            "pergunta_id", "texto", "criado_em", "registro_id", "registro__periodo_inicio"
+        )
+        for pergunta_id, texto, criado_em, registro_id, periodo_inicio in linhas:
+            ref = periodo_inicio if (registro_id and periodo_inicio) else timezone.localtime(criado_em).date()
+            iso = ref.isocalendar()
+            semanas.setdefault((pergunta_id, _norm_texto_comentario(texto)), set()).add((iso[0], iso[1]))
+        return {k: len(v) for k, v in semanas.items()}
+
+    return respostas_cache.memoizar("semtxt", ",".join(map(str, ids)), _calcular)
 
 
 def _ocorrencia_payload(oc, registro_id=None, hoje=None, semanas=None) -> dict:
@@ -3572,7 +3577,8 @@ def registros_por_modelo(request, modelo_id):
 
     from .models import TopicoAuditoria
     tps = TopicoAuditoria.objects.filter(modelo=modelo).order_by("parent__ordem", "ordem", "nome")
-    topicos = [{"id": str(t.id), "nome": t.get_full_name()} for t in tps]
+    nomes_topicos = _nomes_completos_topicos(modelo.id)  # em lote: get_full_name() subia a hierarquia por consulta
+    topicos = [{"id": str(t.id), "nome": nomes_topicos.get(t.id, t.nome)} for t in tps]
 
     topico = ""
     if is_read_only:
@@ -3708,11 +3714,12 @@ def registros_por_modelo(request, modelo_id):
         situations_order = ["Conforme", "Não conforme", "N/A", "Sim", "Não", "Outros"]
         counts_by_subcat: dict[str, dict[str, int]] = {sc: {s: 0 for s in situations_order} for sc in subcats_to_show}
 
-        for r in respostas_qs:
+        # Reaproveita as respostas já lidas (cache) em vez de repetir a consulta, e os nomes dos tópicos em lote.
+        for r in (r for lista in respostas_por_pergunta.values() for r in lista):
             p = pergunta_map.get(r.pergunta_id)
             if not p:
                 continue
-            sc = p.topico.get_full_name() if p.topico else ""
+            sc = nomes_topicos.get(p.topico_id, "") if p.topico_id else ""
             if not sc:
                 continue
             if sc not in counts_by_subcat:
@@ -4398,7 +4405,13 @@ def exportar_respostas_excel(request, modelo_id):
     registros = (
         RegistroAuditoria.objects.filter(modelo=modelo)
         .select_related("avaliador")
-        .prefetch_related("respostas__pergunta")
+        # Só o que o Excel usa; antes vinham todas as colunas de cada resposta e a pergunta inteira.
+        .prefetch_related(
+            Prefetch(
+                "respostas",
+                queryset=RespostaAuditoria.objects.only("id", "registro_id", "pergunta_id", "dia_semana", "valor"),
+            )
+        )
         .order_by("-data_auditoria", "-id")
     )
 
