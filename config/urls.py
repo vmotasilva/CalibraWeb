@@ -281,6 +281,7 @@ urlpatterns = [
     # 11. KPI (indicadores)
     path("kpi/", include("kpi.urls")),
     path("pcp/", include("pcp.urls")),
+    path("registros/", include("registros.urls")),
 ]
 
 # Arquivos enviados guardados no banco (storage de banco): servidos só a usuários logados

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Prévia da importação - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container py-3">
+    <h4 class="mb-1">Prévia da importação</h4>
+    <p class="text-muted small">{{ importacao.nome_arquivo }}</p>
+    <div class="d-flex flex-wrap gap-2 mb-3 small">
+        <span class="badge text-bg-success">Novos: {{ contagem.novo }}</span>
+        <span class="badge text-bg-primary">A alterar: {{ contagem.alterar }}</span>
+        <span class="badge text-bg-light border">Sem mudança: {{ contagem.igual }}</span>
+        <span class="badge text-bg-danger">Com erro (não serão gravados): {{ contagem.erro }}</span>
+    </div>
+    {% if unidades_novas %}
+    <div class="alert alert-info small">Unidades que ainda não estão cadastradas e serão criadas: <strong>{{ unidades_novas|join:", " }}</strong>.</div>
+    {% endif %}
+    <form method="post">
+        {% csrf_token %}
+        <div class="table-responsive">
+            <table class="table table-sm align-top small">
+                <thead class="table-light"><tr><th>Linha</th><th>Número</th><th>Ação</th><th>Detalhes</th></tr></thead>
+                <tbody>
+                    {% for l in linhas %}
+                    <tr>
+                        <td>{{ l.linha }}</td>
+                        <td class="text-nowrap fw-bold">{{ l.numero }}</td>
+                        <td>{% if l.acao == "novo" %}<span class="badge text-bg-success">Novo</span>{% elif l.acao == "alterar" %}<span class="badge text-bg-primary">Alterar</span>{% elif l.acao == "erro" %}<span class="badge text-bg-danger">Erro</span>{% else %}<span class="badge text-bg-light border">Sem mudança</span>{% endif %}</td>
+                        <td>
+                            {% if l.erro %}<div class="text-danger">{{ l.erro }}</div>{% endif %}
+                            {% for aviso in l.avisos %}<div class="text-warning-emphasis"><i class="bi bi-exclamation-triangle"></i> {{ aviso }}</div>{% endfor %}
+                            {% for m in l.mudancas %}
+                            <div>
+                                <strong>{{ m.rotulo }}:</strong> <del class="text-muted">{{ m.de|default:"(vazio)"|truncatechars:120 }}</del> → {{ m.para|truncatechars:120 }}
+                                {% if m.conflito %}
+                                <label class="ms-2 text-danger"><input type="checkbox" name="conflito" value="{{ l.numero }}|{{ m.campo }}"> mudou nos dois lados: usar o do arquivo</label>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="4" class="text-center text-muted py-3">O arquivo não traz mudanças.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="d-flex justify-content-between">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:importar' %}">Cancelar</a>
+            <button class="btn btn-sm btn-primary">Confirmar importação</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

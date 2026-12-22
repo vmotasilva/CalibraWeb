@@ -11,6 +11,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Controle de Registros da Qualidade - FOR.164)
+- Nova tela em **Gestão → Qualidade → Controle de Registros** (`/registros/`): lista com filtros (tipo, status, unidade, ano, busca), cadastro e edição, numeração `TIPO-UNIDADE-NNN/AAAA` e link para o arquivo na nuvem.
+- Status **Atrasado** calculado pelo prazo programado.
+- **Importação do FOR.164** com prévia: avisa inconsistências, não grava nada antes da confirmação, célula vazia não apaga dado e conflitos são decididos pelo usuário.
+- **Geração do FOR.164** a partir do template enviado, preservando Dashboard, Resumo, gráfico e formatação; opção de estender as fórmulas do Dashboard que param antes do último registro.
+- Novas permissões `nav_mod_registros` e `nav_registros_*` (liberar no painel de permissões; exigem também Gestão → Qualidade).
+
 ### ✨ Adicionado (Várias propostas do mesmo fornecedor, por atendimento)
 - A solicitação aceita **mais de uma proposta ativa do mesmo fornecedor**.
 - Novo campo **Atendimento** na cotação (Calibração, Reparo ou conforme a solicitação): permite propostas separadas de reparo e calibração para o mesmo instrumento.

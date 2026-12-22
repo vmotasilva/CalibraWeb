@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Importar FOR.164 - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container py-3" style="max-width: 800px;">
+    <h4 class="mb-3"><i class="bi bi-upload me-2 text-primary"></i>Importar controle (FOR.164)</h4>
+    <form method="post" enctype="multipart/form-data" class="card card-body shadow-sm mb-3">
+        {% csrf_token %}
+        <p class="small text-muted mb-2">O sistema lê a aba <strong>Controle Anual</strong> e mostra o que vai mudar. Nada é gravado antes da sua confirmação.</p>
+        <input type="file" name="arquivo" accept=".xlsx" class="form-control form-control-sm mb-2" required>
+        <div class="d-flex justify-content-between">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:lista' %}">Voltar</a>
+            <button class="btn btn-sm btn-primary">Ver prévia</button>
+        </div>
+    </form>
+    {% if historico %}
+    <h6>Últimas importações</h6>
+    <ul class="list-group small">
+        {% for h in historico %}
+        <li class="list-group-item">{{ h.aplicado_em|date:"d/m/Y H:i" }} · {{ h.enviado_por }} · {{ h.nome_arquivo }}
+            <span class="text-muted">({{ h.resultado.criados }} novos, {{ h.resultado.alterados }} alterados)</span></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</div>
+{% endblock %}

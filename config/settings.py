@@ -129,6 +129,7 @@ INSTALLED_APPS = [
     "compressor.apps.CompressorConfig",
     "kpi.apps.KpiConfig",
     "pcp.apps.PcpConfig",
+    "registros.apps.RegistrosConfig",  # Controle de registros da qualidade (FOR.164)
     # Módulo legado (compatibilidade - mantém 3 cross-app models: SolicitacaoInstrumento, OcorrenciaInstrumento, ImportJob)
     "qms",
     "training",  # Adicionado para compatibilidade com dashboard de gráficos
