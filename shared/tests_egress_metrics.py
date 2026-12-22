@@ -55,6 +55,52 @@ class ContadorTests(TestCase):
         self.assertEqual(egress_metrics._linhas_da_consulta(mock.Mock(rowcount=-1)), 0)
 
 
+class BytesTests(TestCase):
+    def test_tamanho_da_linha_estima_texto_bytes_e_numeros(self):
+        linha = ("abcde", b"xyz", memoryview(b"12"), None, 7)
+        self.assertEqual(egress_metrics._tamanho_linha(linha), 4 * 5 + 5 + 3 + 2 + 1 + 8)
+
+    def test_soma_bytes_das_linhas_lidas_do_banco(self):
+        from django.db import connection
+
+        get_user_model().objects.create_user(username="bytes.um", password="x")
+        get_user_model().objects.create_user(username="bytes.dois", password="x")
+        contador = egress_metrics._Contador()
+        with connection.execute_wrapper(contador):
+            usuarios = list(get_user_model().objects.all())
+            primeiro = get_user_model().objects.filter(username="bytes.um").first()
+        self.assertEqual(len(usuarios), 2)
+        self.assertIsNotNone(primeiro)
+        self.assertGreater(contador.bytes, 2 * 50)  # duas linhas de usuário, cada uma com hash de senha etc.
+        antes = contador.bytes
+        list(get_user_model().objects.all())  # fora do wrapper: não soma
+        self.assertEqual(contador.bytes, antes)
+
+    def test_registrar_grava_bytes_e_relatorio_ordena_por_bytes(self):
+        redis = _FakeRedis()
+        egress_metrics.registrar("leve/", 5000, 3, 1_000, redis=redis)
+        egress_metrics.registrar("pesada/", 10, 3, 9_000_000, redis=redis)
+        with mock.patch.object(egress_metrics, "cliente_redis", return_value=redis), \
+                mock.patch.dict("os.environ", {"EGRESS_METRICS": "off"}):
+            admin = get_user_model().objects.create_superuser(username="bytes.admin", password="x")
+            self.client.force_login(admin)
+            dados = self.client.get("/metricas/egress/?format=json").json()["rotas"]
+            html = self.client.get("/metricas/egress/").content.decode()
+        self.assertEqual([r["rota"] for r in dados], ["pesada/", "leve/"])
+        self.assertEqual(dados[0]["bytes"], 9_000_000)
+        self.assertIn("9.0", html)  # MB estimados
+
+    def test_requisicao_com_muitos_bytes_e_poucas_linhas_tambem_grava(self):
+        redis = _FakeRedis()
+        with mock.patch.object(egress_metrics, "cliente_redis", return_value=redis), \
+                mock.patch.dict("os.environ", {"EGRESS_METRICS_MIN_LINHAS": "100000", "EGRESS_METRICS_MIN_CONSULTAS": "100000",
+                                               "EGRESS_METRICS_MIN_BYTES": "1"}):
+            admin = get_user_model().objects.create_superuser(username="bytes.admin2", password="x")
+            self.client.force_login(admin)
+            self.client.get("/metricas/egress/?format=json")
+        self.assertIn(b"metricas/egress/|b", {k for k in redis.hashes[egress_metrics.chave_do_dia()]})
+
+
 class EgressMetricsTests(TestCase):
     def setUp(self):
         self.redis = _FakeRedis()
@@ -119,8 +165,8 @@ class EgressMetricsTests(TestCase):
         with mock.patch.dict("os.environ", {"EGRESS_METRICS": "off"}):
             dados = self.client.get("/metricas/egress/?format=json").json()
         rotas = {r["rota"]: r for r in dados["rotas"]}
-        self.assertEqual(rotas["a/"], {"rota": "a/", "linhas": 800, "consultas": 3, "requisicoes": 2})
-        self.assertEqual(dados["rotas"][0]["rota"], "b/")
+        self.assertEqual(rotas["a/"], {"rota": "a/", "linhas": 800, "bytes": 0, "consultas": 3, "requisicoes": 2})
+        self.assertEqual(self.client.get("/metricas/egress/?format=json&ordem=linhas").json()["rotas"][0]["rota"], "b/")
 
     def test_relatorio_so_para_superusuario(self):
         comum = get_user_model().objects.create_user(username="egress.comum", password="x", is_staff=True)
