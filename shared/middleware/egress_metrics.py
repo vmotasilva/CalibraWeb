@@ -4,12 +4,17 @@ Mede quantas linhas cada rota lê do banco, para achar o que gera egress no Supa
 
 Como funciona
 - Cada requisição passa por um ``connection.execute_wrapper`` que soma ``cursor.rowcount`` das consultas SELECT.
-- Só são gravadas as requisições que leram pelo menos ``EGRESS_METRICS_MIN_LINHAS`` linhas (padrão 100) **ou**
+- Também estima os **bytes** devolvidos pelo banco: os métodos ``fetchone/fetchmany/fetchall`` do cursor das
+  consultas SELECT são envolvidos e cada linha lida soma o tamanho aproximado dos seus valores (texto/bytes pelo
+  comprimento, o resto 8 bytes, mais 4 bytes de cabeçalho por coluna). É uma estimativa do tráfego do pooler (o
+  protocolo real tem texto e metadados), boa para comparar rotas; não bate byte a byte com o painel da Supabase.
+- Só são gravadas as requisições que leram pelo menos ``EGRESS_METRICS_MIN_LINHAS`` linhas (padrão 100), **ou**
+  ``EGRESS_METRICS_MIN_BYTES`` bytes (padrão 50000), **ou**
   fizeram pelo menos ``EGRESS_METRICS_MIN_CONSULTAS`` consultas (padrão 30): muitas consultas pequenas também
   geram egress (cada resposta leva metadados do protocolo), mesmo lendo poucas linhas. O corte existe para gastar
   poucos comandos do Redis (plano grátis da Upstash: 500 mil comandos/mês).
-- Grava em um hash por dia no Redis (``egress:AAAA-MM-DD``) com os campos ``<rota>|r`` (linhas), ``<rota>|q``
-  (consultas) e ``<rota>|h`` (requisições). Os hashes expiram em 14 dias.
+- Grava em um hash por dia no Redis (``egress:AAAA-MM-DD``) com os campos ``<rota>|r`` (linhas), ``<rota>|b`` (bytes),
+  ``<rota>|q`` (consultas) e ``<rota>|h`` (requisições). Os hashes expiram em 14 dias.
 - Só funciona com o cache Redis (django-redis). Sem Redis, ou com ``EGRESS_METRICS=off``, não faz nada.
 - Nunca derruba a requisição: qualquer erro na medição é ignorado.
 
@@ -48,6 +53,13 @@ def _min_linhas():
         return int(os.environ.get("EGRESS_METRICS_MIN_LINHAS", "100"))
     except ValueError:
         return 100
+
+
+def _min_bytes():
+    try:
+        return int(os.environ.get("EGRESS_METRICS_MIN_BYTES", "50000"))
+    except ValueError:
+        return 50000
 
 
 def _min_consultas():
@@ -124,10 +136,49 @@ def ler_acessos(dias=7, redis=None):
     return total
 
 
+def _tamanho_linha(linha):
+    """Tamanho aproximado, em bytes, de uma linha devolvida pelo banco."""
+    total = 4 * len(linha)
+    for valor in linha:
+        if valor is None:
+            total += 1
+        elif isinstance(valor, (str, bytes, bytearray, memoryview)):
+            total += len(valor)
+        else:
+            total += 8
+    return total
+
+
+def _instrumentar_busca(cursor, contador):
+    """Faz as buscas do cursor somarem os bytes lidos em ``contador`` (uma vez por cursor)."""
+    dono = vars(cursor)
+    if "_egress_contador" in dono:
+        dono["_egress_contador"] = contador
+        return
+    dono["_egress_contador"] = contador
+
+    def envolver(original, uma_linha):
+        def busca(*args, **kwargs):
+            resultado = original(*args, **kwargs)
+            try:
+                if resultado is not None:
+                    linhas = [resultado] if uma_linha else resultado
+                    dono["_egress_contador"].bytes += sum(_tamanho_linha(r) for r in linhas)
+            except Exception:  # medição nunca atrapalha a consulta
+                pass
+            return resultado
+
+        return busca
+
+    for nome in ("fetchone", "fetchmany", "fetchall"):
+        dono[nome] = envolver(getattr(cursor, nome), nome == "fetchone")
+
+
 class _Contador:
     def __init__(self):
         self.linhas = 0
         self.consultas = 0
+        self.bytes = 0
 
     def __call__(self, execute, sql, params, many, context):
         resultado = execute(sql, params, many, context)
@@ -136,18 +187,20 @@ class _Contador:
             if not many and (inicio == "SELECT" or inicio.startswith("WITH")):
                 self.consultas += 1
                 self.linhas += _linhas_da_consulta(context["cursor"])
+                _instrumentar_busca(context["cursor"], self)
         except Exception:  # medição nunca atrapalha a consulta
             pass
         return resultado
 
 
-def registrar(rota, linhas, consultas, redis=None):
+def registrar(rota, linhas, consultas, bytes_lidos=0, redis=None):
     redis = redis or cliente_redis()
     if redis is None:
         return False
     chave = chave_do_dia()
     pipe = redis.pipeline()
     pipe.hincrby(chave, f"{rota}|r", linhas)
+    pipe.hincrby(chave, f"{rota}|b", int(bytes_lidos))
     pipe.hincrby(chave, f"{rota}|q", consultas)
     pipe.hincrby(chave, f"{rota}|h", 1)
     pipe.expire(chave, RETENCAO_SEGUNDOS)
@@ -167,8 +220,9 @@ class EgressMetricsMiddleware:
             response = self.get_response(request)
         try:
             rota = nome_da_rota(request)
-            if contador.linhas >= _min_linhas() or contador.consultas >= _min_consultas():
-                registrar(rota, contador.linhas, contador.consultas)
+            if (contador.linhas >= _min_linhas() or contador.bytes >= _min_bytes()
+                    or contador.consultas >= _min_consultas()):
+                registrar(rota, contador.linhas, contador.consultas, contador.bytes)
             contar_acesso(rota)
         except Exception:
             logger.debug("egress_metrics: falha ao gravar", exc_info=True)
@@ -176,7 +230,7 @@ class EgressMetricsMiddleware:
 
 
 def ler_dias(dias=2, redis=None):
-    """Soma os últimos ``dias`` dias por rota: {rota: {"linhas", "consultas", "requisicoes"}}."""
+    """Soma os últimos ``dias`` dias por rota: {rota: {"linhas", "bytes", "consultas", "requisicoes"}}."""
     redis = redis or cliente_redis()
     if redis is None:
         return None
@@ -187,6 +241,6 @@ def ler_dias(dias=2, redis=None):
         for campo, valor in bruto.items():
             campo = campo.decode() if isinstance(campo, bytes) else campo
             rota, _, tipo = campo.rpartition("|")
-            item = por_rota.setdefault(rota, {"linhas": 0, "consultas": 0, "requisicoes": 0})
-            item[{"r": "linhas", "q": "consultas", "h": "requisicoes"}.get(tipo, "linhas")] += int(valor)
+            item = por_rota.setdefault(rota, {"linhas": 0, "bytes": 0, "consultas": 0, "requisicoes": 0})
+            item[{"r": "linhas", "b": "bytes", "q": "consultas", "h": "requisicoes"}.get(tipo, "linhas")] += int(valor)
     return por_rota
