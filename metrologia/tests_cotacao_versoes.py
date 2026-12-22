@@ -9,7 +9,7 @@ from metrologia.models import (
     AtendimentoSolicitacao, CotacaoFornecedor, CustoAdicionalCotacao, Instrumento, ItemCotacao,
     ItemSolicitacaoCotacao, SolicitacaoCotacao,
 )
-from metrologia.services.comparativo_cotacoes import comparar_fornecedores, comparar_versoes
+from metrologia.services.comparativo_cotacoes import comparar_fornecedores, comparar_por_tipo, comparar_versoes
 
 
 class BaseVersoes(TestCase):
@@ -81,25 +81,35 @@ class InativarENovaVersaoTests(BaseVersoes):
         cot.refresh_from_db()
         self.assertTrue(cot.ativa)
 
-    def test_so_uma_cotacao_ativa_por_fornecedor(self):
-        cot = self.cotacao(self.f1, [1000, 1000, 1000])
-        # criar outra ativa do mesmo fornecedor pela tela: erro de formulário, não 500
+    def test_varias_cotacoes_ativas_do_mesmo_fornecedor(self):
+        self.cotacao(self.f1, [1000, 1000, 1000])
         r = self.client.post(reverse("metrologia:cotacao_fornecedor_create", args=[self.sol.id]),
-                             {"fornecedor": self.f1.id})
-        self.assertEqual(r.status_code, 200)
-        self.assertContains(r, "Já existe uma cotação ativa deste fornecedor")
-        self.assertEqual(CotacaoFornecedor.objects.filter(fornecedor=self.f1).count(), 1)
-        # depois de inativar, pode criar a nova
-        self.ativacao(cot, "inativar", motivo="obsoleta")
-        r = self.client.post(reverse("metrologia:cotacao_fornecedor_create", args=[self.sol.id]),
-                             {"fornecedor": self.f1.id})
+                             {"fornecedor": self.f1.id, "tipo_atendimento": "REPARO"})
         self.assertEqual(r.status_code, 302)
-        self.assertEqual(CotacaoFornecedor.objects.filter(fornecedor=self.f1).count(), 2)
+        nova = CotacaoFornecedor.objects.filter(fornecedor=self.f1).order_by("-id").first()
+        self.assertEqual(CotacaoFornecedor.objects.filter(fornecedor=self.f1, ativa=True).count(), 2)
+        self.assertEqual({i.tipo_servico for i in nova.itens.all()}, {"REPARO"})
+        # voltar para "conforme a solicitação" devolve o tipo pedido em cada item
+        self.client.post(reverse("metrologia:cotacao_fornecedor_update", args=[nova.id]),
+                         {"fornecedor": self.f1.id, "tipo_atendimento": ""})
+        self.assertEqual({i.tipo_servico for i in nova.itens.all()}, {"CALIBRACAO"})
 
-    def test_reativar_bloqueado_se_ha_outra_ativa(self):
+    def test_comparativo_separa_reparo_de_calibracao(self):
+        self.cotacao(self.f1, [1000, 1000, 1000])
+        self.cotacao(self.f2, [1100, 1100, 1100])
+        self.cotacao(self.f1, [300, 300, 300], tipo_atendimento="REPARO")
+        self.cotacao(self.f1, [400, 400, 400], tipo_atendimento="REPARO", numero_proposta="P-2")
+        calibracao, reparo = comparar_por_tipo(self.sol)
+        self.assertEqual((calibracao["rotulo"], len(calibracao["cotacoes"])), ("Calibração", 2))
+        self.assertEqual((reparo["rotulo"], len(reparo["cotacoes"])), ("Reparo", 2))
+        self.assertIn("(P-2)", " ".join(a["texto"] for a in reparo["alertas"]))
+        html = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
+        self.assertIn("· Reparo (2 propostas)", html)
+
+    def test_reativar_bloqueado_se_ha_nova_versao_ativa(self):
         cot = self.cotacao(self.f1, [1000, 1000, 1000])
-        self.ativacao(cot, "inativar", motivo="obsoleta")
-        nova = self.cotacao(self.f1, [1100, 1100, 1100])
+        self.ativacao(cot, "inativar_nova", motivo="obsoleta")
+        nova = CotacaoFornecedor.objects.get(versao_anterior=cot)
         self.ativacao(cot, "reativar")
         cot.refresh_from_db()
         self.assertFalse(cot.ativa)
@@ -122,6 +132,34 @@ class InativarENovaVersaoTests(BaseVersoes):
         html = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
         self.assertIn("Cotações obsoletas (1)", html)
         self.assertIn("Cotações (0)", html)
+
+
+class AprovarReparoECalibracaoTests(BaseVersoes):
+    def test_aprova_e_planeja_as_duas_propostas_do_mesmo_fornecedor(self):
+        calib = self.cotacao(self.f1, [1000, 1000, 1000])
+        reparo = self.cotacao(self.f1, [300, 300, 300], tipo_atendimento="REPARO")
+        reparo.itens.update(tipo_servico="REPARO")
+        for cot in (calib, reparo):
+            r = self.client.post(reverse("metrologia:cotacao_fornecedor_ativacao", args=[cot.id]),
+                                 {"acao": "aprovar"}, follow=True)
+            self.assertNotContains(r, "contratação em dobro")
+            cot.itens.update(local_atendimento="NO_LABORATORIO")
+            self.client.post(reverse("metrologia:atendimento_create_from_cotacao", args=[cot.id]),
+                             {"itens_selecionados": [i.id for i in cot.itens.all()], "data_prevista": "2027-01-10"})
+        self.assertEqual(AtendimentoSolicitacao.objects.filter(solicitacao=self.sol).count(), 6)
+        self.sol.refresh_from_db()
+        self.assertEqual(self.sol.status, "PLANEJADA")
+        html = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
+        self.assertIn(calib.numero, html)
+        self.assertIn(reparo.numero, html)
+
+    def test_avisa_quando_o_mesmo_atendimento_e_aprovado_duas_vezes(self):
+        primeira = self.cotacao(self.f1, [1000, 1000, 1000], aprovada=True, status="ACEITA")
+        outra = self.cotacao(self.f2, [900, 900, 900])
+        r = self.client.post(reverse("metrologia:cotacao_fornecedor_ativacao", args=[outra.id]),
+                             {"acao": "aprovar"}, follow=True)
+        self.assertContains(r, "contratação em dobro")
+        self.assertContains(r, primeira.numero)
 
 
 class AprovarCotacaoTests(BaseVersoes):
@@ -258,7 +296,7 @@ class ComparativosTests(BaseVersoes):
         textos = self._textos(r)
         self.assertIn("Beta Cal não cotou/atende: LE-03", textos)
         self.assertIn("custos adicionais são", textos)
-        self.assertIn("dividido entre fornecedores", textos)
+        self.assertIn("dividido entre propostas", textos)
         totais = {t["cotacao"].fornecedor.empresa: t for t in r["totais"]}
         self.assertFalse(totais["Beta Cal"]["completa"])
         self.assertTrue(totais["Alfa Lab"]["completa"])
@@ -297,7 +335,7 @@ class ComparativosTests(BaseVersoes):
         # comparativo entre fornecedores na solicitação
         self.cotacao(self.f2, [900, 900, 900])
         html = self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])).content.decode()
-        self.assertIn("Comparativo de cotações (2 fornecedores)", html)
+        self.assertIn("Comparativo de cotações (2 propostas)", html)
         self.assertIn("Cotações obsoletas (1)", html)
 
 
