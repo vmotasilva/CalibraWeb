@@ -62,8 +62,21 @@
                         {% endif %}
                     </div>
 
+                    <!-- Nº da Proposta (código do fornecedor) -->
+                    <div class="col-md-2 mb-3">
+                        <label for="{{ form.numero_proposta.id_for_label }}" class="form-label fw-bold">
+                            <i class="bi bi-hash"></i> {{ form.numero_proposta.label }}
+                        </label>
+                        {{ form.numero_proposta }}
+                        {% if form.numero_proposta.errors %}
+                            <div class="alert alert-danger mt-2 py-1">
+                                {{ form.numero_proposta.errors }}
+                            </div>
+                        {% endif %}
+                    </div>
+
                     <!-- Data de Solicitação -->
-                    <div class="col-md-3 mb-3">
+                    <div class="col-md-2 mb-3">
                         <label for="{{ form.data_solicitacao.id_for_label }}" class="form-label fw-bold">
                             <i class="bi bi-calendar"></i> {{ form.data_solicitacao.label }}
                         </label>
@@ -76,7 +89,7 @@
                     </div>
 
                     <!-- Data de Retorno -->
-                    <div class="col-md-3 mb-3">
+                    <div class="col-md-2 mb-3">
                         <label for="{{ form.data_retorno_fornecedor.id_for_label }}" class="form-label fw-bold">
                             <i class="bi bi-calendar-check"></i> {{ form.data_retorno_fornecedor.label }}
                         </label>
