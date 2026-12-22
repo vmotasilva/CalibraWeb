@@ -50,7 +50,7 @@
                 <!-- Dados da Cotação - Grid Responsivo -->
                 <div class="row">
                     <!-- Fornecedor -->
-                    <div class="col-md-4 mb-3">
+                    <div class="col-md-6 mb-3">
                         <label for="{{ form.fornecedor.id_for_label }}" class="form-label fw-bold">
                             <i class="bi bi-building"></i> {{ form.fornecedor.label }}
                         </label>
@@ -63,7 +63,7 @@
                     </div>
 
                     <!-- Nº da Proposta (código do fornecedor) -->
-                    <div class="col-md-2 mb-3">
+                    <div class="col-md-3 mb-3">
                         <label for="{{ form.numero_proposta.id_for_label }}" class="form-label fw-bold">
                             <i class="bi bi-hash"></i> {{ form.numero_proposta.label }}
                         </label>
@@ -75,8 +75,21 @@
                         {% endif %}
                     </div>
 
+                    <!-- Tipo de atendimento da proposta -->
+                    <div class="col-md-3 mb-3">
+                        <label for="{{ form.tipo_atendimento.id_for_label }}" class="form-label fw-bold">
+                            <i class="bi bi-tools"></i> {{ form.tipo_atendimento.label }}
+                        </label>
+                        {{ form.tipo_atendimento }}
+                        {% if form.tipo_atendimento.errors %}
+                            <div class="alert alert-danger mt-2 py-1">
+                                {{ form.tipo_atendimento.errors }}
+                            </div>
+                        {% endif %}
+                    </div>
+
                     <!-- Data de Solicitação -->
-                    <div class="col-md-2 mb-3">
+                    <div class="col-md-3 mb-3">
                         <label for="{{ form.data_solicitacao.id_for_label }}" class="form-label fw-bold">
                             <i class="bi bi-calendar"></i> {{ form.data_solicitacao.label }}
                         </label>
@@ -89,7 +102,7 @@
                     </div>
 
                     <!-- Data de Retorno -->
-                    <div class="col-md-2 mb-3">
+                    <div class="col-md-3 mb-3">
                         <label for="{{ form.data_retorno_fornecedor.id_for_label }}" class="form-label fw-bold">
                             <i class="bi bi-calendar-check"></i> {{ form.data_retorno_fornecedor.label }}
                         </label>

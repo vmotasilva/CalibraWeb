@@ -1563,6 +1563,18 @@ class CotacaoFornecedor(models.Model):
         verbose_name='Nº da Proposta',
         help_text='Código que o fornecedor usa para acompanhar a proposta'
     )
+    TIPO_ATENDIMENTO_CHOICES = [
+        ('CALIBRACAO', 'Calibração'),
+        ('REPARO', 'Reparo'),
+    ]
+    # vazio = cada item segue o tipo pedido na solicitação; preenchido = vale para todos os itens da proposta
+    tipo_atendimento = models.CharField(
+        max_length=20,
+        choices=TIPO_ATENDIMENTO_CHOICES,
+        blank=True,
+        default='',
+        verbose_name='Atendimento'
+    )
     data_criacao = models.DateTimeField(
         auto_now_add=True,
         verbose_name='Data de Criação'
@@ -1725,6 +1737,36 @@ class CotacaoFornecedor(models.Model):
         if self.solicitacao_id and self.solicitacao.status not in ('CONCLUIDA', 'CANCELADA'):
             self.solicitacao.atualizar_status_automatico()
 
+    def sucessora_ativa(self):
+        """Versão ativa que substitui esta cotação (direta ou não), ou None."""
+        fila = list(self.versoes_novas.all())
+        while fila:
+            versao = fila.pop(0)
+            if versao.ativa:
+                return versao
+            fila.extend(versao.versoes_novas.all())
+        return None
+
+    def tipo_predominante(self):
+        """'CALIBRACAO' ou 'REPARO' quando a proposta é de um só tipo; '' quando mistura."""
+        if self.tipo_atendimento:
+            return self.tipo_atendimento
+        tipos = {i.tipo_servico for i in self.itens.all()}
+        return tipos.pop() if len(tipos) == 1 else ''
+
+    def sobreposicoes_aprovadas(self):
+        """
+        "TAG (atendimento) em COT-..." que outra proposta aprovada já cobre.
+        Aprovar calibração e reparo do mesmo instrumento é esperado; o mesmo atendimento duas vezes, não.
+        """
+        meus = {(i.instrumento_id, i.tipo_servico) for i in self.itens.all() if i.pode_atender}
+        outros = ItemCotacao.objects.filter(
+            cotacao_fornecedor__solicitacao_id=self.solicitacao_id, cotacao_fornecedor__aprovada=True,
+            cotacao_fornecedor__ativa=True, pode_atender=True,
+        ).exclude(cotacao_fornecedor_id=self.pk).select_related('instrumento', 'cotacao_fornecedor')
+        return [f"{i.instrumento.tag} ({i.get_tipo_servico_display()}) em {i.cotacao_fornecedor.numero}"
+                for i in outros if (i.instrumento_id, i.tipo_servico) in meus]
+
     def atendimentos_vinculados(self, incluir_desconsiderados=False):
         """Atendimentos (planejamento) ligados a itens desta cotação (por padrão, sem os desconsiderados)."""
         qs = AtendimentoSolicitacao.objects.filter(item_cotacao__cotacao_fornecedor=self)
@@ -1759,12 +1801,6 @@ class CotacaoFornecedor(models.Model):
         verbose_name = "Cotação do Fornecedor"
         verbose_name_plural = "Cotações de Fornecedores"
         ordering = ["-data_criacao"]
-        # um fornecedor pode ter várias versões na solicitação, mas só uma ativa
-        constraints = [
-            models.UniqueConstraint(
-                fields=['solicitacao', 'fornecedor'], condition=models.Q(ativa=True),
-                name='uniq_cotacao_ativa_por_fornecedor'),
-        ]
 
 
 class CustoAdicionalCotacao(models.Model):

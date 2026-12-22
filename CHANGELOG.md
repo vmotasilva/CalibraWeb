@@ -11,6 +11,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Várias propostas do mesmo fornecedor, por atendimento)
+- A solicitação aceita **mais de uma proposta ativa do mesmo fornecedor**.
+- Novo campo **Atendimento** na cotação (Calibração, Reparo ou conforme a solicitação): permite propostas separadas de reparo e calibração para o mesmo instrumento.
+- O comparativo passa a ser feito **por tipo de atendimento**, para reparo não competir com calibração.
+- Dá para **aprovar mais de uma proposta** (reparo e calibração) e planejar as duas; o sistema avisa se o mesmo atendimento do mesmo instrumento for aprovado duas vezes.
+
 ### ✨ Adicionado (Nº da Proposta na cotação do fornecedor)
 - Novo campo **Nº da Proposta** na cotação, para registrar o código que o fornecedor usa para acompanhar a proposta. Aparece no formulário, no detalhe da cotação e, na solicitação, na lista de cotações, nas obsoletas e no comparativo.
 

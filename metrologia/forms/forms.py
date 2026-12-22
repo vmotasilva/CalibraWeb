@@ -302,7 +302,7 @@ class CotacaoFornecedorForm(forms.ModelForm):
     
     class Meta:
         model = CotacaoFornecedor
-        fields = ['fornecedor', 'numero_proposta', 'data_solicitacao', 'data_retorno_fornecedor', 'aprovada']
+        fields = ['fornecedor', 'numero_proposta', 'tipo_atendimento', 'data_solicitacao', 'data_retorno_fornecedor', 'aprovada']
         widgets = {
             'fornecedor': forms.Select(attrs={
                 'class': 'form-select',
@@ -310,6 +310,9 @@ class CotacaoFornecedorForm(forms.ModelForm):
             'numero_proposta': forms.TextInput(attrs={
                 'class': 'form-control',
                 'placeholder': 'Código do fornecedor',
+            }),
+            'tipo_atendimento': forms.Select(attrs={
+                'class': 'form-select',
             }),
             # format ISO: o <input type="date"> só aceita AAAA-MM-DD (o formato local deixava o campo vazio)
             'data_solicitacao': forms.DateInput(format='%Y-%m-%d', attrs={
@@ -324,6 +327,11 @@ class CotacaoFornecedorForm(forms.ModelForm):
                 'class': 'form-check-input',
             }),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        campo = self.fields['tipo_atendimento']
+        campo.choices = [('', 'Conforme a solicitação')] + CotacaoFornecedor.TIPO_ATENDIMENTO_CHOICES
 
 
 class ItemCotacaoForm(forms.ModelForm):
