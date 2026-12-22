@@ -281,6 +281,7 @@
                 <table class="table table-sm mb-0">
                     <thead class="table-light">
                         <tr>
+                            {% if pode_agrupar %}<th style="width:2rem"></th>{% endif %}
                             <th>Número</th>
                             <th>Fornecedor</th>
                             <th>Status</th>
@@ -292,6 +293,7 @@
                     <tbody>
                         {% for cotacao in cotacoes %}
                             <tr>
+                                {% if pode_agrupar %}<td><input type="checkbox" class="form-check-input cotacao-grupo" form="formGrupoCotacoes" name="cotacao" value="{{ cotacao.id }}" aria-label="Agrupar {{ cotacao.numero }}"></td>{% endif %}
                                 <td><strong>{{ cotacao.numero }}</strong>{% if cotacao.numero_proposta %}<div class="small text-muted">Proposta: {{ cotacao.numero_proposta }}</div>{% endif %}{% if cotacao.tipo_atendimento %}<div><span class="badge {% if cotacao.tipo_atendimento == 'REPARO' %}bg-warning text-dark{% else %}bg-primary{% endif %}">{{ cotacao.get_tipo_atendimento_display }}</span></div>{% endif %}</td>
                                 <td>{{ cotacao.fornecedor.empresa }}</td>
                                 <td><span class="badge bg-info">{{ cotacao.get_status_display }}</span></td>
@@ -346,7 +348,7 @@
                             </tr>
                         {% empty %}
                             <tr>
-                                <td colspan="6" class="text-center text-muted py-3">
+                                <td colspan="7" class="text-center text-muted py-3">
                                     Nenhuma cotação adicionada
                                 </td>
                             </tr>
@@ -354,6 +356,23 @@
                     </tbody>
                 </table>
             </div>
+            {% if pode_agrupar and cotacoes %}
+            <form method="get" id="formGrupoCotacoes" action="{% url 'metrologia:cotacoes_aprovar_conjunto' solicitacao.id %}"
+                  class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2">
+                <span class="small text-muted">Marque as cotações que serão contratadas juntas (ex.: reparo + calibração).</span>
+                <button type="submit" class="btn btn-sm btn-success" id="btnAprovarGrupo" disabled>
+                    <i class="bi bi-collection"></i> Aprovar em conjunto <span id="qtdGrupo"></span>
+                </button>
+            </form>
+            <script>
+                document.addEventListener('change', function (e) {
+                    if (!e.target.classList.contains('cotacao-grupo')) return;
+                    const n = document.querySelectorAll('.cotacao-grupo:checked').length;
+                    document.getElementById('btnAprovarGrupo').disabled = !n;
+                    document.getElementById('qtdGrupo').textContent = n ? '(' + n + ')' : '';
+                });
+            </script>
+            {% endif %}
         </div>
     </div>
 
