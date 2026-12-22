@@ -485,3 +485,76 @@ class DesfazerNovaVersaoTests(BaseVersoes):
         antiga, nova = self._par()
         self.ativacao(antiga, "desfazer_versao")                                     # a obsoleta não tem anterior
         self.assertTrue(CotacaoFornecedor.objects.filter(pk=antiga.pk).exists())
+
+
+class AprovarEmConjuntoTests(BaseVersoes):
+    def setUp(self):
+        super().setUp()
+        # criar atendimentos exige a permissão de planejamento (staff passa)
+        self.user.is_staff = True
+        self.user.save()
+
+    def test_sem_permissao_de_planejamento_nada_muda(self):
+        a = self.cotacao(self.f1, [1000, 1000, 1000])
+        self.user.is_staff = False
+        self.user.save()
+        self.client.post(self.url(), self.dados(a))
+        self.assertFalse(CotacaoFornecedor.objects.filter(aprovada=True).exists())
+
+    def url(self):
+        return reverse("metrologia:cotacoes_aprovar_conjunto", args=[self.sol.id])
+
+    def dados(self, *cotacoes, **extra):
+        dados = {"cotacao": [c.id for c in cotacoes], "data_prevista": "2027-01-10", **extra}
+        for cot in cotacoes:
+            for item in cot.itens.all():
+                dados[f"item_{item.id}"] = "on"
+                dados[f"local_{item.id}"] = "NO_LABORATORIO"
+        return dados
+
+    def par(self):
+        calib = self.cotacao(self.f1, [1000, 1000, 1000])
+        reparo = self.cotacao(self.f1, [300, 300, 300], tipo_atendimento="REPARO")
+        reparo.itens.update(tipo_servico="REPARO")
+        return calib, reparo
+
+    def test_revisao_mostra_o_pacote_sem_alterar_nada(self):
+        calib, reparo = self.par()
+        r = self.client.get(self.url(), {"cotacao": [calib.id, reparo.id]})
+        self.assertContains(r, calib.numero)
+        self.assertContains(r, "3900,00")
+        self.assertFalse(CotacaoFornecedor.objects.filter(aprovada=True).exists())
+
+    def test_confirmar_aprova_o_grupo_e_planeja(self):
+        calib, reparo = self.par()
+        r = self.client.post(self.url(), self.dados(calib, reparo))
+        self.assertTrue(r.url.endswith("#etapa-planejamento"))
+        self.assertEqual(CotacaoFornecedor.objects.filter(aprovada=True, status="ACEITA").count(), 2)
+        self.assertEqual(AtendimentoSolicitacao.objects.count(), 6)
+        self.sol.refresh_from_db()
+        self.assertEqual(self.sol.status, "PLANEJADA")
+        # repetir o envio não duplica atendimentos
+        self.client.post(self.url(), self.dados(calib, reparo))
+        self.assertEqual(AtendimentoSolicitacao.objects.count(), 6)
+
+    def test_alternativas_do_mesmo_atendimento_nao_entram_juntas(self):
+        a = self.cotacao(self.f1, [1000, 1000, 1000])
+        b = self.cotacao(self.f2, [900, 900, 900])
+        r = self.client.post(self.url(), self.dados(a, b))
+        self.assertContains(r, "são alternativas")
+        self.assertFalse(CotacaoFornecedor.objects.filter(aprovada=True).exists())
+        self.assertFalse(AtendimentoSolicitacao.objects.exists())
+
+    def test_exige_local_e_data(self):
+        a = self.cotacao(self.f1, [1000, 1000, 1000])
+        dados = self.dados(a, data_prevista="")
+        dados.pop(f"local_{a.itens.first().id}")
+        r = self.client.post(self.url(), dados)
+        self.assertContains(r, "Informe a data prevista")
+        self.assertContains(r, "informe o local de atendimento")
+        self.assertFalse(AtendimentoSolicitacao.objects.exists())
+
+    def test_botao_aparece_na_solicitacao(self):
+        self.par()
+        self.assertContains(self.client.get(reverse("metrologia:solicitacao_detail", args=[self.sol.id])),
+                            "Aprovar em conjunto")

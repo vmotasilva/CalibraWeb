@@ -588,6 +588,7 @@ def solicitacao_detail(request, pk):
         'cotacoes_obsoletas': cotacoes_obsoletas,
         'substituidas_ids': {c.id for c in cotacoes_obsoletas if c.sucessora_ativa()},
         'comparativos': comparar_por_tipo(solicitacao),
+        'pode_agrupar': solicitacao.status not in STATUS_COTACAO_ENCERRADA,
         'atendimentos': atendimentos,
         'historicos_pendentes': {
             h.item_cotacao_id: h for h in HistoricoCalibracao.objects.filter(
@@ -1148,6 +1149,114 @@ def cotacao_fornecedor_ativacao(request, pk):
 
     messages.error(request, "Ação inválida.")
     return voltar
+
+
+@login_required
+def cotacoes_aprovar_conjunto(request, solicitacao_pk):
+    """
+    Agrupa as cotações marcadas em um pacote: revisa o que cada uma atende e, ao confirmar,
+    aprova todas e já cria os atendimentos, levando a solicitação para o Planejamento.
+    """
+    from shared.permissions import has_view_access
+
+    solicitacao = get_object_or_404(SolicitacaoCotacao, pk=solicitacao_pk)
+    voltar = redirect('metrologia:solicitacao_detail', pk=solicitacao.id)
+
+    if solicitacao.status in STATUS_COTACAO_ENCERRADA:
+        messages.error(request, "A cotação está encerrada; reabra-a antes de alterar as propostas.")
+        return voltar
+    if not has_view_access(request.user, 'metrologia:atendimento_create_from_cotacao'):
+        messages.error(request, "Você não tem permissão para criar atendimentos (planejamento).")
+        return voltar
+
+    dados = request.POST if request.method == 'POST' else request.GET
+    ids = [i for i in dados.getlist('cotacao') if i.isdigit()]
+    cotacoes = list(solicitacao.cotacoes_fornecedores.filter(ativa=True, id__in=ids)
+                    .select_related('fornecedor').prefetch_related('itens__instrumento', 'custos_adicionais')
+                    .order_by('tipo_atendimento', 'numero'))
+    if not cotacoes:
+        messages.warning(request, "Marque ao menos uma cotação para aprovar.")
+        return voltar
+
+    locais_validos = dict(ItemCotacao.LOCAL_ATENDIMENTO_CHOICES)
+    planejados = set(AtendimentoSolicitacao.objects.filter(item_cotacao__cotacao_fornecedor__in=cotacoes)
+                     .values_list('item_cotacao_id', flat=True))
+    pacote = []
+    for cotacao in cotacoes:
+        itens = []
+        for item in cotacao.itens.all():
+            if request.method == 'POST':
+                marcado = f'item_{item.id}' in request.POST
+                local = request.POST.get(f'local_{item.id}', '')
+            else:
+                marcado, local = True, item.local_atendimento or ''
+            itens.append({'item': item, 'planejado': item.id in planejados,
+                          'marcado': marcado, 'local': local})
+        pacote.append({'cotacao': cotacao, 'itens': itens})
+
+    erros = []
+    data_prevista = None
+    if request.method == 'POST':
+        try:
+            data_prevista = datetime.strptime(request.POST.get('data_prevista', ''), '%Y-%m-%d').date()
+        except ValueError:
+            erros.append("Informe a data prevista do atendimento.")
+
+        cobertura = {}
+        for grupo in pacote:
+            numero = grupo['cotacao'].numero
+            escolhidos = [l for l in grupo['itens'] if l['marcado'] or l['planejado']]
+            if not escolhidos:
+                erros.append(f"{numero}: marque ao menos um instrumento (ou tire a cotação do grupo).")
+            for linha in escolhidos:
+                item = linha['item']
+                if not linha['planejado'] and linha['local'] not in locais_validos:
+                    erros.append(f"{numero}: informe o local de atendimento de {item.instrumento.tag}.")
+                chave = (item.instrumento_id, item.tipo_servico)
+                if chave in cobertura:
+                    erros.append(f"{item.instrumento.tag} ({item.get_tipo_servico_display()}) está em "
+                                 f"{cobertura[chave]} e em {numero}: são alternativas, escolha só uma.")
+                cobertura[chave] = numero
+
+        if not erros:
+            criados = 0
+            with transaction.atomic():
+                for grupo in pacote:
+                    cotacao = grupo['cotacao']
+                    novos = []
+                    for linha in grupo['itens']:
+                        if linha['planejado']:
+                            continue
+                        item = linha['item']
+                        item.pode_atender = linha['marcado']
+                        if linha['marcado']:
+                            item.local_atendimento = linha['local']
+                            novos.append(item)
+                        item.save()
+                    if not cotacao.aprovada:
+                        cotacao.aprovada = True
+                        cotacao.data_aprovacao = timezone.now()
+                        cotacao.aprovado_por = request.user
+                        cotacao.status = 'ACEITA'
+                        cotacao.save()
+                    for item in novos:
+                        AtendimentoSolicitacao.objects.create(
+                            solicitacao=solicitacao, item_solicitacao=item.item_solicitacao, item_cotacao=item,
+                            data_prevista_atendimento=data_prevista, responsavel=request.user, status='PENDENTE')
+                        criados += 1
+                solicitacao.atualizar_status_automatico()
+            for grupo in pacote:
+                _avisar_sobreposicao(request, grupo['cotacao'])
+            messages.success(request, f"{len(pacote)} cotação(ões) aprovada(s) e {criados} atendimento(s) "
+                                      "enviado(s) para o planejamento.")
+            return redirect(f"{voltar.url}#etapa-planejamento")
+
+    total = sum((g['cotacao'].get_valor_total() for g in pacote), Decimal('0.00'))
+    return render(request, 'metrologia/novo_fluxo/cotacoes_aprovar_conjunto.html', {
+        'solicitacao': solicitacao, 'pacote': pacote, 'total': total, 'erros': erros,
+        'locais': ItemCotacao.LOCAL_ATENDIMENTO_CHOICES,
+        'data_prevista': request.POST.get('data_prevista', ''),
+    })
 
 
 def _salvar_custos_adicionais(request, cotacao):

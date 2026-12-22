@@ -18,6 +18,10 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 - **Geração do FOR.164** a partir do template enviado, preservando Dashboard, Resumo, gráfico e formatação; opção de estender as fórmulas do Dashboard que param antes do último registro.
 - Novas permissões `nav_mod_registros` e `nav_registros_*` (liberar no painel de permissões; exigem também Gestão → Qualidade).
 
+### ✨ Adicionado (Aprovar cotações em conjunto)
+- Na solicitação, marque as cotações que serão contratadas juntas e use **Aprovar em conjunto**: uma tela mostra o pacote (instrumentos, local, data prevista e total) e, ao confirmar, todas são aprovadas e vão direto para o **Planejamento**.
+- O grupo não aceita duas propostas para o mesmo atendimento do mesmo instrumento (são alternativas).
+
 ### ✨ Adicionado (Várias propostas do mesmo fornecedor, por atendimento)
 - A solicitação aceita **mais de uma proposta ativa do mesmo fornecedor**.
 - Novo campo **Atendimento** na cotação (Calibração, Reparo ou conforme a solicitação): permite propostas separadas de reparo e calibração para o mesmo instrumento.
