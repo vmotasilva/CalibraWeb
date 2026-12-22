@@ -292,7 +292,7 @@
                     <tbody>
                         {% for cotacao in cotacoes %}
                             <tr>
-                                <td><strong>{{ cotacao.numero }}</strong></td>
+                                <td><strong>{{ cotacao.numero }}</strong>{% if cotacao.numero_proposta %}<div class="small text-muted">Proposta: {{ cotacao.numero_proposta }}</div>{% endif %}</td>
                                 <td>{{ cotacao.fornecedor.empresa }}</td>
                                 <td><span class="badge bg-info">{{ cotacao.get_status_display }}</span></td>
                                 <td><span class="badge bg-light text-dark">{{ cotacao.itens.count }}</span></td>
@@ -370,7 +370,7 @@
                     <tbody>
                     {% for c in cotacoes_obsoletas %}
                         <tr class="text-muted">
-                            <td><s>{{ c.numero }}</s></td>
+                            <td><s>{{ c.numero }}</s>{% if c.numero_proposta %}<div class="small">Proposta: {{ c.numero_proposta }}</div>{% endif %}</td>
                             <td>{{ c.fornecedor.empresa }}</td>
                             <td>R$ {{ c.get_valor_total|floatformat:2 }}</td>
                             <td class="small">{{ c.inativada_em|date:"d/m/Y" }}{% if c.inativada_por %} · {{ c.inativada_por.get_full_name|default:c.inativada_por.username }}{% endif %}</td>
@@ -414,7 +414,7 @@
                         <thead class="table-light">
                             <tr>
                                 <th>Instrumento</th>
-                                {% for c in comparativo.cotacoes %}<th class="text-end">{{ c.fornecedor.empresa|truncatechars:28 }}<div class="small fw-normal text-muted">{{ c.numero }}</div></th>{% endfor %}
+                                {% for c in comparativo.cotacoes %}<th class="text-end">{{ c.fornecedor.empresa|truncatechars:28 }}<div class="small fw-normal text-muted">{{ c.numero }}</div>{% if c.numero_proposta %}<div class="small fw-normal text-muted">Proposta: {{ c.numero_proposta }}</div>{% endif %}</th>{% endfor %}
                             </tr>
                         </thead>
                         <tbody>
