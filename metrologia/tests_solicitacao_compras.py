@@ -278,3 +278,15 @@ class CustosAdicionaisCotacaoTests(EtapaComprasTests):
         item.status_execucao = "NAO_ATENDIDO"
         item.save()
         self.assertEqual(cot.get_valor_a_pagar(), Decimal("100.00"))   # só o custo adicional
+
+
+class NumeroPropostaCotacaoTests(EtapaComprasTests):
+    def test_salva_e_exibe_numero_da_proposta(self):
+        cot = CotacaoFornecedor.objects.create(solicitacao=self.sol, fornecedor=self.forn)
+        self.client.post(reverse("metrologia:cotacao_fornecedor_update", args=[cot.pk]),
+                         {"fornecedor": self.forn.pk, "numero_proposta": "PROP-4521/26"})
+        cot.refresh_from_db()
+        self.assertEqual(cot.numero_proposta, "PROP-4521/26")
+        for url in (reverse("metrologia:cotacao_fornecedor_detail", args=[cot.pk]),
+                    reverse("metrologia:solicitacao_detail", args=[self.sol.pk])):
+            self.assertContains(self.client.get(url), "PROP-4521/26")

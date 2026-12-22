@@ -11,6 +11,7 @@
             </h1>
             <p class="text-muted">
                 Fornecedor: <strong>{{ cotacao.fornecedor.empresa }}</strong>
+                {% if cotacao.numero_proposta %}&middot; Proposta: <strong>{{ cotacao.numero_proposta }}</strong>{% endif %}
             </p>
         </div>
         <div class="col-md-4 text-end">
@@ -88,6 +89,7 @@
                 <div class="card-body">
                     <p><strong>Status:</strong> <span class="badge bg-info">{{ cotacao.get_status_display }}</span></p>
                     <p><strong>Fornecedor:</strong> {{ cotacao.fornecedor.empresa }}</p>
+                    <p><strong>Nº da Proposta:</strong> {{ cotacao.numero_proposta|default:"—" }}</p>
                     <p><strong>Data Criação:</strong> {{ cotacao.data_criacao|date:"d/m/Y H:i" }}</p>
                     {% if cotacao.data_envio_para_fornecedor %}
                         <p><strong>Data Envio:</strong> {{ cotacao.data_envio_para_fornecedor|date:"d/m/Y H:i" }}</p>

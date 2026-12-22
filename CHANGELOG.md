@@ -11,6 +11,9 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Nº da Proposta na cotação do fornecedor)
+- Novo campo **Nº da Proposta** na cotação, para registrar o código que o fornecedor usa para acompanhar a proposta. Aparece no formulário, no detalhe da cotação e, na solicitação, na lista de cotações, nas obsoletas e no comparativo.
+
 ### ✨ Adicionado (Compressor de PDF e imagens)
 - Nova ferramenta em **Ferramentas Auxiliares → Compressor** (`/compressor/`) para reduzir o tamanho de PDFs e imagens (JPEG, PNG, WebP), com três níveis (leve, equilibrado e forte) e opção de converter imagens para JPEG/WebP.
 - **Nada é armazenado**: imagens são comprimidas no próprio navegador (não vão ao servidor); PDFs são processados só na memória do servidor e devolvidos na hora, sem gravar em disco nem no banco. Nunca devolve um arquivo maior que o original.

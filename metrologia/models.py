@@ -1556,6 +1556,13 @@ class CotacaoFornecedor(models.Model):
         verbose_name='Número da Cotação',
         help_text='Auto-gerado: COT-YYYY-####-FOR###'
     )
+    numero_proposta = models.CharField(
+        max_length=60,
+        blank=True,
+        default='',
+        verbose_name='Nº da Proposta',
+        help_text='Código que o fornecedor usa para acompanhar a proposta'
+    )
     data_criacao = models.DateTimeField(
         auto_now_add=True,
         verbose_name='Data de Criação'
