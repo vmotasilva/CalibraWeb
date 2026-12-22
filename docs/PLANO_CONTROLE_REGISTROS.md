@@ -4,7 +4,7 @@ Situação: **proposta para aprovação**. Nada foi implementado.
 
 ## 1. Objetivo
 
-O FOR.164 (Controle Anual dos Registros) é o índice de RNC, Plano de Ação, Gestão de Mudança e
+O FOR.164 (Controle Anual dos Registros) é o índice de RNC, Plano de Ação, Gestão de Mudança, MOC e
 Revisão Gerencial. O Calibra passa a controlar esses registros e a:
 
 - gerar o FOR.164 e os formulários atualizados, a partir de templates;
@@ -20,7 +20,7 @@ Referência normativa: ABNT NBR ISO 13485:2016, itens 8.5.2 (ação corretiva) e
 | 1. FOR.164 | Cadastro, numeração, lista com filtros, carga inicial, geração do FOR.164 | Os 73 registros da planilha de 2025 estão no Calibra e o FOR.164 gerado confere linha a linha |
 | 2. RNC e Plano de Ação | FOR.071 r05 e FOR.134 r02: telas, causa raiz, plano de ação, eficácia, importação e exportação | Exportar e reimportar um registro não muda nenhum dado |
 | 3. Gestão de Mudança e Revisão Gerencial | FOR.137 r05 (com os 10 checklists de EHS) e FOR.135 r03 | Idem |
-| 4. A3 e MOC | FOR.114 r02 e LATAM-FR-QMS-19 | Depende das respostas da seção 8 |
+| 4. A3 e MOC | FOR.114 r02 e LATAM-FR-QMS-19 (aprovações por área, plano de execução e eficácia) | Exportar e reimportar um registro não muda nenhum dado |
 
 Cada fase é utilizável sozinha.
 
@@ -51,6 +51,10 @@ classificação (Preventiva/Corretiva), prioridade, primeiro prazo e eficácia.
 | Retardo/Atrasada | Aberta e vencida (calculado) |
 | Completa/Concluído | Concluída |
 | Cancelada | Cancelada |
+
+**MOC**: tipo de registro próprio, que convive com a Gestão de Mudança (FOR.137) e não a substitui. Tem
+protocolo, avaliação por área, plano de execução no formato 5W2H (diferente do plano de ação comum),
+aprovação para início e para encerramento por área, e avaliação de eficácia.
 
 **Central de Ocorrências**: o registro entra como uma nova origem, e um registro pode ser aberto a partir de
 uma ou mais ocorrências existentes.
@@ -104,7 +108,7 @@ Regras:
 
 ## 7. Fora do escopo
 
-Integração com o SharePoint e FOR.145 (KPIs).
+Integração com o SharePoint. O FOR.145 (KPIs) fica de fora por enquanto.
 
 ## 8. Pontos a confirmar
 
@@ -116,6 +120,5 @@ Integração com o SharePoint e FOR.145 (KPIs).
 | Quem aprova a RNC e verifica a eficácia | Perfil da Qualidade, diferente de quem executou | Fase 2 |
 | Campos extras da norma na RNC | Incluir, opcionais | Fase 2 |
 | Percentual de "Pessoas" no FOR.137 | Manter como está até a confirmação | Fase 3 |
-| O MOC substitui o FOR.137? | Sem proposta, é decisão da empresa | Fases 3 e 4 |
 
 Também falta o procedimento interno de ação corretiva e preventiva, que pode mudar etapas e aprovações.
