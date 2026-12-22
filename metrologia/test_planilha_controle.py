@@ -812,6 +812,13 @@ class PendenciasPreenchimentoTests(_Base):
         self.h.save()
         self.assertEqual(self.pend.contagens()['link_padroes'], 0)  # com selo RBC: não precisa
 
+    def test_popup_erros_incertezas_abre_em_quadro_mesmo_com_deny(self):
+        # em produção X_FRAME_OPTIONS = DENY: a página do pop-up precisa liberar o quadro do próprio site
+        with self.settings(X_FRAME_OPTIONS='DENY'):
+            r = self.client.get(reverse('erros_incertezas_popup', args=[self.h.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers.get('X-Frame-Options'), 'SAMEORIGIN')
+
     def test_valores_invalidos_e_vazios(self):
         self.assertFalse(self.pend.salvar('aplicacao', self.inst.pk, '  '))
         for tipo, pk, v in (('nominal', self.fx.pk, 'abc'), ('link_certificado', self.h.pk, 'drive/x'),
