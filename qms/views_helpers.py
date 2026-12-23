@@ -116,7 +116,7 @@ def get_colaborador_for_user(user):
         return None
     
     try:
-        col = Colaborador.objects.defer('foto').get(user_django=user)
+        col = Colaborador.objects.get(user_django=user)
         return col
     except Colaborador.DoesNotExist:
         pass
@@ -138,7 +138,7 @@ def get_colaborador_for_user(user):
     # 2) FIRST+LAST iexact
     if fn and ln:
         nome_montado = f"{fn} {ln}".strip()
-        c = Colaborador.objects.defer('foto').filter(nome_completo__iexact=nome_montado).first()
+        c = Colaborador.objects.filter(nome_completo__iexact=nome_montado).first()
         if c:
             try:
                 if c.user_django_id is None:
@@ -169,7 +169,7 @@ def get_colaborador_for_user(user):
 
     # 4) username == matricula
     if user.username:
-        c = Colaborador.objects.defer('foto').filter(matricula__iexact=user.username).first()
+        c = Colaborador.objects.filter(matricula__iexact=user.username).first()
         if c:
             try:
                 if c.user_django_id is None:

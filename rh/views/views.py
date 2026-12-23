@@ -12,7 +12,6 @@ from django.views.decorators.cache import cache_page
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Q, Prefetch, Count, Max
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
-from django.db.models.functions import Length
 from django.urls import reverse
 import base64
 import binascii
@@ -463,8 +462,6 @@ def modulo_rh_view(request):
         id__in=list(ids_permitidos)
     ).select_related(
         'setor', 'centro_custo', 'lider', 'supervisor', 'gerente'
-    ).defer(
-        'foto', 'lider__foto', 'supervisor__foto', 'gerente__foto'
     ).prefetch_related(
         prefetch_ferias
     ).order_by("nome_completo")
@@ -481,15 +478,15 @@ def modulo_rh_view(request):
     
     # Líderes únicos (excluindo nulos)
     lider_ids = funcionarios_base.exclude(lider__isnull=True).values_list('lider_id', flat=True).distinct()
-    lideres_filtro = Colaborador.objects.defer('foto').filter(id__in=lider_ids).order_by('nome_completo')
+    lideres_filtro = Colaborador.objects.filter(id__in=lider_ids).order_by('nome_completo')
     
     # Supervisores únicos (excluindo nulos)
     supervisor_ids = funcionarios_base.exclude(supervisor__isnull=True).values_list('supervisor_id', flat=True).distinct()
-    supervisores_filtro = Colaborador.objects.defer('foto').filter(id__in=supervisor_ids).order_by('nome_completo')
+    supervisores_filtro = Colaborador.objects.filter(id__in=supervisor_ids).order_by('nome_completo')
     
     # Gerentes únicos (excluindo nulos)
     gerente_ids = funcionarios_base.exclude(gerente__isnull=True).values_list('gerente_id', flat=True).distinct()
-    gerentes_filtro = Colaborador.objects.defer('foto').filter(id__in=gerente_ids).order_by('nome_completo')
+    gerentes_filtro = Colaborador.objects.filter(id__in=gerente_ids).order_by('nome_completo')
     
     # Turnos únicos dos colaboradores visíveis - como tuplas (codigo, nome) para o template
     from core.models import TURNOS_CHOICES

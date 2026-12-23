@@ -595,7 +595,7 @@ def solicitacao_detail(request, pk):
     from django.contrib.auth.models import User
     usuarios_responsaveis = User.objects.filter(is_active=True).select_related(
         'colaborador', 'colaborador__setor'
-    ).defer('colaborador__foto').order_by('first_name', 'username')
+    ).order_by('first_name', 'username')
 
     # Listar instrumentos disponíveis para seleção
     instrumentos_disponiveis = Instrumento.objects.filter(ativo=True).order_by('tag')

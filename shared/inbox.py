@@ -214,7 +214,7 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
             global_vencidos = Instrumento.objects.filter(
                 ativo=True,
                 data_proxima_calibracao__lt=hoje,
-            ).select_related('responsavel').defer('responsavel__foto')
+            ).select_related('responsavel')
             
             if not is_global_viewer:
                 # Sem colaborador vinculado: só instrumentos sem responsável
@@ -482,7 +482,7 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
                 colaborador__is_active=True,
                 colaborador__afastado=False,
                 colaborador__em_ferias=False,
-            ).select_related("colaborador", "procedimento", "gestor_responsavel", "colaborador__lider", "colaborador__supervisor", "colaborador__gerente").defer("colaborador__foto", "colaborador__lider__foto", "colaborador__supervisor__foto", "colaborador__gerente__foto")
+            ).select_related("colaborador", "procedimento", "gestor_responsavel", "colaborador__lider", "colaborador__supervisor", "colaborador__gerente")
 
             if not can_eficacia or (not is_global_viewer and not colaborador):
                 qs_eficacia = qs_eficacia.none()
@@ -588,7 +588,7 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
                 _in_perfil=True
             ).filter(
                 pendencias_demanda
-            ).select_related("colaborador", "procedimento").defer("colaborador__foto")
+            ).select_related("colaborador", "procedimento")
 
             # 5.2 Demandas de Treinamento Pendentes por Liderança (Agrupadas por Colaborador)
             if not can_dash_trein or (not is_global_viewer and not colaborador):
@@ -649,7 +649,7 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
             try:
                 qs_matriz = SolicitacaoValidacaoMatriz.objects.filter(
                     status="pendente",
-                ).select_related("colaborador").defer("colaborador__foto")
+                ).select_related("colaborador")
                 if not can_matriz_val or (not is_global_viewer and not colaborador):
                     qs_matriz = qs_matriz.none()
                 if not is_global_viewer and colaborador:

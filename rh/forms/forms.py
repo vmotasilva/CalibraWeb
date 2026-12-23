@@ -80,7 +80,7 @@ class ColaboradorForm(forms.ModelForm):
     class Meta:
         model = Colaborador
         fields = "__all__"
-        exclude = ["user_django", "criado_em", "pacotes_treinamento", "foto"]
+        exclude = ["user_django", "criado_em", "pacotes_treinamento"]
         widgets = {
             "nome_completo": forms.TextInput(attrs={"class": "form-control"}),
             "nome_abreviado_manual": forms.TextInput(attrs={"class": "form-control", "maxlength": "60", "placeholder": "Ex.: Vinícius Mota", "autocomplete": "off"}),

@@ -1,4 +1,3 @@
-import base64
 from datetime import date
 
 from django.contrib.auth.models import User
@@ -10,8 +9,6 @@ from django.urls import reverse
 from metrologia.models import CategoriaInstrumento, Instrumento
 from organization.models import Setor
 from rh.models import Colaborador
-
-PIXEL = base64.b64encode(b"\x89PNG-conteudo-de-teste" * 80).decode()
 
 
 class MetrologiaSemFotoTests(TestCase):
@@ -25,7 +22,6 @@ class MetrologiaSemFotoTests(TestCase):
             u = User.objects.create_user(username=f"metro{i}", password="x", first_name=f"Fulano{i}")
             Colaborador.objects.create(
                 user_django=u, nome_completo=f"Colab Metro {i}", matricula=f"MT{i}", setor=self.setor,
-                foto=f"data:image/png;base64,{PIXEL}",
             )
         self.inst = Instrumento.objects.create(
             tag="TAG-EG", descricao="Paquímetro", fabricante="F", modelo="M", setor=self.setor,

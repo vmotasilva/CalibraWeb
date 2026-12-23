@@ -50,11 +50,9 @@ def _trechos(texto, nomes):
 
 def listar(solicitacao) -> list:
     comentarios = list(solicitacao.comentarios.select_related("autor__colaborador")
-                       .defer("autor__colaborador__foto")
                        .prefetch_related(Prefetch(
                            "mencoes",
-                           queryset=MencaoSolicitacao.objects.select_related("usuario__colaborador")
-                           .defer("usuario__colaborador__foto"),
+                           queryset=MencaoSolicitacao.objects.select_related("usuario__colaborador"),
                        )))
     for c in comentarios:
         c.autor_nome = _nome_user(c.autor) or "Usuário removido"

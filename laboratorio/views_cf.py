@@ -123,7 +123,7 @@ def cf_dia_hora(request):
 
 # --------------------------------------------------------------------------- registros
 def _filtrar_registros(request):
-    qs = RetrabalhoCFRegistro.objects.select_related("colaborador_cf", "colaborador_ar", "turno", "maquina", "tratamento").defer("colaborador_cf__foto", "colaborador_ar__foto")
+    qs = RetrabalhoCFRegistro.objects.select_related("colaborador_cf", "colaborador_ar", "turno", "maquina", "tratamento")
     ini, fim = _data(request.GET.get("inicio"), None), _data(request.GET.get("fim"), None)
     if ini:
         qs = qs.filter(data__gte=ini)
@@ -444,7 +444,7 @@ def cf_config_integracoes(request):
     return render(request, "laboratorio/cf_config_integracoes.html", {
         "propostas": p, "turnos": RegraTurnoCoating.objects.count(), "tratamentos": TratamentoAntiReflexo.objects.count(),
         "maquinas": cf.maquinas_cf().count(), "montagem": cf.colaboradores_montagem().count(),
-        "colaboradores": Colaborador.objects.defer("foto").order_by("nome_completo"),
+        "colaboradores": Colaborador.objects.order_by("nome_completo"),
         "lista_maquinas": Maquina.objects.order_by("codigo"), "lista_tratamentos": TratamentoAntiReflexo.objects.order_by("nome"),
         "pendencias": sum(len(v["itens"]) for v in p["vinculos"].values())})
 
