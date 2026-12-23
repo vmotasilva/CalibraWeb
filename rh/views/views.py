@@ -459,10 +459,16 @@ def modulo_rh_view(request):
     )
 
     # QuerySet base com filtros de visibilidade - otimizado
+    # A foto (base64) não vem do banco aqui: o template usa a URL `api_foto_colaborador?v=<tamanho>`, que o
+    # navegador guarda em cache. Os joins com líder/supervisor/gerente também não trazem a foto deles.
     funcionarios_base = Colaborador.objects.filter(
         id__in=list(ids_permitidos)
     ).select_related(
         'setor', 'centro_custo', 'lider', 'supervisor', 'gerente'
+    ).defer(
+        'foto', 'lider__foto', 'supervisor__foto', 'gerente__foto'
+    ).annotate(
+        foto_tam=Length('foto')
     ).prefetch_related(
         prefetch_ferias
     ).order_by("nome_completo")
@@ -479,15 +485,15 @@ def modulo_rh_view(request):
     
     # Líderes únicos (excluindo nulos)
     lider_ids = funcionarios_base.exclude(lider__isnull=True).values_list('lider_id', flat=True).distinct()
-    lideres_filtro = Colaborador.objects.filter(id__in=lider_ids).order_by('nome_completo')
+    lideres_filtro = Colaborador.objects.defer('foto').filter(id__in=lider_ids).order_by('nome_completo')
     
     # Supervisores únicos (excluindo nulos)
     supervisor_ids = funcionarios_base.exclude(supervisor__isnull=True).values_list('supervisor_id', flat=True).distinct()
-    supervisores_filtro = Colaborador.objects.filter(id__in=supervisor_ids).order_by('nome_completo')
+    supervisores_filtro = Colaborador.objects.defer('foto').filter(id__in=supervisor_ids).order_by('nome_completo')
     
     # Gerentes únicos (excluindo nulos)
     gerente_ids = funcionarios_base.exclude(gerente__isnull=True).values_list('gerente_id', flat=True).distinct()
-    gerentes_filtro = Colaborador.objects.filter(id__in=gerente_ids).order_by('nome_completo')
+    gerentes_filtro = Colaborador.objects.defer('foto').filter(id__in=gerente_ids).order_by('nome_completo')
     
     # Turnos únicos dos colaboradores visíveis - como tuplas (codigo, nome) para o template
     from core.models import TURNOS_CHOICES
