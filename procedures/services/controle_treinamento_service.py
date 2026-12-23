@@ -199,6 +199,10 @@ class ErroPlanilha(Exception):
     pass
 
 
+class Logico(int):
+    """Verdadeiro/falso gravado como booleano do Excel (célula ligada a caixa de seleção)."""
+
+
 def col_para_num(col):
     n = 0
     for ch in col.upper():
@@ -370,6 +374,8 @@ class Planilha:
 
         def nova_celula(ref, s, v):
             sa = f' s="{s}"' if s else ''
+            if isinstance(v, Logico):
+                return f'<{p}c r="{ref}"{sa} t="b"><{p}v>{int(bool(v))}</{p}v></{p}c>'
             if isinstance(v, bool):
                 v = int(v)
             if isinstance(v, (int, float)):

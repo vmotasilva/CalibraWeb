@@ -1,11 +1,17 @@
 # Plano do módulo Controle de Registros da Qualidade
 
-Situação: fases 1, 2 e 3 implementadas.
+Situação: fases 1 a 4 implementadas.
 
 Ficaram para depois da fase 2: abrir um registro a partir de ocorrências existentes; aprovação formal da RNC
 por perfil. O envio direto ao Supabase não foi preciso: o navegador retira as fotos (não importadas) antes do envio.
 
 O percentual de "Pessoas" do FOR.137 é calculado pelas fórmulas do próprio template, sem alteração.
+
+Limites da fase 4:
+
+- **A3:** gráficos, Pareto, check list, fluxograma e fotos (inclusive as coladas nos quadros "Definir" e "Medir") não são
+  importados nem saem no arquivo gerado. O original continua no SharePoint. O plano tem 15 linhas.
+- **MOC:** o plano de execução tem 18 linhas. Os nomes nas aprovações são texto, sem assinatura eletrônica.
 
 ## 1. Objetivo
 

@@ -102,6 +102,9 @@ class TratativaForm(forms.ModelForm):
         self.fields["eficacia_responsavel"].queryset = _colaboradores()
         self.fields["eficacia_responsavel"].label_from_instance = lambda c: c.nome_completo
         self.initial["causa_raiz"] = d.registro.causa_raiz
+        if d.registro.tipo == "A3":  # o A3 usa só as ferramentas de causa raiz
+            for nome in self._meta.fields:
+                del self.fields[nome]
         for chave, titulo in formularios.ISHIKAWA:
             self.fields[f"ish_{chave}"] = forms.CharField(
                 label=titulo, required=False, widget=_area(), initial=d.ishikawa.get(chave, ""))
@@ -156,6 +159,8 @@ class AcaoForm(forms.Form):
     numero = forms.IntegerField(label="Nº da ação", min_value=1)
     descricao = forms.CharField(label="Descrição", widget=_area(3))
     problema = forms.CharField(label="Problema", required=False, widget=_area())
+    como = forms.CharField(label="Como (MOC)", required=False, widget=_area())
+    recursos = forms.CharField(label="Recursos necessários (MOC)", required=False, max_length=300)
     entrada = forms.CharField(label="Input", required=False, max_length=60)
     referencia = forms.CharField(label="Referência no checklist", required=False, max_length=60)
     momento = forms.ChoiceField(label="Situação da mudança", required=False, choices=[("", "---"), *ComplementoAcao.MOMENTOS])
@@ -183,7 +188,7 @@ class AcaoForm(forms.Form):
 
 
 class FichaForm(forms.Form):
-    """Tela do FOR.137 / FOR.135: campos do formulário e, no FOR.137, os checklists de EHS."""
+    """Tela do FOR.137, FOR.135, A3 e MOC: campos do formulário e, no FOR.137 e no MOC, os checklists."""
 
     def __init__(self, *args, formulario, ficha, checklist=(), **kwargs):
         super().__init__(*args, **kwargs)
@@ -203,6 +208,9 @@ class FichaForm(forms.Form):
                 campo = forms.CharField(label=c.titulo, required=False, initial=valor,
                                         widget=_area() if c.tipo == "area" else None)
             self.fields[c.chave] = campo
+        self._grupos = {}
+        for c in outros.campos_da_ficha(formulario):
+            self._grupos.setdefault(c.grupo, []).append(c.chave)
         respostas = dados.get("checklist", {})
         self.perguntas, abas = [], []
         for aba, itens in checklist:
@@ -224,6 +232,10 @@ class FichaForm(forms.Form):
                 campo.widget.attrs.setdefault("class", f"{classe} {classe}-sm")
         self.abas = [(aba, [{**item, "resposta": self[r], "obs": self[o]} for item, r, o in linhas])
                      for aba, linhas in abas]
+
+    def grupos(self):
+        """[(título da seção, campos)]; seção sem título fica aberta."""
+        return [(titulo, [self[n] for n in nomes]) for titulo, nomes in self._grupos.items()]
 
     def save(self):
         dados = dict(self.ficha.dados)
