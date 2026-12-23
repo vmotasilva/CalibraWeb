@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}{{ registro.numero }} - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h4 class="mb-0">{{ registro.numero }}
+            <span class="badge {% if registro.atrasado %}text-bg-danger{% elif registro.situacao == 'CONCLUIDO' %}text-bg-success{% elif registro.situacao == 'CANCELADO' %}text-bg-light border{% else %}text-bg-primary{% endif %}">{{ registro.status_rotulo }}</span>
+        </h4>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:lista' %}">Voltar</a>
+            {% if pode_editar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:editar' registro.pk %}">Editar registro</a>{% endif %}
+            {% if pode_editar and registro.tipo == "RNC" %}<a class="btn btn-sm btn-primary" href="{% url 'registros:tratativa' registro.pk %}">Tratativa da RNC</a>{% endif %}
+            {% for codigo, rotulo in gerar %}<a class="btn btn-sm btn-success" href="{% url 'registros:gerar' registro.pk codigo %}"><i class="bi bi-file-earmark-excel"></i> {{ rotulo }}</a>{% endfor %}
+            {% if pode_importar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:formularios' %}"><i class="bi bi-upload"></i> Importar</a>{% endif %}
+        </div>
+    </div>
+
+    <div class="card card-body mb-3 small">
+        <p class="mb-2">{{ registro.descricao|linebreaksbr }}</p>
+        <div class="row g-2">
+            <div class="col-md-3"><strong>Tipo:</strong> {{ registro.get_tipo_display }}</div>
+            <div class="col-md-3"><strong>Unidade:</strong> {{ registro.unidade.nome }}</div>
+            <div class="col-md-3"><strong>Abertura:</strong> {{ registro.data_abertura|date:"d/m/Y" }}</div>
+            <div class="col-md-3"><strong>Origem:</strong> {{ registro.origem }}</div>
+            <div class="col-md-3"><strong>Responsável:</strong> {{ registro.responsaveis_texto }}</div>
+            <div class="col-md-3"><strong>Programado:</strong> {{ registro.data_prevista|date:"d/m/Y" }}</div>
+            <div class="col-md-3"><strong>Fechamento:</strong> {{ registro.data_fechamento|date:"d/m/Y" }}</div>
+            <div class="col-md-3">{% if registro.link %}<a href="{{ registro.link }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-box-arrow-up-right"></i> Abrir arquivo</a>{% endif %}</div>
+            {% if registro.causa_raiz %}<div class="col-12"><strong>Causa raiz:</strong><br>{{ registro.causa_raiz|linebreaksbr }}</div>{% endif %}
+        </div>
+    </div>
+
+    {% if poucas_ferramentas %}
+    <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle"></i> A RNC pede pelo menos duas ferramentas de causa raiz (Ishikawa, 5 Porquês ou Brainstorming).</div>
+    {% endif %}
+    {% if rnc %}
+    <div class="card card-body mb-3 small">
+        <div class="row g-2">
+            <div class="col-md-4"><strong>Classificação:</strong> {{ rnc.get_classificacao_display }}</div>
+            <div class="col-md-4"><strong>Frequência:</strong> {{ rnc.get_frequencia_display }}</div>
+            <div class="col-md-4"><strong>Risco:</strong> {{ rnc.get_risco_display }}</div>
+            {% if rnc.requisito %}<div class="col-12"><strong>Requisito:</strong> {{ rnc.requisito|linebreaksbr }}</div>{% endif %}
+            {% if rnc.evidencia %}<div class="col-12"><strong>Evidência:</strong> {{ rnc.evidencia|linebreaksbr }}</div>{% endif %}
+            {% if rnc.contencao %}<div class="col-12"><strong>Contenção:</strong> {{ rnc.contencao|linebreaksbr }}</div>{% endif %}
+            <div class="col-md-4"><strong>Disposição:</strong> {{ rnc.get_disposicao_display }}</div>
+            <div class="col-md-4"><strong>Eficácia:</strong> {{ rnc.get_eficacia_display }}</div>
+            <div class="col-md-4"><strong>Verificada por:</strong> {{ rnc.eficacia_responsavel.nome_completo }} {{ rnc.eficacia_data|date:"d/m/Y" }}</div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h5 class="mb-0">Plano de ação</h5>
+        {% if pode_editar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:acao' registro.pk %}"><i class="bi bi-plus-lg"></i> Nova ação</a>{% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm align-top small">
+            <thead class="table-light"><tr><th>Nº</th><th>Problema</th><th>Ação</th><th>Quem</th><th>Prazo</th><th>Status</th><th>Eficaz?</th></tr></thead>
+            <tbody>
+                {% for l in acoes %}
+                <tr>
+                    <td>{% if pode_editar %}<a href="{% url 'registros:acao_editar' registro.pk l.acao.pk %}">{{ l.v.numero }}</a>{% else %}{{ l.v.numero }}{% endif %}</td>
+                    <td>{{ l.v.problema|truncatechars:120 }}</td>
+                    <td style="min-width: 260px;">{{ l.v.descricao|linebreaksbr }}</td>
+                    <td>{{ l.v.quem }}</td>
+                    <td class="text-nowrap">{{ l.prazo|date:"d/m/Y" }}</td>
+                    <td>{{ l.v.status }}</td>
+                    <td>{{ l.v.eficaz }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="text-center text-muted py-3">Nenhuma ação.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

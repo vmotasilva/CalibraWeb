@@ -317,7 +317,7 @@ NAV_STRUCTURE = [
                 "funcoes": [
                     {
                         "nome": "Acessar Controle de Registros",
-                        "view_name": "registros:lista",
+                        "view_name": ["registros:lista", "registros:detalhe"],
                         "perm": "core.nav_registros_lista",
                         "descricao": "Lista, filtra e consulta os registros do FOR.164.",
                     },
@@ -329,19 +329,19 @@ NAV_STRUCTURE = [
                     },
                     {
                         "nome": "Editar Registro",
-                        "view_name": "registros:editar",
+                        "view_name": ["registros:editar", "registros:tratativa", "registros:acao", "registros:acao_editar"],
                         "perm": "core.nav_registros_editar",
                         "descricao": "Altera dados, status e datas de um registro.",
                     },
                     {
                         "nome": "Gerar FOR.164",
-                        "view_name": "registros:exportar",
+                        "view_name": ["registros:exportar", "registros:gerar"],
                         "perm": "core.nav_registros_exportar",
                         "descricao": "Baixa o controle atualizado no template vigente.",
                     },
                     {
                         "nome": "Importar FOR.164",
-                        "view_name": ["registros:importar", "registros:previa"],
+                        "view_name": ["registros:importar", "registros:previa", "registros:formularios", "registros:previa_formulario"],
                         "perm": "core.nav_registros_importar",
                         "descricao": "Envia a planilha, confere a prévia e grava as mudanças.",
                     },

@@ -363,7 +363,8 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
         from shared.models import AcaoOcorrencia
 
         nomes_origem = {"auditoria": "Auditoria", "laboratorio": "Laboratório", "pcp": "PCP",
-                        "metrologia": "Metrologia", "kpi": "KPI"}
+                        "metrologia": "Metrologia", "kpi": "KPI",
+                        "registro": "Registros da Qualidade"}
         for a in AcaoOcorrencia.objects.filter(responsaveis__user_django=user, status="ABERTA").order_by("prazo", "criado_em")[:50]:
             vencida = bool(a.prazo and a.prazo < hoje)
             prazo_txt = f" · prazo {a.prazo:%d/%m/%Y}" if a.prazo else ""
@@ -404,6 +405,35 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
                     module="Ocorrências",
                     icon="bi-at",
                     url=reverse("ocorrencias_central") + f"?aba=abertas&origem={c.acao.origem}&abrir={c.acao.origem}:{c.acao.ocorrencia_id}",
+                    action_text="Ver",
+                    date=m.criado_em.date(),
+                    is_urgent=True,
+                    sub_type="Citações",
+                )
+            )
+    except Exception:
+        pass
+
+    # 4.3 CITAÇÕES (@) EM COMENTÁRIOS DE SOLICITAÇÕES DE COTAÇÃO (somem quando a pessoa abre a solicitação)
+    try:
+        from metrologia.models import MencaoSolicitacao
+
+        for m in (MencaoSolicitacao.objects.filter(usuario=user, lida_em__isnull=True)
+                  .select_related("comentario__solicitacao", "comentario__autor").order_by("-criado_em")[:50]):
+            c = m.comentario
+            try:
+                quem = c.autor.colaborador.nome_completo
+            except Exception:
+                quem = ""
+            quem = quem or (c.autor.get_full_name() or c.autor.get_username()) if c.autor_id else "Alguém"
+            items.append(
+                InboxItem(
+                    id=f"mencao_solicitacao_{m.id}",
+                    title=f"{quem} citou você na {c.solicitacao.numero}",
+                    description=c.texto[:140],
+                    module="Metrologia",
+                    icon="bi-at",
+                    url=reverse("metrologia:solicitacao_detail", args=[c.solicitacao_id]) + "#comentarios",
                     action_text="Ver",
                     date=m.criado_em.date(),
                     is_urgent=True,

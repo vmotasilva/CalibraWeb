@@ -1300,6 +1300,39 @@ class LinkSolicitacaoCompras(models.Model):
         ordering = ['criado_em', 'id']
 
 
+class ComentarioSolicitacao(models.Model):
+    """Comentário na solicitação de cotação; pode citar (@) outros usuários."""
+    solicitacao = models.ForeignKey(
+        SolicitacaoCotacao, on_delete=models.CASCADE, related_name='comentarios',
+        verbose_name='Solicitação')
+    autor = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name='Autor')
+    texto = models.TextField('Comentário')
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.solicitacao_id}: {self.texto[:40]}"
+
+    class Meta:
+        verbose_name = "Comentário da solicitação"
+        verbose_name_plural = "Comentários das solicitações"
+        ordering = ['criado_em', 'id']
+
+
+class MencaoSolicitacao(models.Model):
+    """Pessoa citada num comentário; o alerta some quando ela abre a solicitação."""
+    comentario = models.ForeignKey(ComentarioSolicitacao, on_delete=models.CASCADE, related_name='mencoes')
+    usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name='mencoes_solicitacao')
+    criado_em = models.DateTimeField(auto_now_add=True)
+    lida_em = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        unique_together = [('comentario', 'usuario')]
+        verbose_name = "Menção em comentário de solicitação"
+        verbose_name_plural = "Menções em comentários de solicitações"
+        ordering = ['criado_em', 'id']
+
+
 class ItemSolicitacaoCotacao(models.Model):
     """
     ETAPA 1: Itens da Solicitação - Cada instrumento que será cotado
