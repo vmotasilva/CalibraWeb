@@ -10,6 +10,7 @@ Fluxo:
 """
 
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -28,6 +29,7 @@ from metrologia.models import (
     ItemSolicitacaoFaixa, HistoricoCalibracao, CustoAdicionalCotacao
 )
 from metrologia.services.comparativo_cotacoes import comparar_por_tipo, comparar_versoes
+from metrologia.services import comentarios as servico_comentarios
 from metrologia.forms import (
     SolicitacaoCotacaoForm, ItemSolicitacaoCotacaoForm, CotacaoFornecedorForm,
     ItemCotacaoForm, AtendimentoSolicitacaoForm
@@ -377,6 +379,34 @@ def solicitacao_compras(request, pk):
 
 @login_required
 @require_POST
+def solicitacao_comentar(request, pk):
+    """Publica um comentário na solicitação, avisando quem foi citado com @."""
+    from django.core.exceptions import PermissionDenied
+
+    if not servico_comentarios.pode_ver_solicitacao(request.user):
+        raise PermissionDenied
+    solicitacao = get_object_or_404(SolicitacaoCotacao, pk=pk)
+    voltar = redirect(reverse('metrologia:solicitacao_detail', args=[solicitacao.pk]) + '#comentarios')
+    texto = (request.POST.get('texto') or '').strip()
+    if not texto:
+        messages.error(request, "Escreva o comentário.")
+        return voltar
+    if len(texto) > servico_comentarios.TAMANHO_MAXIMO:
+        messages.error(request, f"O comentário passa de {servico_comentarios.TAMANHO_MAXIMO} caracteres.")
+        return voltar
+    _, citados, sem_acesso = servico_comentarios.comentar(
+        solicitacao, request.user, texto, request.POST.getlist('mencoes'))
+    msg = "Comentário publicado."
+    if citados:
+        msg += f" Citou: {', '.join(citados)}."
+    messages.success(request, msg)
+    if sem_acesso:
+        messages.warning(request, f"Sem acesso à solicitação (não avisados): {', '.join(sem_acesso)}.")
+    return voltar
+
+
+@login_required
+@require_POST
 def solicitacao_compras_link(request, pk):
     """Adiciona (um ou mais, um por linha) ou remove links das tratativas com o setor de compras."""
     from django.core.exceptions import ValidationError
@@ -579,7 +609,9 @@ def solicitacao_detail(request, pk):
     
     from metrologia.services.fluxo_etapas import avaliar as _avaliar_fluxo
     fluxo_etapas, fluxo_atual = _avaliar_fluxo(solicitacao)
+    servico_comentarios.marcar_lidas(solicitacao, request.user)
     context = {
+        'comentarios': servico_comentarios.listar(solicitacao),
         'fluxo_etapas': fluxo_etapas,
         'fluxo_atual': fluxo_atual,
         'solicitacao': solicitacao,

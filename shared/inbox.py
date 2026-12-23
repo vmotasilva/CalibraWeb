@@ -413,6 +413,35 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
     except Exception:
         pass
 
+    # 4.3 CITAÇÕES (@) EM COMENTÁRIOS DE SOLICITAÇÕES DE COTAÇÃO (somem quando a pessoa abre a solicitação)
+    try:
+        from metrologia.models import MencaoSolicitacao
+
+        for m in (MencaoSolicitacao.objects.filter(usuario=user, lida_em__isnull=True)
+                  .select_related("comentario__solicitacao", "comentario__autor").order_by("-criado_em")[:50]):
+            c = m.comentario
+            try:
+                quem = c.autor.colaborador.nome_completo
+            except Exception:
+                quem = ""
+            quem = quem or (c.autor.get_full_name() or c.autor.get_username()) if c.autor_id else "Alguém"
+            items.append(
+                InboxItem(
+                    id=f"mencao_solicitacao_{m.id}",
+                    title=f"{quem} citou você na {c.solicitacao.numero}",
+                    description=c.texto[:140],
+                    module="Metrologia",
+                    icon="bi-at",
+                    url=reverse("metrologia:solicitacao_detail", args=[c.solicitacao_id]) + "#comentarios",
+                    action_text="Ver",
+                    date=m.criado_em.date(),
+                    is_urgent=True,
+                    sub_type="Citações",
+                )
+            )
+    except Exception:
+        pass
+
     # =========================================================================
     # 5. TREINAMENTOS (Eficácia, Demandas por Liderança e Instrutor)
     # =========================================================================

@@ -11,6 +11,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Comentários na solicitação de cotação)
+- Nova seção **Comentários** no fim da tela da solicitação.
+- Digite **@** para citar um usuário: ele recebe um alerta no sino, que some quando abre a solicitação. Quem não tem acesso à solicitação não é avisado, e o autor é informado disso.
+
 ### ✨ Adicionado (Controle de Registros da Qualidade - FOR.164)
 - Nova tela em **Gestão → Qualidade → Controle de Registros** (`/registros/`): lista com filtros (tipo, status, unidade, ano, busca), cadastro e edição, numeração `TIPO-UNIDADE-NNN/AAAA` e link para o arquivo na nuvem.
 - Status **Atrasado** calculado pelo prazo programado.
