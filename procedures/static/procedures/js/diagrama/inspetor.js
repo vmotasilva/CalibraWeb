@@ -20,12 +20,6 @@ function nomeExibicaoColab(colab) {
     return nome;
 }
 
-let fotoCacheBust = '';   // muda depois de "Atualizar do RH" para não reaproveitar fotos antigas do navegador
-
-function fotoColabUrl(colabId) {
-    return `/procedures/api/diagramas/colaboradores/${colabId}/foto/${fotoCacheBust ? '?v=' + fotoCacheBust : ''}`;
-}
-
 function sincronizarGridDoNo(node) {
     const row = topologia.grid_data.find(r => r.stepId === node.id);
     if (!row) return;
@@ -108,9 +102,6 @@ function renderizarColabInspector(node) {
         document.getElementById('inspColabNome').textContent = nomeExibicaoColab(colab);
         document.getElementById('inspColabNomeCurto').checked = !!colab.nomeCurto;
         document.getElementById('inspColabCargo').value = colab.cargo || '';
-        const foto = document.getElementById('inspColabFoto');
-        foto.innerHTML = colab.temFoto !== false
-            ? `<img src="${fotoColabUrl(colab.id)}" alt="" onerror="this.remove()">` : '';
     }
 }
 
@@ -152,7 +143,7 @@ function vincularColaboradorAoBloco(item) {
     const node = noSelecionadoUnico();
     if (!node) return;
     if (!node.data) node.data = {};
-    node.data.colab = { id: item.id, nome: item.nome, cargo: item.cargo || '', cargoRH: item.cargo || '', nomeAbreviado: item.nome_abreviado || '', nomeCurto: false, temFoto: !!item.tem_foto };
+    node.data.colab = { id: item.id, nome: item.nome, cargo: item.cargo || '', cargoRH: item.cargo || '', nomeAbreviado: item.nome_abreviado || '', nomeCurto: false };
     node.data.label = nomeExibicaoColab(node.data.colab);
     sincronizarGridDoNo(node);
     const raiaSetor = raiaParaColaborador(item.setor_id);

@@ -417,11 +417,9 @@ def _subsequencia(curto: list, longo: list) -> bool:
 
 
 def carregar_colaboradores() -> list:
-    """Colaboradores ativos do RH: [{id, nome, cargo, tem_foto}] (a foto em si não é carregada)."""
+    """Colaboradores ativos do RH: [{id, nome, cargo, nome_abreviado}]."""
     from rh.models import Colaborador
-    com_foto = set(Colaborador.objects.filter(is_active=True).exclude(foto__isnull=True).exclude(foto='').values_list('id', flat=True))
-    return [{'id': c['id'], 'nome': c['nome_completo'], 'cargo': c['cargo'] or '', 'nome_abreviado': c['nome_abreviado_manual'] or '',
-             'tem_foto': c['id'] in com_foto}
+    return [{'id': c['id'], 'nome': c['nome_completo'], 'cargo': c['cargo'] or '', 'nome_abreviado': c['nome_abreviado_manual'] or ''}
             for c in Colaborador.objects.filter(is_active=True).values('id', 'nome_completo', 'cargo', 'nome_abreviado_manual')]
 
 
@@ -474,7 +472,6 @@ def vincular_colaboradores(topologia: dict, colaboradores=None) -> dict:
             'id': achado['id'], 'nome': achado['nome'], 'cargo': (cargo_do_mapa or achado['cargo'])[:100],
             'cargoRH': achado['cargo'], 'nomeAbreviado': (achado.get('nome_abreviado') or '')[:60],
             'nomeCurto': len(tokens) < len(partes_rh) and (len(partes_rh) > 2 or bool(achado.get('nome_abreviado'))),
-            'temFoto': bool(achado['tem_foto']),
         }
         if dados['colab']['nomeCurto']:
             curto = dados['colab']['nomeAbreviado'] or f"{partes_rh[0]} {partes_rh[-1]}"

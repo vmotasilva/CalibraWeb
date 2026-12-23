@@ -158,7 +158,6 @@ function escolherColaboradorParaBloco(colab, botao) {
     ctxNovoBloco.colabSelecionado = {
         id: colab.id,
         setorId: colab.setor_id,
-        temFoto: !!colab.tem_foto,
         nome: colab.nome_completo || colab.nome,
         nomeAbreviado: colab.nome_abreviado || '',
         cargo: colab.cargo_nome || colab.cargo || '',
@@ -335,7 +334,7 @@ function confirmarAdicionarBloco() {
         labelText = ctxNovoBloco.colabSelecionado.nome;
         laneText = raiaParaColaborador(ctxNovoBloco.colabSelecionado.setorId);
         const sel = ctxNovoBloco.colabSelecionado;
-        colabData = { id: sel.id, nome: sel.nome, cargo: sel.cargo || '', cargoRH: sel.cargo || '', nomeAbreviado: sel.nomeAbreviado || '', nomeCurto: false, temFoto: !!sel.temFoto };
+        colabData = { id: sel.id, nome: sel.nome, cargo: sel.cargo || '', cargoRH: sel.cargo || '', nomeAbreviado: sel.nomeAbreviado || '', nomeCurto: false };
     }
 
     laneText = raiaEscolhidaNoModal(laneText); // a janela pergunta em qual raia o bloco ficará
