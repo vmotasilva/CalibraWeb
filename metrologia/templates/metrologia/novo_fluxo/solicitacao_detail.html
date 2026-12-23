@@ -281,6 +281,7 @@
                 <table class="table table-sm mb-0">
                     <thead class="table-light">
                         <tr>
+                            {% if pode_agrupar %}<th style="width:2rem"></th>{% endif %}
                             <th>Número</th>
                             <th>Fornecedor</th>
                             <th>Status</th>
@@ -292,7 +293,8 @@
                     <tbody>
                         {% for cotacao in cotacoes %}
                             <tr>
-                                <td><strong>{{ cotacao.numero }}</strong>{% if cotacao.numero_proposta %}<div class="small text-muted">Proposta: {{ cotacao.numero_proposta }}</div>{% endif %}</td>
+                                {% if pode_agrupar %}<td><input type="checkbox" class="form-check-input cotacao-grupo" form="formGrupoCotacoes" name="cotacao" value="{{ cotacao.id }}" aria-label="Agrupar {{ cotacao.numero }}"></td>{% endif %}
+                                <td><strong>{{ cotacao.numero }}</strong>{% if cotacao.numero_proposta %}<div class="small text-muted">Proposta: {{ cotacao.numero_proposta }}</div>{% endif %}{% if cotacao.tipo_atendimento %}<div><span class="badge {% if cotacao.tipo_atendimento == 'REPARO' %}bg-warning text-dark{% else %}bg-primary{% endif %}">{{ cotacao.get_tipo_atendimento_display }}</span></div>{% endif %}</td>
                                 <td>{{ cotacao.fornecedor.empresa }}</td>
                                 <td><span class="badge bg-info">{{ cotacao.get_status_display }}</span></td>
                                 <td><span class="badge bg-light text-dark">{{ cotacao.itens.count }}</span></td>
@@ -346,7 +348,7 @@
                             </tr>
                         {% empty %}
                             <tr>
-                                <td colspan="6" class="text-center text-muted py-3">
+                                <td colspan="7" class="text-center text-muted py-3">
                                     Nenhuma cotação adicionada
                                 </td>
                             </tr>
@@ -354,6 +356,23 @@
                     </tbody>
                 </table>
             </div>
+            {% if pode_agrupar and cotacoes %}
+            <form method="get" id="formGrupoCotacoes" action="{% url 'metrologia:cotacoes_aprovar_conjunto' solicitacao.id %}"
+                  class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2">
+                <span class="small text-muted">Marque as cotações que serão contratadas juntas (ex.: reparo + calibração).</span>
+                <button type="submit" class="btn btn-sm btn-success" id="btnAprovarGrupo" disabled>
+                    <i class="bi bi-collection"></i> Aprovar em conjunto <span id="qtdGrupo"></span>
+                </button>
+            </form>
+            <script>
+                document.addEventListener('change', function (e) {
+                    if (!e.target.classList.contains('cotacao-grupo')) return;
+                    const n = document.querySelectorAll('.cotacao-grupo:checked').length;
+                    document.getElementById('btnAprovarGrupo').disabled = !n;
+                    document.getElementById('qtdGrupo').textContent = n ? '(' + n + ')' : '';
+                });
+            </script>
+            {% endif %}
         </div>
     </div>
 
@@ -380,7 +399,7 @@
                             <td class="text-nowrap">
                                 <a href="{% url 'metrologia:cotacao_fornecedor_detail' c.id %}" class="btn btn-sm btn-outline-primary" title="Visualizar"><i class="bi bi-eye"></i></a>
                                 {% if solicitacao.status != 'CONCLUIDA' and solicitacao.status != 'CANCELADA' %}
-                                {% if c.fornecedor_id not in fornecedores_com_ativa %}
+                                {% if c.id not in substituidas_ids %}
                                 <form method="post" action="{% url 'metrologia:cotacao_fornecedor_ativacao' c.id %}" class="d-inline">
                                     {% csrf_token %}<input type="hidden" name="acao" value="nova_versao">
                                     <button type="submit" class="btn btn-sm btn-primary" title="Criar nova versão com os valores atualizados"><i class="bi bi-files"></i> Nova versão</button>
@@ -401,13 +420,13 @@
     </div>
     {% endif %}
 
-    {% if comparativo %}
-    <div class="card mb-4 border-primary" id="comparativo-cotacoes">
-        <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center" style="cursor:pointer" data-bs-toggle="collapse" data-bs-target="#corpoComparativo">
-            <h6 class="mb-0"><i class="bi bi-bar-chart-steps"></i> Comparativo de cotações ({{ comparativo.cotacoes|length }} fornecedores)</h6>
+    {% for comparativo in comparativos %}
+    <div class="card mb-4 border-primary" id="comparativo-cotacoes-{{ comparativo.tipo }}">
+        <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center" style="cursor:pointer" data-bs-toggle="collapse" data-bs-target="#corpoComparativo{{ comparativo.tipo }}">
+            <h6 class="mb-0"><i class="bi bi-bar-chart-steps"></i> Comparativo de cotações{% if comparativos|length > 1 or comparativo.tipo == 'REPARO' %} · {{ comparativo.rotulo }}{% endif %} ({{ comparativo.cotacoes|length }} propostas)</h6>
             <i class="bi bi-chevron-down"></i>
         </div>
-        <div class="collapse show" id="corpoComparativo">
+        <div class="collapse show" id="corpoComparativo{{ comparativo.tipo }}">
             <div class="card-body">
                 <div class="table-responsive">
                     <table class="table table-sm table-bordered align-middle mb-0">
@@ -449,7 +468,7 @@
             </div>
         </div>
     </div>
-    {% endif %}
+    {% endfor %}
 
     {% include "metrologia/novo_fluxo/_modal_inativar_cotacao.html" %}
 
@@ -486,7 +505,7 @@
                                     <div class="d-flex align-items-center flex-grow-1">
                                         <i class="bi bi-chevron-up toggle-icon me-2"></i>
                                         <h6 class="text-muted mb-0">
-                                            <strong>Cotação {{ cotacao_group.grouper.numero }}</strong> - {{ cotacao_group.grouper.fornecedor.empresa }}
+                                            <strong>Cotação {{ cotacao_group.grouper.numero }}</strong> - {{ cotacao_group.grouper.fornecedor.empresa }}{% if cotacao_group.grouper.numero_proposta %} · Proposta {{ cotacao_group.grouper.numero_proposta }}{% endif %}{% if cotacao_group.grouper.tipo_atendimento %} <span class="badge {% if cotacao_group.grouper.tipo_atendimento == 'REPARO' %}bg-warning text-dark{% else %}bg-primary{% endif %}">{{ cotacao_group.grouper.get_tipo_atendimento_display }}</span>{% endif %}
                                         </h6>
                                     </div>
                                     <small class="text-muted">{{ cotacao_group.list|length }} item(ns)</small>
@@ -540,7 +559,7 @@
                                     <div class="d-flex align-items-center flex-grow-1">
                                         <i class="bi bi-chevron-up toggle-icon me-2"></i>
                                         <h6 class="text-muted mb-0">
-                                            <strong>Cotação {{ cotacao_group.grouper.numero }}</strong> - {{ cotacao_group.grouper.fornecedor.empresa }}
+                                            <strong>Cotação {{ cotacao_group.grouper.numero }}</strong> - {{ cotacao_group.grouper.fornecedor.empresa }}{% if cotacao_group.grouper.numero_proposta %} · Proposta {{ cotacao_group.grouper.numero_proposta }}{% endif %}{% if cotacao_group.grouper.tipo_atendimento %} <span class="badge {% if cotacao_group.grouper.tipo_atendimento == 'REPARO' %}bg-warning text-dark{% else %}bg-primary{% endif %}">{{ cotacao_group.grouper.get_tipo_atendimento_display }}</span>{% endif %}
                                         </h6>
                                     </div>
                                     <small class="text-muted">{{ cotacao_group.list|length }} item(ns)</small>
@@ -597,7 +616,7 @@
                                     <div class="d-flex align-items-center flex-grow-1">
                                         <i class="bi bi-chevron-down toggle-icon me-2"></i>
                                         <h6 class="text-muted mb-0">
-                                            <strong>Cotação {{ cotacao_group.grouper.numero }}</strong> - {{ cotacao_group.grouper.fornecedor.empresa }}
+                                            <strong>Cotação {{ cotacao_group.grouper.numero }}</strong> - {{ cotacao_group.grouper.fornecedor.empresa }}{% if cotacao_group.grouper.numero_proposta %} · Proposta {{ cotacao_group.grouper.numero_proposta }}{% endif %}{% if cotacao_group.grouper.tipo_atendimento %} <span class="badge {% if cotacao_group.grouper.tipo_atendimento == 'REPARO' %}bg-warning text-dark{% else %}bg-primary{% endif %}">{{ cotacao_group.grouper.get_tipo_atendimento_display }}</span>{% endif %}
                                         </h6>
                                     </div>
                                     <small class="text-muted">{{ cotacao_group.list|length }} item(ns)</small>

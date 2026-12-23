@@ -27,7 +27,7 @@ from metrologia.models import (
     ItemCotacao, AtendimentoSolicitacao, Instrumento, ProcessoAutomatizacao,
     ItemSolicitacaoFaixa, HistoricoCalibracao, CustoAdicionalCotacao
 )
-from metrologia.services.comparativo_cotacoes import comparar_fornecedores, comparar_versoes
+from metrologia.services.comparativo_cotacoes import comparar_por_tipo, comparar_versoes
 from metrologia.forms import (
     SolicitacaoCotacaoForm, ItemSolicitacaoCotacaoForm, CotacaoFornecedorForm,
     ItemCotacaoForm, AtendimentoSolicitacaoForm
@@ -586,8 +586,9 @@ def solicitacao_detail(request, pk):
         'itens': itens,
         'cotacoes': cotacoes,
         'cotacoes_obsoletas': cotacoes_obsoletas,
-        'fornecedores_com_ativa': set(cotacoes.values_list('fornecedor_id', flat=True)),
-        'comparativo': comparar_fornecedores(solicitacao),
+        'substituidas_ids': {c.id for c in cotacoes_obsoletas if c.sucessora_ativa()},
+        'comparativos': comparar_por_tipo(solicitacao),
+        'pode_agrupar': solicitacao.status not in STATUS_COTACAO_ENCERRADA,
         'atendimentos': atendimentos,
         'historicos_pendentes': {
             h.item_cotacao_id: h for h in HistoricoCalibracao.objects.filter(
@@ -956,10 +957,6 @@ def cotacao_fornecedor_create(request, solicitacao_pk):
     
     if request.method == 'POST':
         form = CotacaoFornecedorForm(request.POST)
-        if form.is_valid() and solicitacao.cotacoes_fornecedores.filter(
-                ativa=True, fornecedor=form.cleaned_data['fornecedor']).exists():
-            form.add_error('fornecedor', "Já existe uma cotação ativa deste fornecedor nesta solicitação. "
-                                         "Edite-a ou inative-a (obsoleta) para criar uma nova versão.")
         if form.is_valid():
             cotacao = form.save(commit=False)
             cotacao.solicitacao = solicitacao
@@ -974,7 +971,7 @@ def cotacao_fornecedor_create(request, solicitacao_pk):
                     defaults={
                         'item_solicitacao': item_solicitacao,
                         'valor_unitario': Decimal('0.00'),
-                        'tipo_servico': item_solicitacao.tipo_servico,
+                        'tipo_servico': cotacao.tipo_atendimento or item_solicitacao.tipo_servico,
                         'descricao_servico': item_solicitacao.descricao_reparo or None,
                     }
                 )
@@ -992,6 +989,13 @@ def cotacao_fornecedor_create(request, solicitacao_pk):
     return render(request, 'metrologia/novo_fluxo/cotacao_fornecedor_form.html', context)
 
 
+def _avisar_sobreposicao(request, cotacao):
+    repetidos = cotacao.sobreposicoes_aprovadas()
+    if repetidos:
+        messages.warning(request, "Atenção: este atendimento já está aprovado em outra proposta: "
+                                  f"{'; '.join(repetidos)}. Confira se não é contratação em dobro.")
+
+
 def _restaurar_cotacao_obsoleta(cotacao):
     """Reativa uma cotação obsoleta (a aprovação volta se ela estava aceita)."""
     cotacao.ativa = True
@@ -1007,6 +1011,7 @@ def _copiar_para_nova_versao(cotacao, usuario):
     nova = CotacaoFornecedor.objects.create(
         solicitacao=cotacao.solicitacao, fornecedor=cotacao.fornecedor, versao_anterior=cotacao,
         data_solicitacao=timezone.localdate(), criado_por=usuario, status='RASCUNHO',
+        tipo_atendimento=cotacao.tipo_atendimento,
         observacoes=f"Nova versão de {cotacao.numero} (obsoleta). Atualize os valores.")
     for item in cotacao.itens.all():
         ItemCotacao.objects.create(
@@ -1049,6 +1054,7 @@ def cotacao_fornecedor_ativacao(request, pk):
             cotacao.status = 'ACEITA'
             cotacao.save()
             msg = f"{cotacao.numero} aprovada."
+            _avisar_sobreposicao(request, cotacao)
         else:
             if not cotacao.aprovada:
                 return voltar
@@ -1099,8 +1105,9 @@ def cotacao_fornecedor_ativacao(request, pk):
         if cotacao.ativa:
             messages.warning(request, f"{cotacao.numero} está ativa; inative-a para criar uma nova versão.")
             return voltar
-        if solicitacao.cotacoes_fornecedores.filter(ativa=True, fornecedor=cotacao.fornecedor).exists():
-            messages.error(request, "Este fornecedor já tem uma cotação ativa na solicitação.")
+        sucessora = cotacao.sucessora_ativa()
+        if sucessora:
+            messages.error(request, f"{cotacao.numero} já foi substituída por {sucessora.numero}.")
             return voltar
         nova = _copiar_para_nova_versao(cotacao, request.user)
         messages.success(request, f"Nova versão {nova.numero} criada a partir de {cotacao.numero}. "
@@ -1110,9 +1117,10 @@ def cotacao_fornecedor_ativacao(request, pk):
     if acao == 'reativar':
         if cotacao.ativa:
             return voltar
-        if solicitacao.cotacoes_fornecedores.filter(ativa=True, fornecedor=cotacao.fornecedor).exists():
-            messages.error(request, "Este fornecedor já tem uma cotação ativa na solicitação; "
-                                    "inative-a antes de reativar esta.")
+        sucessora = cotacao.sucessora_ativa()
+        if sucessora:
+            messages.error(request, f"{cotacao.numero} foi substituída por {sucessora.numero}; "
+                                    "inative a nova versão antes de reativar esta.")
             return voltar
         _restaurar_cotacao_obsoleta(cotacao)
         messages.success(request, f"{cotacao.numero} reativada.")
@@ -1130,7 +1138,7 @@ def cotacao_fornecedor_ativacao(request, pk):
         numero_nova = cotacao.numero
         try:
             with transaction.atomic():
-                cotacao.delete()                 # primeiro: libera a única-ativa do fornecedor
+                cotacao.delete()
                 _restaurar_cotacao_obsoleta(anterior)
         except Exception:
             messages.error(request, "Não foi possível desfazer a nova versão (há registros ligados a ela).")
@@ -1141,6 +1149,114 @@ def cotacao_fornecedor_ativacao(request, pk):
 
     messages.error(request, "Ação inválida.")
     return voltar
+
+
+@login_required
+def cotacoes_aprovar_conjunto(request, solicitacao_pk):
+    """
+    Agrupa as cotações marcadas em um pacote: revisa o que cada uma atende e, ao confirmar,
+    aprova todas e já cria os atendimentos, levando a solicitação para o Planejamento.
+    """
+    from shared.permissions import has_view_access
+
+    solicitacao = get_object_or_404(SolicitacaoCotacao, pk=solicitacao_pk)
+    voltar = redirect('metrologia:solicitacao_detail', pk=solicitacao.id)
+
+    if solicitacao.status in STATUS_COTACAO_ENCERRADA:
+        messages.error(request, "A cotação está encerrada; reabra-a antes de alterar as propostas.")
+        return voltar
+    if not has_view_access(request.user, 'metrologia:atendimento_create_from_cotacao'):
+        messages.error(request, "Você não tem permissão para criar atendimentos (planejamento).")
+        return voltar
+
+    dados = request.POST if request.method == 'POST' else request.GET
+    ids = [i for i in dados.getlist('cotacao') if i.isdigit()]
+    cotacoes = list(solicitacao.cotacoes_fornecedores.filter(ativa=True, id__in=ids)
+                    .select_related('fornecedor').prefetch_related('itens__instrumento', 'custos_adicionais')
+                    .order_by('tipo_atendimento', 'numero'))
+    if not cotacoes:
+        messages.warning(request, "Marque ao menos uma cotação para aprovar.")
+        return voltar
+
+    locais_validos = dict(ItemCotacao.LOCAL_ATENDIMENTO_CHOICES)
+    planejados = set(AtendimentoSolicitacao.objects.filter(item_cotacao__cotacao_fornecedor__in=cotacoes)
+                     .values_list('item_cotacao_id', flat=True))
+    pacote = []
+    for cotacao in cotacoes:
+        itens = []
+        for item in cotacao.itens.all():
+            if request.method == 'POST':
+                marcado = f'item_{item.id}' in request.POST
+                local = request.POST.get(f'local_{item.id}', '')
+            else:
+                marcado, local = True, item.local_atendimento or ''
+            itens.append({'item': item, 'planejado': item.id in planejados,
+                          'marcado': marcado, 'local': local})
+        pacote.append({'cotacao': cotacao, 'itens': itens})
+
+    erros = []
+    data_prevista = None
+    if request.method == 'POST':
+        try:
+            data_prevista = datetime.strptime(request.POST.get('data_prevista', ''), '%Y-%m-%d').date()
+        except ValueError:
+            erros.append("Informe a data prevista do atendimento.")
+
+        cobertura = {}
+        for grupo in pacote:
+            numero = grupo['cotacao'].numero
+            escolhidos = [l for l in grupo['itens'] if l['marcado'] or l['planejado']]
+            if not escolhidos:
+                erros.append(f"{numero}: marque ao menos um instrumento (ou tire a cotação do grupo).")
+            for linha in escolhidos:
+                item = linha['item']
+                if not linha['planejado'] and linha['local'] not in locais_validos:
+                    erros.append(f"{numero}: informe o local de atendimento de {item.instrumento.tag}.")
+                chave = (item.instrumento_id, item.tipo_servico)
+                if chave in cobertura:
+                    erros.append(f"{item.instrumento.tag} ({item.get_tipo_servico_display()}) está em "
+                                 f"{cobertura[chave]} e em {numero}: são alternativas, escolha só uma.")
+                cobertura[chave] = numero
+
+        if not erros:
+            criados = 0
+            with transaction.atomic():
+                for grupo in pacote:
+                    cotacao = grupo['cotacao']
+                    novos = []
+                    for linha in grupo['itens']:
+                        if linha['planejado']:
+                            continue
+                        item = linha['item']
+                        item.pode_atender = linha['marcado']
+                        if linha['marcado']:
+                            item.local_atendimento = linha['local']
+                            novos.append(item)
+                        item.save()
+                    if not cotacao.aprovada:
+                        cotacao.aprovada = True
+                        cotacao.data_aprovacao = timezone.now()
+                        cotacao.aprovado_por = request.user
+                        cotacao.status = 'ACEITA'
+                        cotacao.save()
+                    for item in novos:
+                        AtendimentoSolicitacao.objects.create(
+                            solicitacao=solicitacao, item_solicitacao=item.item_solicitacao, item_cotacao=item,
+                            data_prevista_atendimento=data_prevista, responsavel=request.user, status='PENDENTE')
+                        criados += 1
+                solicitacao.atualizar_status_automatico()
+            for grupo in pacote:
+                _avisar_sobreposicao(request, grupo['cotacao'])
+            messages.success(request, f"{len(pacote)} cotação(ões) aprovada(s) e {criados} atendimento(s) "
+                                      "enviado(s) para o planejamento.")
+            return redirect(f"{voltar.url}#etapa-planejamento")
+
+    total = sum((g['cotacao'].get_valor_total() for g in pacote), Decimal('0.00'))
+    return render(request, 'metrologia/novo_fluxo/cotacoes_aprovar_conjunto.html', {
+        'solicitacao': solicitacao, 'pacote': pacote, 'total': total, 'erros': erros,
+        'locais': ItemCotacao.LOCAL_ATENDIMENTO_CHOICES,
+        'data_prevista': request.POST.get('data_prevista', ''),
+    })
 
 
 def _salvar_custos_adicionais(request, cotacao):
@@ -1183,6 +1299,11 @@ def cotacao_fornecedor_update(request, pk):
     
     if request.method == 'POST':
         form = CotacaoFornecedorForm(request.POST, instance=cotacao)
+        tipo_anterior = cotacao.tipo_atendimento
+        if (form.is_valid() and form.cleaned_data['tipo_atendimento'] != tipo_anterior
+                and cotacao.atendimentos_vinculados(incluir_desconsiderados=True).exists()):
+            form.add_error('tipo_atendimento', "Esta cotação já tem instrumentos planejados; "
+                                               "o tipo de atendimento não pode mais mudar.")
         if form.is_valid():
             was_approved = cotacao.aprovada
             cotacao_obj = form.save(commit=False)
@@ -1214,7 +1335,7 @@ def cotacao_fornecedor_update(request, pk):
                         defaults={
                             'item_solicitacao': item_sol,
                             'valor_unitario': Decimal('0.00'),
-                            'tipo_servico': item_sol.tipo_servico,
+                            'tipo_servico': cotacao_obj.tipo_atendimento or item_sol.tipo_servico,
                             'descricao_servico': item_sol.descricao_reparo or None,
                         }
                     )
@@ -1238,8 +1359,16 @@ def cotacao_fornecedor_update(request, pk):
                 
                     item_cotacao.save()
             
+            if cotacao_obj.tipo_atendimento != tipo_anterior:
+                for item in cotacao.itens.select_related('item_solicitacao'):
+                    item.tipo_servico = cotacao_obj.tipo_atendimento or item.item_solicitacao.tipo_servico
+                    item.save()
+
             if request.POST.get('custos_enviados'):
                 _salvar_custos_adicionais(request, cotacao)
+
+            if cotacao_obj.aprovada and not was_approved:
+                _avisar_sobreposicao(request, cotacao_obj)
 
             messages.success(request, f"Cotação {cotacao.numero} atualizada com sucesso!")
             return redirect('metrologia:cotacao_fornecedor_detail', pk=cotacao.id)
@@ -1302,8 +1431,7 @@ def cotacao_fornecedor_detail(request, pk):
         'versao_nova': cotacao.versoes_novas.filter(ativa=True).first(),
         'pode_nova_versao': (not cotacao.ativa
                              and cotacao.solicitacao.status not in STATUS_COTACAO_ENCERRADA
-                             and not cotacao.solicitacao.cotacoes_fornecedores.filter(
-                                 ativa=True, fornecedor=cotacao.fornecedor).exists()),
+                             and not cotacao.sucessora_ativa()),
         'execucao_registrada': any(i.status_execucao != 'PENDENTE' for i in itens),
         'tipos_ocorrencia': OcorrenciaInstrumento.TIPO_OCORRENCIA,
         'itens_pendentes': sum(1 for i in itens if i.status_execucao == 'PENDENTE'),

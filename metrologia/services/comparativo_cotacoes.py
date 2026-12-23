@@ -182,13 +182,43 @@ def comparar_versoes(nova, anterior):
     }
 
 
-def comparar_fornecedores(solicitacao):
+def _cotacoes_comparaveis(solicitacao):
+    return [c for c in solicitacao.cotacoes_fornecedores.filter(ativa=True)
+            .select_related('fornecedor').prefetch_related('itens__instrumento', 'custos_adicionais')
+            if c.get_valor_servicos() > 0]
+
+
+def comparar_por_tipo(solicitacao):
+    """Um comparativo por tipo de atendimento: calibração e reparo não competem entre si."""
+    grupos = defaultdict(list)
+    for c in _cotacoes_comparaveis(solicitacao):
+        grupos[c.tipo_predominante()].append(c)
+    rotulos = {'CALIBRACAO': 'Calibração', 'REPARO': 'Reparo', 'AQUISICAO': 'Aquisição', '': 'Vários atendimentos'}
+    comparativos = []
+    for tipo in sorted(grupos):
+        comparativo = comparar_fornecedores(solicitacao, grupos[tipo])
+        if comparativo:
+            comparativos.append(dict(comparativo, tipo=tipo or 'MISTO', rotulo=rotulos[tipo]))
+    return comparativos
+
+
+def _nomear(cotacoes):
+    """Nome de cada proposta nos alertas; com o mesmo fornecedor repetido, inclui a proposta."""
+    vezes = defaultdict(int)
+    for c in cotacoes:
+        vezes[c.fornecedor_id] += 1
+    return {c.id: (f"{c.fornecedor.empresa} ({c.numero_proposta or c.numero})"
+                   if vezes[c.fornecedor_id] > 1 else c.fornecedor.empresa)
+            for c in cotacoes}
+
+
+def comparar_fornecedores(solicitacao, cotacoes=None):
     """Matriz instrumento x cotações ativas com valores preenchidos (None se há menos de 2)."""
-    cotacoes = [c for c in solicitacao.cotacoes_fornecedores.filter(ativa=True)
-                .select_related('fornecedor').prefetch_related('itens__instrumento', 'custos_adicionais')
-                if c.get_valor_servicos() > 0]
+    if cotacoes is None:
+        cotacoes = _cotacoes_comparaveis(solicitacao)
     if len(cotacoes) < 2:
         return None
+    nomes = _nomear(cotacoes)
     por_cotacao = {c.id: _itens(c) for c in cotacoes}
     instrumentos = {}
     for itens in por_cotacao.values():
@@ -234,7 +264,7 @@ def comparar_fornecedores(solicitacao):
     if dif is not None and dif > LIMITE_DIFERENCA_FORNECEDORES:
         alertas.append(_alerta(
             'warning',
-            f"{mais_cara['cotacao'].fornecedor.empresa} está {pct(dif)} acima de {mais_barata['cotacao'].fornecedor.empresa} "
+            f"{nomes[mais_cara['cotacao'].id]} está {pct(dif)} acima de {nomes[mais_barata['cotacao'].id]} "
             f"({brl(mais_cara['total'])} × {brl(mais_barata['total'])}).",
             "O escopo (pontos, faixas, prazo) é equivalente? Vale pedir revisão ou negociar com o mais caro?"))
     for t in totais:
@@ -242,19 +272,19 @@ def comparar_fornecedores(solicitacao):
         faltam = sem_cobertura.get(c.id)
         if faltam:
             alertas.append(_alerta(
-                'danger', f"{c.fornecedor.empresa} não cotou/atende: {', '.join(faltam)}. Os totais não são comparáveis.",
-                f"{c.fornecedor.empresa} consegue atender esses instrumentos? Sem isso a comparação de totais é injusta."))
+                'danger', f"{nomes[c.id]} não cotou/atende: {', '.join(faltam)}. Os totais não são comparáveis.",
+                f"{nomes[c.id]} consegue atender esses instrumentos? Sem isso a comparação de totais é injusta."))
         if t['total'] > 0 and t['custos'] / t['total'] > LIMITE_CUSTOS_ADICIONAIS:
             alertas.append(_alerta(
-                'warning', f"{c.fornecedor.empresa}: custos adicionais são {t['custos'] / t['total'] * 100:.0f}% do total ({brl(t['custos'])}).",
+                'warning', f"{nomes[c.id]}: custos adicionais são {t['custos'] / t['total'] * 100:.0f}% do total ({brl(t['custos'])}).",
                 "Esses custos são negociáveis? Compare com enviar os instrumentos ao laboratório."))
-        alertas += _alerta_precos_inconsistentes(list(por_cotacao[c.id].values()), prefixo=f"{c.fornecedor.empresa}: ")
+        alertas += _alerta_precos_inconsistentes(list(por_cotacao[c.id].values()), prefixo=f"{nomes[c.id]}: ")
     donos = {cid: tags for cid, tags in menores.items() if tags}
     if len(donos) > 1:
-        partes = "; ".join(f"{next(t['cotacao'].fornecedor.empresa for t in totais if t['cotacao'].id == cid)}: {', '.join(tags)}"
+        partes = "; ".join(f"{nomes[cid]}: {', '.join(tags)}"
                            for cid, tags in donos.items())
         alertas.append(_alerta(
-            'info', f"O menor preço por instrumento está dividido entre fornecedores ({partes}).",
+            'info', f"O menor preço por instrumento está dividido entre propostas ({partes}).",
             "Contratar separado compensa frente aos custos de deslocamento e à gestão de dois fornecedores?"))
 
     return {'cotacoes': cotacoes, 'linhas': linhas, 'totais': totais, 'alertas': alertas}
