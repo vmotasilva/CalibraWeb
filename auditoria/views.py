@@ -418,7 +418,7 @@ def _build_ocorrencias_por_pergunta(registro: RegistroAuditoria) -> dict[str, li
             models.Q(registro=registro) | models.Q(registros_vinculados=registro),
             unificada_em__isnull=True,
         )
-        .select_related("autor", "registro")
+        .select_related("autor")  # o payload só usa registro_id; o join com o registro trazia grid/observações
         .prefetch_related("responsaveis")
         .distinct()
         .order_by("-criado_em", "-id")
@@ -507,7 +507,9 @@ def _ocorrencias_abertas_disponiveis(registro: RegistroAuditoria) -> dict[str, l
         .exclude(registro=registro)
         .exclude(registros_vinculados=registro)
         .filter(models.Q(registro__isnull=True) | models.Q(registro__alvo=registro.alvo))
-        .select_related("registro")
+        # Só o que o agrupamento usa: antes cada ocorrência vinha com o registro inteiro (join) e todas as colunas,
+        # para todas as ocorrências em aberto do modelo, a cada abertura do registro.
+        .only("id", "pergunta_id", "texto", "criado_em", "requer_tratativa")
         .order_by("-criado_em", "-id")
     )
     ocs = list(qs)
