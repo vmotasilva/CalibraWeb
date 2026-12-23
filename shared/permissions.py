@@ -329,7 +329,7 @@ NAV_STRUCTURE = [
                     },
                     {
                         "nome": "Editar Registro",
-                        "view_name": ["registros:editar", "registros:tratativa", "registros:acao", "registros:acao_editar"],
+                        "view_name": ["registros:editar", "registros:tratativa", "registros:ficha", "registros:acao", "registros:acao_editar"],
                         "perm": "core.nav_registros_editar",
                         "descricao": "Altera dados, status e datas de um registro.",
                     },

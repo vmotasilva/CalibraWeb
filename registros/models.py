@@ -79,6 +79,8 @@ FORMULARIOS = [
     ("FOR164", "FOR.164 - Controle Anual dos Registros"),
     ("FOR071", "FOR.071 - Relatório de Não Conformidade (RNC)"),
     ("FOR134", "FOR.134 - Plano de Ação"),
+    ("FOR137", "FOR.137 - Relatório de Gestão de Mudança"),
+    ("FOR135", "FOR.135 - Relatório de Revisão Gerencial"),
 ]
 
 
@@ -118,16 +120,30 @@ class DetalheRNC(models.Model):
         verbose_name_plural = "Detalhes de RNC"
 
 
+class DetalheFormulario(models.Model):
+    """Campos do FOR.137 (com os checklists de EHS) ou do FOR.135, pelas chaves de registros.outros."""
+
+    registro = models.OneToOneField(RegistroQualidade, on_delete=models.CASCADE, related_name="ficha")
+    dados = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        verbose_name = "Ficha de gestão de mudança / revisão gerencial"
+        verbose_name_plural = "Fichas de gestão de mudança / revisão gerencial"
+
+
 class ComplementoAcao(models.Model):
     """Colunas do plano de ação dos formulários que a ação de ocorrência não tem."""
 
     SITUACOES = [("PLANEJADA", "Planeada/Planejada"), ("ANDAMENTO", "En Curso/Andamento"), ("ATRASADA", "Retardo/Atrasada")]
     CLASSIFICACOES = [("Preventiva", "Preventiva"), ("Corretiva", "Corretiva")]
     EFICACIAS = [("Eficaz", "Eficaz"), ("Não Eficaz", "Não Eficaz"), ("Parcialmente Eficaz", "Parcialmente Eficaz")]
+    MOMENTOS = [("Antes da Mudança", "Antes da Mudança"), ("Depois da Mudança", "Depois da Mudança")]
 
     acao = models.OneToOneField("shared.AcaoOcorrencia", on_delete=models.CASCADE, related_name="complemento")
     numero = models.PositiveIntegerField("Nº da ação", default=1)
     entrada = models.CharField("Input", max_length=60, blank=True)
+    referencia = models.CharField("Referência no checklist", max_length=60, blank=True)
+    momento = models.CharField("Situação da mudança", max_length=20, blank=True, choices=MOMENTOS)
     problema = models.TextField("Problema", blank=True)
     lab = models.CharField("Lab", max_length=60, blank=True)
     kpi = models.CharField("KPI", max_length=100, blank=True)

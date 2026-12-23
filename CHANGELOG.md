@@ -11,6 +11,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Controle de Registros - fase 3: Gestão de Mudança e Revisão Gerencial)
+- Telas para preencher o **FOR.137** (com os 10 checklists de EHS) e o **FOR.135**, com geração dos formulários a partir dos templates.
+- **Importação** do FOR.137 (r05 e as planilhas antigas r04) e do FOR.135, com a mesma prévia dos demais.
+- O plano de ação passa a ter **Referência no checklist** e **Situação da mudança** (colunas do FOR.137).
+- Na importação, as fotos de arquivos grandes são retiradas no navegador antes do envio (elas não são importadas), o que resolve o limite de tamanho da hospedagem.
+
 ### ✨ Adicionado (Controle de Registros - fase 2: RNC e Plano de Ação)
 - Tela do registro com a **tratativa da RNC** (classificação, risco, contenção, disposição, Ishikawa, 5 Porquês, Brainstorming, eficácia) e o **plano de ação**; aviso quando há menos de duas ferramentas de causa raiz. Quem verifica a eficácia não pode ser responsável por uma ação.
 - **Geração do FOR.071 e do FOR.134** a partir dos templates enviados.

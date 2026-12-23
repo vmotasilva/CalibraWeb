@@ -1,9 +1,11 @@
 # Plano do módulo Controle de Registros da Qualidade
 
-Situação: fases 1 e 2 implementadas.
+Situação: fases 1, 2 e 3 implementadas.
 
 Ficaram para depois da fase 2: abrir um registro a partir de ocorrências existentes; aprovação formal da RNC
-por perfil; envio de arquivos acima de 4 MB direto ao Supabase (só a Gestão de Mudança precisa, na fase 3).
+por perfil. O envio direto ao Supabase não foi preciso: o navegador retira as fotos (não importadas) antes do envio.
+
+O percentual de "Pessoas" do FOR.137 é calculado pelas fórmulas do próprio template, sem alteração.
 
 ## 1. Objetivo
 
