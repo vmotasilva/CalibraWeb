@@ -208,10 +208,6 @@ class Colaborador(models.Model):
     class Meta:
         verbose_name = "Colaborador"
         verbose_name_plural = "Colaboradores (RH)"
-        # a classe Meta é uma só: um segundo bloco "class Meta" sobrescreveria este e a permissão nunca seria criada
-        permissions = [
-            ("pode_alterar_foto_colaborador", "Pode alterar foto do colaborador"),
-        ]
         indexes = [
             models.Index(fields=['setor', 'is_active']),
             models.Index(fields=['lider', '-matricula']),

@@ -15,7 +15,7 @@ function teste(nome, fn) {
 
 const no = (id, data = {}) => ({ id: String(id), type: 'process', position: { x: 0, y: 0 }, data: Object.assign({ label: 'B' + id }, data) });
 const lig = (a, b) => ({ id: `e-${a}-${b}`, source: String(a), target: String(b) });
-const colab = (id, extra = {}) => Object.assign({ id, nome: 'Pessoa ' + id, cargo: 'Analista', cargoRH: 'Analista', temFoto: true }, extra);
+const colab = (id, extra = {}) => Object.assign({ id, nome: 'Pessoa ' + id, cargo: 'Analista', cargoRH: 'Analista' }, extra);
 
 teste('catálogo: 30 marcadores únicos em 5 grupos', () => {
     assert.strictEqual(C.GRUPOS.length, 5);
@@ -67,21 +67,21 @@ teste('resumo com várias raízes soma todas as árvores', () => {
 teste('RH: detecta nome alterado, função e colaborador removido', () => {
     const nos = [no(1, { colab: colab(10) }), no(2, { colab: colab(11) }), no(3, { colab: colab(12) }), no(4)];
     const atuais = {
-        10: { existe: true, nome: 'Pessoa 10 Silva', cargo: 'Analista', tem_foto: true },
-        11: { existe: true, nome: 'Pessoa 11', cargo: 'Coordenador', tem_foto: false },
+        10: { existe: true, nome: 'Pessoa 10 Silva', cargo: 'Analista' },
+        11: { existe: true, nome: 'Pessoa 11', cargo: 'Coordenador' },
     };
     const d = C.diferencasRH(nos, atuais);
     assert.strictEqual(d.length, 3);
     assert.deepStrictEqual(d.find(x => x.id === '1').nome, { de: 'Pessoa 10', para: 'Pessoa 10 Silva' });
     const d2 = d.find(x => x.id === '2');
     assert.deepStrictEqual(d2.cargo, { de: 'Analista', para: 'Coordenador' });
-    assert.deepStrictEqual(d2.temFoto, { de: true, para: false });
+    assert.strictEqual(d2.temFoto, undefined);   // a foto não é mais comparada com o RH
     assert.strictEqual(d.find(x => x.id === '3').removido, true);
 });
 
 teste('RH: função personalizada no diagrama é preservada e apenas sinalizada', () => {
     const nos = [no(1, { colab: colab(10, { cargo: 'Gerente interino', cargoRH: 'Analista' }) })];
-    const d = C.diferencasRH(nos, { 10: { existe: true, nome: 'Pessoa 10', cargo: 'Coordenador', tem_foto: true } });
+    const d = C.diferencasRH(nos, { 10: { existe: true, nome: 'Pessoa 10', cargo: 'Coordenador' } });
     assert.strictEqual(d.length, 1);
     assert.strictEqual(d[0].cargo, undefined);
     assert.deepStrictEqual(d[0].cargoPersonalizado, { bloco: 'Gerente interino', rh: 'Coordenador' });
@@ -89,7 +89,7 @@ teste('RH: função personalizada no diagrama é preservada e apenas sinalizada'
 
 teste('RH: bloco sem diferenças não aparece; reencontrado volta a ser sinalizado', () => {
     const nos = [no(1, { colab: colab(10) }), no(2, { colab: colab(11, { removido: true }) })];
-    const atuais = { 10: { existe: true, nome: 'Pessoa 10', cargo: 'Analista', tem_foto: true }, 11: { existe: true, nome: 'Pessoa 11', cargo: 'Analista', tem_foto: true } };
+    const atuais = { 10: { existe: true, nome: 'Pessoa 10', cargo: 'Analista' }, 11: { existe: true, nome: 'Pessoa 11', cargo: 'Analista' } };
     const d = C.diferencasRH(nos, atuais);
     assert.deepStrictEqual(d.map(x => x.id), ['2']);
     assert.strictEqual(d[0].reencontrado, true);
@@ -109,18 +109,18 @@ teste('links: validação e limite', () => {
 
 teste('nome abreviado do RH entra na comparacao com o RH', () => {
     const nos = [no(1, { colab: colab(10, { nome: 'Maria Souza Lima', nomeAbreviado: '' }) })];
-    const d = C.diferencasRH(nos, { 10: { existe: true, nome: 'Maria Souza Lima', cargo: 'Analista', nome_abreviado: 'Cida Lima', tem_foto: false } });
+    const d = C.diferencasRH(nos, { 10: { existe: true, nome: 'Maria Souza Lima', cargo: 'Analista', nome_abreviado: 'Cida Lima' } });
     assert.deepStrictEqual(d[0].nomeAbreviado, { de: '', para: 'Cida Lima' });
-    const iguais = C.diferencasRH(nos, { 10: { existe: true, nome: 'Maria Souza Lima', cargo: '', nome_abreviado: '', tem_foto: false } });
+    const iguais = C.diferencasRH(nos, { 10: { existe: true, nome: 'Maria Souza Lima', cargo: '', nome_abreviado: '' } });
     assert.ok(!iguais.some(x => x.nomeAbreviado));
 });
 
 teste('RH: desligado (inativo) e reativado entram na comparacao', () => {
     const nos = [no(1, { colab: colab(10) }), no(2, { colab: colab(11, { desligado: true }) }), no(3, { colab: colab(12) })];
     const atuais = {
-        10: { existe: true, nome: 'Pessoa 10', cargo: 'Analista', ativo: false, tem_foto: true },
-        11: { existe: true, nome: 'Pessoa 11', cargo: 'Analista', ativo: true, tem_foto: true },
-        12: { existe: true, nome: 'Pessoa 12', cargo: 'Analista', tem_foto: true },   // sem "ativo": conta como ativo
+        10: { existe: true, nome: 'Pessoa 10', cargo: 'Analista', ativo: false },
+        11: { existe: true, nome: 'Pessoa 11', cargo: 'Analista', ativo: true },
+        12: { existe: true, nome: 'Pessoa 12', cargo: 'Analista' },   // sem "ativo": conta como ativo
     };
     const d = C.diferencasRH(nos, atuais);
     assert.strictEqual(d.find(x => x.id === '1').desligado, true);

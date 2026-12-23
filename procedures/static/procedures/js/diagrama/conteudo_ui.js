@@ -520,7 +520,7 @@ async function atualizarColaboradoresPeloRH(somenteSelecionados) {
     }
     diferencasRHPendentes = DiagramaConteudo.diferencasRH(blocos, atuaisRHPendentes);
     const corpo = document.getElementById('corpoAtualizacaoRH');
-    const aplicaveis = diferencasRHPendentes.filter(d => d.nome || d.nomeAbreviado || d.cargo || d.temFoto || d.removido || d.reencontrado || d.desligado || d.reativado);
+    const aplicaveis = diferencasRHPendentes.filter(d => d.nome || d.nomeAbreviado || d.cargo || d.removido || d.reencontrado || d.desligado || d.reativado);
     if (diferencasRHPendentes.length === 0) {
         corpo.innerHTML = `<div class="alert alert-success mb-0"><i class="bi bi-check-circle"></i> ${blocos.length} colaborador(es) conferidos: tudo está igual ao RH.</div>`;
     } else {
@@ -534,7 +534,6 @@ async function atualizarColaboradoresPeloRH(somenteSelecionados) {
             if (d.nomeAbreviado) itens.push(`nome abreviado: <s>${escapeHtml(d.nomeAbreviado.de || '(vazio)')}</s> &rarr; <strong>${escapeHtml(d.nomeAbreviado.para || '(vazio)')}</strong>`);
             if (d.cargo) itens.push(`função: <s>${escapeHtml(d.cargo.de || '(vazia)')}</s> &rarr; <strong>${escapeHtml(d.cargo.para || '(vazia)')}</strong>`);
             if (d.cargoPersonalizado) itens.push(`função <em>personalizada</em> mantida ("${escapeHtml(d.cargoPersonalizado.bloco)}"); no RH é "${escapeHtml(d.cargoPersonalizado.rh)}"`);
-            if (d.temFoto) itens.push(d.temFoto.para ? 'agora tem foto no RH' : 'a foto foi removida do RH');
             return `<li class="list-group-item small"><div class="fw-semibold">${escapeHtml(d.rotulo)}</div>${itens.map(i => `<div>${i}</div>`).join('')}</li>`;
         }).join('') + '</ul>';
     }
@@ -560,7 +559,6 @@ function aplicarAtualizacoesDoRH() {
         if (d.nome) colab.nome = d.nome.para;
         if (d.nomeAbreviado) colab.nomeAbreviado = d.nomeAbreviado.para;
         if (d.cargo) colab.cargo = d.cargo.para;
-        if (d.temFoto) colab.temFoto = d.temFoto.para;
         node.data.label = nomeExibicaoColab(colab);
         sincronizarGridDoNo(node);
     });
@@ -574,7 +572,6 @@ function aplicarAtualizacoesDoRH() {
         const atual = colab && atuaisRHPendentes[colab.id];
         if (atual && atual.existe !== false && (colab.cargo || '') === (atual.cargo || '')) colab.cargoRH = atual.cargo || '';
     });
-    fotoCacheBust = String(Date.now());   // as fotos são buscadas de novo (podem ter mudado no RH)
     bootstrap.Modal.getInstance(document.getElementById('modalRH'))?.hide();
     reaplicarConteudo();
     mostrarAvisoNoEditor('Colaboradores atualizados pelo RH.');

@@ -63,28 +63,6 @@ def _cores_das_raias() -> dict:
         return {}
 
 
-def _carregar_fotos(topologia: dict) -> dict:
-    """Busca as fotos (Base64 no RH) dos colaboradores usados nos blocos: {id: bytes}."""
-    ids = set()
-    for n in topologia.get('nodes') or []:
-        colab = (n.get('data') or {}).get('colab') if isinstance(n, dict) and isinstance(n.get('data'), dict) else None
-        if isinstance(colab, dict) and isinstance(colab.get('id'), int):
-            ids.add(colab['id'])
-    if not ids:
-        return {}
-    try:
-        from rh.models import Colaborador
-        from .diagram_fotos import decodificar_foto_colaborador
-        fotos = {}
-        for cid, foto in Colaborador.objects.filter(pk__in=ids).values_list('id', 'foto'):
-            dec = decodificar_foto_colaborador(foto)
-            if dec:
-                fotos[cid] = dec[0]
-        return fotos
-    except Exception:
-        return {}
-
-
 def _carregar_imagens(topologia: dict) -> dict:
     """Imagens usadas nos blocos: {'img-<id>': bytes}."""
     ids = set()
@@ -194,7 +172,7 @@ def gerar_pdf_desenho(versao: DiagramaVersao) -> bytes:
         c.save()
         return buffer.getvalue()
 
-    fotos = {**_carregar_fotos(topologia), **_carregar_imagens(topologia)}
+    fotos = _carregar_imagens(topologia)
     cores = dict(topologia.get('raias_cores') or {})
     limite = LIMITE_PAGINA_PDF - 2 * MARGEM_PDF_DESENHO
     desenho = DiagramaFlowable(topologia, max_w=limite, max_h=limite, fotos=fotos, raias_cores=cores)
@@ -318,7 +296,7 @@ def gerar_pdf_diagrama_doc071(versao: DiagramaVersao, image_base64: str = None) 
 
     if not imagem_ok:
         if topologia.get('nodes'):
-            fotos = {**_carregar_fotos(topologia), **_carregar_imagens(topologia)}
+            fotos = _carregar_imagens(topologia)
             cores = dict(topologia.get('raias_cores') or {})
             desenho = DiagramaFlowable(topologia, max_w=782, max_h=330, fotos=fotos, raias_cores=cores)
             if desenho.scale < 0.5:
