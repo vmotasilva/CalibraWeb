@@ -2865,7 +2865,7 @@ def editar_instrumento_view(request, instrumento_id):
     
     categorias = CategoriaInstrumento.objects.all()
     setores = Setor.objects.all()
-    responsaveis = Colaborador.objects.all()
+    responsaveis = Colaborador.objects.defer("foto")
     
     context = {
         'instrumento': instrumento,

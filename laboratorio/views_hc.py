@@ -391,9 +391,9 @@ def hc_config_cadastros(request):
         aba = HCCadastro.TIPO_GARRA
     ctx = {"aba": aba, "tipos": HCCadastro.TIPO_CHOICES, "passos": HCCadastro.PASSO_CHOICES}
     if aba == "EQUIPE":
-        ctx["equipe"] = EquipeHC.objects.select_related("colaborador")
+        ctx["equipe"] = EquipeHC.objects.select_related("colaborador").defer("colaborador__foto")
         ids = ctx["equipe"].values_list("colaborador_id", flat=True)
-        ctx["disponiveis"] = Colaborador.objects.filter(is_active=True).exclude(pk__in=ids).order_by("nome_completo")
+        ctx["disponiveis"] = Colaborador.objects.defer("foto").filter(is_active=True).exclude(pk__in=ids).order_by("nome_completo")
     else:
         ctx["itens"] = HCCadastro.objects.filter(tipo=aba)
         ctx["tipo_nome"] = tipos[aba]
@@ -482,7 +482,7 @@ def hc_config_integracoes(request):
     propostas = hc.propostas_sincronizacao()
     return render(request, "laboratorio/hc_config_integracoes.html", {
         "propostas": propostas,
-        "colaboradores": Colaborador.objects.order_by("nome_completo"),
+        "colaboradores": Colaborador.objects.defer("foto").order_by("nome_completo"),
         "turnos": RegraTurnoCoating.objects.all(),
         "tratamentos": TratamentoAntiReflexo.objects.all(),
         "tratamento_ativo": next((c for c in HCCampoFormulario.objects.filter(chave="tratamento")), None),
