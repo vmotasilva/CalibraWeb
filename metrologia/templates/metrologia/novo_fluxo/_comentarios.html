@@ -1,0 +1,49 @@
+{% load static %}
+<div class="card mb-4 mt-3" id="comentarios">
+    <div class="card-header bg-light">
+        <h6 class="mb-0"><i class="bi bi-chat-left-text"></i> Comentários ({{ comentarios|length }})</h6>
+    </div>
+    <div class="card-body">
+        {% for c in comentarios %}
+        <div class="{% if not forloop.last %}border-bottom pb-2 mb-2{% else %}mb-3{% endif %}">
+            <div class="small"><strong>{{ c.autor_nome }}</strong> <span class="text-muted">&middot; {{ c.criado_em|date:"d/m/Y H:i" }}</span></div>
+            <div class="text-break" style="white-space:pre-line">{% for trecho, citacao in c.trechos %}{% if citacao %}<span class="pa-mencao">{{ trecho }}</span>{% else %}{{ trecho }}{% endif %}{% endfor %}</div>
+        </div>
+        {% empty %}
+        <p class="text-muted small">Nenhum comentário ainda.</p>
+        {% endfor %}
+
+        <form method="post" action="{% url 'metrologia:solicitacao_comentar' solicitacao.pk %}" id="form-comentario">
+            {% csrf_token %}
+            <div id="campo-comentario">
+                <textarea name="texto" class="form-control" rows="3" maxlength="4000" required aria-label="Novo comentário"
+                          placeholder="Escreva um comentário, dúvida ou resposta…"></textarea>
+            </div>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+                <span class="small text-muted">Digite @ para citar alguém: a pessoa recebe um alerta. Ctrl+Enter envia.</span>
+                <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-send"></i> Comentar</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script src="{% static 'shared/plano_acao.js' %}"></script>
+<script>
+(function () {
+    var form = document.getElementById('form-comentario');
+    var area = form.querySelector('textarea');
+    var lugar = document.getElementById('campo-comentario');
+    var campo = PlanoAcao.mencionar(area);
+    lugar.appendChild(campo);
+    area.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); }
+    });
+    form.addEventListener('submit', function () {
+        campo._ids().forEach(function (id) {
+            var i = document.createElement('input');
+            i.type = 'hidden'; i.name = 'mencoes'; i.value = id;
+            form.appendChild(i);
+        });
+        form.querySelector('button[type=submit]').disabled = true;
+    });
+})();
+</script>

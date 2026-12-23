@@ -2,6 +2,7 @@
  *
  *   PlanoAcao.mount(elemento, {origem: 'laboratorio', id: 12, onChange: fn})   -> plano completo da ocorrência
  *   PlanoAcao.picker(container, {name: 'responsaveis', initial: [], multiple: true}) -> seletor AJAX de usuários
+ *   PlanoAcao.mencionar(textarea) -> elemento com a busca do "@"; elemento._ids() devolve os citados
  *
  * Usa as rotas /ocorrencias/api/usuarios/, /ocorrencias/api/plano/<origem>/<id>/ e /ocorrencias/api/plano/acao/.
  */
@@ -148,6 +149,64 @@
         };
     }
 
+    /* ------------------------------------------------------------------ citação (@) num textarea */
+    // Digitar "@" no comentário abre a busca de pessoas; a escolhida é citada e recebe um alerta.
+    function mencionar(ta) {
+        injetarCss();
+        var menu = h('div', {class: 'pa-list', role: 'listbox'});
+        var raiz = h('div', {class: 'pa-picker'}, ta, menu);
+        var citados = {}, timer = null, seq = 0, ativo = -1, itens = [], inicio = -1;
+        function fechar() { menu.classList.remove('aberto'); ativo = -1; }
+        function consulta() {
+            var antes = ta.value.slice(0, ta.selectionStart);
+            var m = /(?:^|\s)@([^@\n]{0,30})$/.exec(antes);
+            if (!m) { inicio = -1; return null; }
+            inicio = antes.length - m[1].length - 1;
+            return m[1];
+        }
+        function mostrar() {
+            menu.replaceChildren();
+            if (!itens.length) menu.appendChild(h('div', {class: 'pa-vazio', text: 'Nenhuma pessoa encontrada.'}));
+            itens.forEach(function (r, i) {
+                menu.appendChild(h('div', {class: 'pa-item' + (i === ativo ? ' ativo' : ''), role: 'option',
+                    onmousedown: function (e) { e.preventDefault(); escolher(r); }},
+                    h('strong', {text: r.nome}), r.usuario ? h('span', {class: 'text-muted ms-2', text: r.usuario}) : null));
+            });
+            menu.classList.add('aberto');
+        }
+        function buscar() {
+            var q = consulta();
+            if (q === null) { fechar(); return; }
+            var minha = ++seq;
+            fetch(BASE + 'api/usuarios/?modo=usuario&q=' + encodeURIComponent(q.trim()), {credentials: 'same-origin'})
+                .then(function (r) { return r.json(); })
+                .then(function (j) { if (minha !== seq) return; itens = j.results || []; ativo = itens.length ? 0 : -1; mostrar(); })
+                .catch(fechar);
+        }
+        function escolher(u) {
+            var fim = ta.selectionStart;
+            ta.value = ta.value.slice(0, inicio) + '@' + u.nome + ' ' + ta.value.slice(fim);
+            var cursor = inicio + u.nome.length + 2;
+            ta.setSelectionRange(cursor, cursor);
+            citados[u.id] = u.nome;
+            fechar(); ta.focus();
+        }
+        ta.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(buscar, 200); });
+        ta.addEventListener('blur', function () { setTimeout(fechar, 120); });
+        ta.addEventListener('keydown', function (e) {
+            if (!menu.classList.contains('aberto')) return;
+            if (e.key === 'ArrowDown') { e.preventDefault(); ativo = Math.min(ativo + 1, itens.length - 1); mostrar(); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); ativo = Math.max(ativo - 1, 0); mostrar(); }
+            else if (e.key === 'Enter' || e.key === 'Tab') { if (itens[ativo]) { e.preventDefault(); escolher(itens[ativo]); } }
+            else if (e.key === 'Escape') { e.stopPropagation(); fechar(); }
+        });
+        raiz._ids = function () {  // só quem ainda está citado no texto
+            var t = ta.value.toLowerCase();
+            return Object.keys(citados).filter(function (id) { return t.indexOf('@' + citados[id].toLowerCase()) >= 0; });
+        };
+        return raiz;
+    }
+
     /* ------------------------------------------------------------------ plano de ação da ocorrência */
     function hoje() {
         var d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -252,62 +311,6 @@
             return caixa;
         }
 
-        // Digitar "@" no comentário abre a busca de pessoas; a escolhida é citada e recebe um alerta.
-        function mencionar(ta) {
-            var menu = h('div', {class: 'pa-list', role: 'listbox'});
-            var raiz = h('div', {class: 'pa-picker'}, ta, menu);
-            var citados = {}, timer = null, seq = 0, ativo = -1, itens = [], inicio = -1;
-            function fechar() { menu.classList.remove('aberto'); ativo = -1; }
-            function consulta() {
-                var antes = ta.value.slice(0, ta.selectionStart);
-                var m = /(?:^|\s)@([^@\n]{0,30})$/.exec(antes);
-                if (!m) { inicio = -1; return null; }
-                inicio = antes.length - m[1].length - 1;
-                return m[1];
-            }
-            function mostrar() {
-                menu.replaceChildren();
-                if (!itens.length) menu.appendChild(h('div', {class: 'pa-vazio', text: 'Nenhuma pessoa encontrada.'}));
-                itens.forEach(function (r, i) {
-                    menu.appendChild(h('div', {class: 'pa-item' + (i === ativo ? ' ativo' : ''), role: 'option',
-                        onmousedown: function (e) { e.preventDefault(); escolher(r); }},
-                        h('strong', {text: r.nome}), r.usuario ? h('span', {class: 'text-muted ms-2', text: r.usuario}) : null));
-                });
-                menu.classList.add('aberto');
-            }
-            function buscar() {
-                var q = consulta();
-                if (q === null) { fechar(); return; }
-                var minha = ++seq;
-                fetch(BASE + 'api/usuarios/?modo=usuario&q=' + encodeURIComponent(q.trim()), {credentials: 'same-origin'})
-                    .then(function (r) { return r.json(); })
-                    .then(function (j) { if (minha !== seq) return; itens = j.results || []; ativo = itens.length ? 0 : -1; mostrar(); })
-                    .catch(fechar);
-            }
-            function escolher(u) {
-                var fim = ta.selectionStart;
-                ta.value = ta.value.slice(0, inicio) + '@' + u.nome + ' ' + ta.value.slice(fim);
-                var cursor = inicio + u.nome.length + 2;
-                ta.setSelectionRange(cursor, cursor);
-                citados[u.id] = u.nome;
-                fechar(); ta.focus();
-            }
-            ta.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(buscar, 200); });
-            ta.addEventListener('blur', function () { setTimeout(fechar, 120); });
-            ta.addEventListener('keydown', function (e) {
-                if (!menu.classList.contains('aberto')) return;
-                if (e.key === 'ArrowDown') { e.preventDefault(); ativo = Math.min(ativo + 1, itens.length - 1); mostrar(); }
-                else if (e.key === 'ArrowUp') { e.preventDefault(); ativo = Math.max(ativo - 1, 0); mostrar(); }
-                else if (e.key === 'Enter' || e.key === 'Tab') { if (itens[ativo]) { e.preventDefault(); escolher(itens[ativo]); } }
-                else if (e.key === 'Escape') { e.stopPropagation(); fechar(); }
-            });
-            raiz._ids = function () {  // só quem ainda está citado no texto
-                var t = ta.value.toLowerCase();
-                return Object.keys(citados).filter(function (id) { return t.indexOf('@' + citados[id].toLowerCase()) >= 0; });
-            };
-            return raiz;
-        }
-
         function comentarios(a) {
             var caixa = h('div', {class: 'pa-coment mt-2'});
             var lista = a.comentarios || [];
@@ -398,5 +401,5 @@
         };
     }
 
-    global.PlanoAcao = {mount: mount, picker: picker};
+    global.PlanoAcao = {mount: mount, picker: picker, mencionar: mencionar};
 })(window);
