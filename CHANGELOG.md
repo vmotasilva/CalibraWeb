@@ -11,6 +11,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Controle de Registros - fase 4: A3 e MOC)
+- Telas para preencher o **A3 (FOR.114)** e o **MOC (LATAM-FR-QMS-19)**, com as avaliações por área, as aprovações para início e encerramento e a avaliação de eficácia.
+- **Importação** e **geração** dos dois formulários a partir dos templates.
+- O plano de execução do MOC (5W2H) usa as mesmas ações do restante do sistema, com os campos **Como** e **Recursos necessários**.
+- Gráficos, Pareto, check list e fotos do A3 não são importados: continuam no arquivo guardado no SharePoint.
+
 ### ✨ Adicionado (Controle de Registros - fase 3: Gestão de Mudança e Revisão Gerencial)
 - Telas para preencher o **FOR.137** (com os 10 checklists de EHS) e o **FOR.135**, com geração dos formulários a partir dos templates.
 - **Importação** do FOR.137 (r05 e as planilhas antigas r04) e do FOR.135, com a mesma prévia dos demais.

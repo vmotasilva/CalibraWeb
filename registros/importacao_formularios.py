@@ -1,4 +1,4 @@
-"""Prévia e gravação dos formulários FOR.071, FOR.134, FOR.135 e FOR.137.
+"""Prévia e gravação dos formulários FOR.071, FOR.134, FOR.135, FOR.137, A3 e MOC.
 
 Mesmas regras do FOR.164: célula vazia não apaga; o que já está no Calibra e difere do arquivo (sem ter vindo
 da última troca) é conflito e só muda se escolhido; ações do Calibra ausentes no arquivo são mantidas.
@@ -36,11 +36,17 @@ def legivel(valor):
 
 
 def valores_atuais(registro, formulario="FOR071"):
-    if formulario in outros.CAMPOS:
+    if formulario in outros.FICHAS:
         dados = outros.ficha_do(registro).dados
         out = {c.chave: dados.get(c.chave, "") for c in outros.campos_da_ficha(formulario)}
         out.update(unidade=registro.unidade.nome, data_abertura=registro.data_abertura.isoformat())
-        if formulario == "FOR137":
+        for campo in outros.DO_REGISTRO_COMPARADOS.get(formulario, ()):
+            valor = getattr(registro, campo)
+            out[campo] = (valor.isoformat() if valor else "") if campo.startswith("data_") else valor
+        if formulario == "FOR114":
+            detalhe = getattr(registro, "rnc", None) or DetalheRNC()
+            out.update({campo: getattr(detalhe, campo) for campo in JSONS})
+        if formulario in outros.COM_CHECKLIST:
             out["checklist"] = dados.get("checklist", {})
         return out
     detalhe = getattr(registro, "rnc", None) or DetalheRNC()
@@ -86,7 +92,7 @@ def _casar(lidas, existentes):
         if pares[i]:
             continue
         for pk, (a, c) in livres.items():
-            if str(c.numero) == item["numero"]:
+            if str(c.numero) == (item["numero"] or item.get("posicao")):
                 pares[i] = (livres.pop(pk), True)
                 break
     return pares
@@ -138,7 +144,7 @@ def comparar(lido, numero):
         })
     existentes = plano.acoes_do_registro(reg) if reg else []
     for i, (item, par) in enumerate(zip(lido["acoes"], _casar(lido["acoes"], existentes))):
-        linha = {"indice": i, "numero": item["numero"], "descricao": item["descricao"], "mudancas": []}
+        linha = {"indice": i, "numero": item["numero"] or item.get("posicao", ""), "descricao": item["descricao"], "mudancas": []}
         if par is None:
             linha.update(acao="nova", id=0, duvida=False)
         else:
@@ -151,6 +157,8 @@ def comparar(lido, numero):
                     continue
                 if campo == "status" and antigo == plano.SITUACAO_ROTULO["ATRASADA"] and novo == plano.SITUACAO_ROTULO.get(c.situacao):
                     continue  # "Atrasada" é calculado
+                if campo == "prazo_inicial" and lido["formulario"] == "MOC" and novo == v["prazo"]:
+                    continue  # o MOC tem um só "Quando": sai o prazo atual
                 ultimo = sinc.get(campo)
                 if ultimo is not None and _texto(novo) == _texto(ultimo):
                     continue
@@ -218,8 +226,11 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
             reg.data_abertura = date.fromisoformat(campos["data_abertura"])
         reg.save()
     detalhe = getattr(reg, "rnc", None) or DetalheRNC(registro=reg)
-    ficha = outros.ficha_do(reg) if lido["formulario"] in outros.CAMPOS else None
-    mudou_responsavel = False
+    ficha = outros.ficha_do(reg) if lido["formulario"] in outros.FICHAS else None
+    mudou_responsavel = mudou_ferramenta = False
+    if previa["novo"] and ficha is not None:
+        reg.responsaveis_texto = (campos.get("a3_lider") or campos.get("moc_responsavel") or "")[:300]
+        mudou_responsavel = bool(reg.responsaveis_texto)
     for m in previa["mudancas"]:
         campo = m["campo"]
         if m["conflito"] and not (todos_do_arquivo or campo in conflitos):
@@ -230,6 +241,11 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
         if ficha is not None:
             if campo == "data_abertura":
                 reg.data_abertura = date.fromisoformat(valor)
+            elif campo in outros.DO_REGISTRO_COMPARADOS.get(lido["formulario"], ()):
+                setattr(reg, campo, date.fromisoformat(valor) if campo.startswith("data_") else valor)
+            elif campo in JSONS:
+                setattr(detalhe, campo, valor)
+                mudou_ferramenta = True
             elif campo == "checklist":
                 ficha.dados["checklist"] = {**ficha.dados.get("checklist", {}), **valor}
             else:
@@ -239,7 +255,7 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
             mudou_responsavel = mudou_responsavel or campo == "responsaveis_texto"
         else:
             setattr(detalhe, campo, valor)
-    if lido["formulario"] == "FOR071":
+    if lido["formulario"] == "FOR071" or mudou_ferramenta:
         detalhe.save()
     if ficha is not None:
         ficha.save()
@@ -264,6 +280,8 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
                 m["campo"]: item[m["campo"]] for m in linha["mudancas"]
                 if not m["conflito"] or todos_do_arquivo or f"{linha['indice']}|{m['campo']}" in conflitos
             }
+            if lido["formulario"] == "MOC" and "prazo_inicial" in mudar:
+                mudar["prazo"] = mudar.pop("prazo_inicial")
             if mudar:
                 a, c = plano.gravar(reg, a, c, mudar, user, colaboradores)
                 alteradas += 1

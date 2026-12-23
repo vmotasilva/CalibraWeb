@@ -8,11 +8,22 @@
     <h4 class="mb-3">{{ registro.get_tipo_display }} · {{ registro.numero }}</h4>
     <form method="post">
         {% csrf_token %}
+        {% for titulo, campos in grupos %}
+        {% if titulo %}
+        <details class="card mb-2" {% if forloop.first %}open{% endif %}>
+            <summary class="card-header small fw-bold">{{ titulo }}</summary>
+            <div class="card-body"><div class="row g-3">
+                {% for campo in campos %}<div class="col-md-6">{% include "registros/_campo.html" %}</div>{% endfor %}
+            </div></div>
+        </details>
+        {% else %}
         <div class="card card-body mb-3"><div class="row g-3">
             {% for campo in campos %}<div class="col-md-6">{% include "registros/_campo.html" %}</div>{% endfor %}
         </div></div>
+        {% endif %}
+        {% endfor %}
 
-        {% if sem_template %}<div class="alert alert-info small">Envie o FOR.137 na tela de templates para responder os checklists de EHS.</div>{% endif %}
+        {% if sem_template %}<div class="alert alert-info small">Envie o formulário na tela de templates para responder os checklists das áreas.</div>{% endif %}
         {% for aba, linhas in form.abas %}
         <details class="card mb-2">
             <summary class="card-header small fw-bold">Checklist: {{ aba }} ({{ linhas|length }} perguntas)</summary>
