@@ -25,7 +25,7 @@ from organization.models import Setor
 
 
 def _consultas_historico(ctx):
-    return [q for q in ctx.captured_queries if "laboratorio_manutencaorealizadacoating" in q["sql"] and "total_itens" in q["sql"]]
+    return [q for q in ctx.captured_queries if "laboratorio_manutencaorealizadacoating" in q["sql"] and "itens_feitos" in q["sql"]]
 
 
 class CoatingHistoricoCacheTests(TestCase):
@@ -168,3 +168,25 @@ class CoatingHistoricoCacheTests(TestCase):
         with mock.patch.object(coating_cache, "cache", CacheQuebrado()):
             resposta, _ = self._painel()
         self.assertEqual(resposta.status_code, 200)
+
+
+class CoatingHistoricoColunasTests(CoatingHistoricoCacheTests):
+    """O recálculo do histórico lê só o que usa: ciclos ativos e poucas colunas por manutenção."""
+
+    def test_manutencoes_de_ciclo_inativo_nao_sao_lidas_e_status_nao_muda(self):
+        from laboratorio.views import _simular_historico_coating
+
+        ativo = CicloManutencaoCoating.objects.get(maquina=self.maquina)
+        inativo = CicloManutencaoCoating.objects.create(
+            maquina=self.maquina, nome="Antigo", tipo="TROCA", criterio="LOTES", limite_lotes=9, ativo=False,
+        )
+        reg = RegistroCoating.objects.filter(maquina=self.maquina).first()
+        ManutencaoRealizadaCoating.objects.create(registro=reg, ciclo=ativo)
+        ManutencaoRealizadaCoating.objects.create(registro=reg, ciclo=inativo)
+        with CaptureQueriesContext(connection) as ctx:
+            hist = _simular_historico_coating(self.maquina, [ativo])
+        sql = _consultas_historico(ctx)[0]["sql"]
+        self.assertIn("ciclo_id", sql.split("WHERE", 1)[1])  # filtra pelos ciclos ativos
+        self.assertNotIn("laboratorio_ciclomanutencaocoating", sql)  # sem join com colunas do ciclo
+        self.assertEqual(hist["registro_status"][reg.id][ativo.id]["status"], "OK")
+        self.assertNotIn(inativo.id, hist["registro_status"][reg.id])

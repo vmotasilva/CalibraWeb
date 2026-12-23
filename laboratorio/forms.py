@@ -88,7 +88,7 @@ class OcorrenciaLaboratorioForm(forms.ModelForm):
         self.fields["data_encerramento"].required = False
         self.fields["responsavel"].queryset = get_user_model().objects.order_by("first_name", "username")
         self.fields["categoria"].queryset = CategoriaLaboratorio.objects.order_by("nome")
-        self.fields["colaborador"].queryset = Colaborador.objects.order_by("nome_completo")
+        self.fields["colaborador"].queryset = Colaborador.objects.defer("foto").order_by("nome_completo")
         self.fields["maquina"].queryset = Maquina.objects.order_by("codigo", "fabricante", "numero_serie")
 
         if user and not self.instance.pk and not self.initial.get("responsavel"):
@@ -338,8 +338,8 @@ class RegistroCoatingForm(forms.ModelForm):
         equipe_preparacao = EquipeCoating.objects.filter(pode_preparar=True).values_list('colaborador_id', flat=True)
         equipe_montagem = EquipeCoating.objects.filter(pode_montar=True).values_list('colaborador_id', flat=True)
         
-        self.fields["preparacao"].queryset = Colaborador.objects.filter(id__in=equipe_preparacao).order_by("nome_completo")
-        self.fields["montagem"].queryset = Colaborador.objects.filter(id__in=equipe_montagem).order_by("nome_completo")
+        self.fields["preparacao"].queryset = Colaborador.objects.defer("foto").filter(id__in=equipe_preparacao).order_by("nome_completo")
+        self.fields["montagem"].queryset = Colaborador.objects.defer("foto").filter(id__in=equipe_montagem).order_by("nome_completo")
 
 class EquipeCoatingForm(forms.ModelForm):
     class Meta:
@@ -356,7 +356,7 @@ class EquipeCoatingForm(forms.ModelForm):
         # Mostra colaboradores que não estão na equipe (para inclusão)
         if not self.instance.pk:
             existentes = EquipeCoating.objects.values_list('colaborador_id', flat=True)
-            self.fields['colaborador'].queryset = Colaborador.objects.exclude(id__in=existentes).order_by("nome_completo")
+            self.fields['colaborador'].queryset = Colaborador.objects.defer("foto").exclude(id__in=existentes).order_by("nome_completo")
         else:
             self.fields['colaborador'].queryset = Colaborador.objects.filter(id=self.instance.colaborador_id)
 

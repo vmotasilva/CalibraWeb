@@ -1175,27 +1175,30 @@ def _simular_historico_coating(maquina, ciclos):
     # Busca todo o historico de lotes da maquina para simular os contadores
     lotes_historico = list(RegistroCoating.objects.filter(maquina=maquina).order_by('turno_coating__data', 'lote', 'id').values('id', 'lote', 'turno_coating__data', 'tratamento_id'))
     
-    # Contagens por subconsulta: dois Count() sobre relações 1-N no mesmo JOIN multiplicam as linhas
-    # (itens x respostas) e o banco devolvia/agrupava centenas de milhares de linhas por abertura da tela.
-    itens_do_ciclo = (
-        ItemChecklistCiclo.objects.filter(ciclo=OuterRef('ciclo_id')).order_by()
-        .values('ciclo').annotate(n=Count('id')).values('n')
-    )
+    # Só os ciclos ativos entram na simulação: manutenções de ciclos inativos/removidos não afetam nenhum status
+    # e eram lidas, com as colunas do ciclo em join, a cada recálculo do histórico (milhares de linhas por máquina).
+    ciclos_por_id = {c.id: c for c in ciclos}
+    # Contagem de itens vem dos ciclos já carregados (no painel o checklist vem em prefetch); só o total de itens
+    # feitos precisa de subconsulta (dois Count() sobre relações 1-N no mesmo JOIN multiplicariam as linhas).
+    itens_por_ciclo = {c.id: len(c.itens_checklist.all()) for c in ciclos}
     respostas_feitas = (
         RespostaChecklistManutencao.objects.filter(manutencao=OuterRef('pk'), feito=True).order_by()
         .values('manutencao').annotate(n=Count('id')).values('n')
     )
-    manutencoes = list(ManutencaoRealizadaCoating.objects.filter(registro__maquina=maquina).annotate(
-        total_itens=Coalesce(Subquery(itens_do_ciclo, output_field=IntegerField()), 0),
+    manutencoes = list(ManutencaoRealizadaCoating.objects.filter(
+        registro__maquina=maquina, ciclo_id__in=list(ciclos_por_id),
+    ).annotate(
         itens_feitos=Coalesce(Subquery(respostas_feitas, output_field=IntegerField()), 0),
-    ).values('registro_id', 'ciclo_id', 'total_itens', 'itens_feitos', 'ciclo__tipo', 'valor_aferido', 'ciclo__valor_minimo', 'ciclo__valor_maximo'))
-    
+    ).values('registro_id', 'ciclo_id', 'itens_feitos', 'valor_aferido'))
+
     manut_map = {}
     for m in manutencoes:
-        if m['ciclo__tipo'] == 'VERIFICACAO':
+        ciclo_m = ciclos_por_id[m['ciclo_id']]
+        total_itens = itens_por_ciclo[m['ciclo_id']]
+        if ciclo_m.tipo == 'VERIFICACAO':
             valor = m['valor_aferido']
-            vmin = m['ciclo__valor_minimo']
-            vmax = m['ciclo__valor_maximo']
+            vmin = ciclo_m.valor_minimo
+            vmax = ciclo_m.valor_maximo
             status_m = 'OK'
             if valor is not None:
                 if vmin is not None and valor < vmin:
@@ -1207,7 +1210,7 @@ def _simular_historico_coating(maquina, ciclos):
                 if vmin is not None or vmax is not None:
                     status_m = 'NOK'
         else:
-            status_m = 'PARCIAL' if m['total_itens'] > 0 and m['itens_feitos'] < m['total_itens'] else 'OK'
+            status_m = 'PARCIAL' if total_itens > 0 and m['itens_feitos'] < total_itens else 'OK'
         
         manut_map.setdefault(m['registro_id'], []).append((m['ciclo_id'], status_m))
         
