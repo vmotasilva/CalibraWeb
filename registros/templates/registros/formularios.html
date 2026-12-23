@@ -6,7 +6,7 @@
 {% block content %}
 {% load static %}
 <div class="container py-3">
-    <h4 class="mb-3"><i class="bi bi-files me-2 text-primary"></i>Importar formulários (FOR.071, FOR.134, FOR.135 e FOR.137)</h4>
+    <h4 class="mb-3"><i class="bi bi-files me-2 text-primary"></i>Importar formulários (RNC, Plano de Ação, Gestão de Mudança, Revisão Gerencial, A3 e MOC)</h4>
     <form method="post" enctype="multipart/form-data" class="card card-body shadow-sm mb-3" id="envio">
         {% csrf_token %}
         <p class="small text-muted mb-2">Pode escolher vários arquivos (até 4 MB cada, sem contar as fotos, que não são importadas e são retiradas antes do envio). Nada é gravado antes da confirmação.</p>

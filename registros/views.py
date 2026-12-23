@@ -233,7 +233,8 @@ def detalhe(request, pk):
         gerar.append(("FOR071", "Gerar RNC (FOR.071)"))
     formulario = FICHA_DO_TIPO.get(reg.tipo)
     if formulario in ativos:
-        gerar.append((formulario, f"Gerar {reg.get_tipo_display()} ({formulario.replace('FOR', 'FOR.')})"))
+        codigo = "LATAM-FR-QMS-19" if formulario == "MOC" else formulario.replace("FOR", "FOR.")
+        gerar.append((formulario, f"Gerar {reg.get_tipo_display()} ({codigo})"))
     if "FOR134" in ativos:
         gerar.append(("FOR134", "Gerar plano de ação (FOR.134)"))
     ficha_linhas = []
@@ -246,10 +247,11 @@ def detalhe(request, pk):
                 ficha_linhas.append((c.titulo, valor))
         if respostas := dados.get("checklist"):
             total = lambda r: sum(1 for v in respostas.values() if v["r"] == r)
-            ficha_linhas.append(("Checklists de EHS", f"{total('S')} Sim · {total('N')} Não · {total('NA')} N/A"))
+            ficha_linhas.append(("Checklists das áreas", f"{total('S')} Sim · {total('N')} Não · {total('NA')} N/A"))
     return render(request, "registros/detalhe.html", {
         "ficha": ficha_linhas,
         "tem_ficha": bool(formulario),
+        "causa_raiz_a3": reg.tipo == "A3",
         "registro": reg,
         "rnc": rnc,
         "poucas_ferramentas": reg.tipo == "RNC" and ferramentas < 2,
@@ -260,7 +262,7 @@ def detalhe(request, pk):
     })
 
 
-FICHA_DO_TIPO = {"GESTAO_MUDANCA": "FOR137", "REVISAO_GERENCIAL": "FOR135"}
+FICHA_DO_TIPO = {"GESTAO_MUDANCA": "FOR137", "REVISAO_GERENCIAL": "FOR135", "A3": "FOR114", "MOC": "MOC"}
 
 
 @login_required
@@ -270,7 +272,7 @@ def ficha(request, pk):
     reg = get_object_or_404(R.objects.select_related("unidade"), pk=pk, tipo__in=FICHA_DO_TIPO)
     formulario = FICHA_DO_TIPO[reg.tipo]
     checklist = []
-    if formulario == "FOR137":
+    if formulario in outros.COM_CHECKLIST:
         template = TemplateControle.objects.filter(ativo=True, formulario=formulario).first()
         if template:
             checklist = formularios.perguntas_do_template(template)
@@ -282,8 +284,8 @@ def ficha(request, pk):
     return render(request, "registros/ficha.html", {
         "registro": reg,
         "form": form,
-        "campos": [form[n] for n in form.fields if not (n.startswith("ck") and n[2:3].isdigit())],
-        "sem_template": formulario == "FOR137" and not checklist,
+        "grupos": form.grupos(),
+        "sem_template": formulario in outros.COM_CHECKLIST and not checklist,
     })
 
 
@@ -291,7 +293,7 @@ def ficha(request, pk):
 def tratativa(request, pk):
     if (r := _negado(request, "registros:tratativa")):
         return r
-    reg = get_object_or_404(R, pk=pk, tipo="RNC")
+    reg = get_object_or_404(R, pk=pk, tipo__in=["RNC", "A3"])
     detalhe_ = getattr(reg, "rnc", None) or DetalheRNC(registro=reg)
     form = TratativaForm(request.POST or None, instance=detalhe_)
     if request.method == "POST" and form.is_valid():
@@ -352,7 +354,9 @@ def gerar_formulario(request, pk, formulario):
         return r
     reg = get_object_or_404(R.objects.select_related("unidade"), pk=pk)
     template = TemplateControle.objects.filter(ativo=True, formulario=formulario).first()
-    if template is None or formulario == "FOR164" or (formulario == "FOR071" and reg.tipo != "RNC"):
+    do_outro_tipo = (formulario == "FOR071" and reg.tipo != "RNC") or (
+        formulario in outros.FICHAS and FICHA_DO_TIPO.get(reg.tipo) != formulario)
+    if template is None or formulario == "FOR164" or do_outro_tipo:
         messages.error(request, "Não há template para este formulário.")
         return redirect("registros:detalhe", pk=pk)
     try:
@@ -369,7 +373,7 @@ def gerar_formulario(request, pk, formulario):
 
 @login_required
 def importar_formularios(request):
-    """Envio de FOR.071/FOR.134 (um ou vários) e fila de prévias pendentes."""
+    """Envio de formulários preenchidos (um ou vários) e fila de prévias pendentes."""
     if (r := _negado(request, "registros:formularios")):
         return r
     pendentes = ImportacaoRegistro.objects.filter(

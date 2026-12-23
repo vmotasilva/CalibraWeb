@@ -6,20 +6,11 @@ linha de baixo, nos títulos de seção). O que não existe em RegistroQualidade
 import hashlib
 import re
 from datetime import date, datetime
-from typing import NamedTuple
 
+from registros import a3, moc
+from registros.campos import Campo
 from registros.importacao import _data, _texto, norm
 from registros.models import ComplementoAcao, DetalheFormulario
-
-
-class Campo(NamedTuple):
-    chave: str
-    rotulos: tuple
-    titulo: str
-    tipo: str = "area"  # texto, area, data, marca
-    vez: int = 0  # qual ocorrência do rótulo
-    onde: str = "lado"  # lado, abaixo, linha (tabela de responsáveis: nome ao lado, data na coluna G)
-    opcoes: tuple = ()
 
 
 def C(chave, rotulos, titulo, *a, **kw):
@@ -102,13 +93,20 @@ CAMPOS_ITEM = [
 ]
 LINHA_DATA = {"ehs_nome": "ehs_data", "projeto_nome": "projeto_data", "unidade_nome": "unidade_data"}
 ROTULOS = {c.chave: c.titulo for lista in (*CAMPOS.values(), CAMPOS_ITEM) for c in lista}
+ROTULOS.update({c.chave: c.titulo for c in (*a3.CAMPOS, *moc.CAMPOS)})
 ROTULOS.update({"ehs_data": "EHS / TST: data", "projeto_data": "Responsável pelo projeto: data",
-                "unidade_data": "Responsável pela unidade: data", "checklist": "Checklists de EHS"})
+                "unidade_data": "Responsável pela unidade: data", "checklist": "Checklists das áreas"})
+EXTRAS = {"FOR114": a3, "MOC": moc}
+DO_REGISTRO_COMPARADOS = {"FOR114": ("descricao",), "MOC": ("descricao", "data_fechamento")}
+COM_CHECKLIST = ("FOR137", "MOC")
+FICHAS = (*CAMPOS, *EXTRAS)
 RESPOSTAS = (("S", "E", "Sim"), ("N", "F", "Não"), ("NA", "G", "N/A"))
 
 
 def campos_da_ficha(formulario):
     """Campos editáveis na tela, na ordem do formulário."""
+    if formulario in EXTRAS:
+        return list(EXTRAS[formulario].CAMPOS)
     saida = []
     for c in CAMPOS[formulario]:
         if c.chave in DO_REGISTRO:

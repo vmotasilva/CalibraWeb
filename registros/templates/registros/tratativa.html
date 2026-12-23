@@ -5,7 +5,7 @@
 
 {% block content %}
 <div class="container py-3" style="max-width: 960px;">
-    <h4 class="mb-3">Tratativa da {{ registro.numero }}</h4>
+    <h4 class="mb-3">{% if registro.tipo == "A3" %}Causa raiz do{% else %}Tratativa da{% endif %} {{ registro.numero }}</h4>
     <form method="post">
         {% csrf_token %}
         <div class="card card-body mb-3"><div class="row g-3">

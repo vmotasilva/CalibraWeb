@@ -1,4 +1,4 @@
-"""Leitura e geração dos formulários FOR.071, FOR.134, FOR.135 e FOR.137 (campos destes dois em outros.py).
+"""Leitura e geração dos formulários FOR.071, FOR.134, FOR.135, FOR.137 (outros.py), A3 (a3.py) e MOC (moc.py).
 
 A leitura usa openpyxl; a geração escreve direto no XML do template (mesma base do FOR.092), preservando
 formatação, imagens, listas e fórmulas. Os campos são localizados pelos rótulos do próprio formulário.
@@ -12,8 +12,9 @@ from openpyxl import load_workbook
 from openpyxl.styles.numbers import is_date_format
 from openpyxl.utils import get_column_letter
 
-from procedures.services.controle_treinamento_service import ErroPlanilha, Planilha, col_para_num, serial_data
-from registros import numeracao, outros, plano
+from procedures.services.controle_treinamento_service import ErroPlanilha, Logico, Planilha, col_para_num, serial_data
+from registros import a3, moc, numeracao, outros, plano
+from registros.campos import _MARCA, marcados as _marcados, marcar
 from registros.importacao import ErroImportacao, _data, _texto, norm
 from registros.models import DetalheRNC, RegistroQualidade as R
 
@@ -25,7 +26,7 @@ CABECALHOS = [
     ("classificacao", "classificacao"), ("situacao da mudanca", "momento"), ("status", "status"),
     ("priorida", "prioridade"), ("quem", "quem"), ("comentarios", "comentarios"), ("acao eficaz", "eficaz"),
 ]
-TIPO_DO_FORM = {"FOR071": "RNC", "FOR137": "GESTAO_MUDANCA", "FOR135": "REVISAO_GERENCIAL"}
+TIPO_DO_FORM = {"FOR071": "RNC", "FOR137": "GESTAO_MUDANCA", "FOR135": "REVISAO_GERENCIAL", "FOR114": "A3", "MOC": "MOC"}
 # campo -> (início do rótulo, coluna do valor)
 ROTULOS_RNC = {
     "unidade": ("unidade", "C"), "numero": ("no da rnc", "C"), "data_abertura": ("data da abertura", "G"),
@@ -58,7 +59,6 @@ PARTICIPANTES = [f"{c}{n}" for c in ("C", "K", "S") for n in range(4, 11)]
 IDEIAS = [f"C{n}" for n in range(14, 44)]
 # rótulo do formulário -> origem do FOR.164
 ORIGEM_DO_FORM = {"Testes de Qualidade": "Qualidade"}
-_MARCA = re.compile(r"\(([^()]*)\)(\s*)([^()]*)")
 
 
 def rotulo(campo):
@@ -112,6 +112,10 @@ def colunas_do_plano(ws):
 
 
 def reconhecer(wb):
+    if a3.reconhece(wb):
+        return "FOR114"
+    if moc.reconhece(wb):
+        return "MOC"
     formulario, _ = outros.aba_principal(wb)
     if formulario:
         return formulario
@@ -120,7 +124,7 @@ def reconhecer(wb):
         return "FOR071"
     if plano_ws is not None:
         return "FOR134"
-    raise ErroImportacao("Formulário não reconhecido: envie um FOR.071, FOR.134, FOR.135 ou FOR.137.")
+    raise ErroImportacao("Formulário não reconhecido: envie um FOR.071, FOR.134, FOR.135, FOR.137, FOR.114 (A3) ou MOC.")
 
 
 def _celulas_rnc(ws):
@@ -137,21 +141,8 @@ def _celulas_rnc(ws):
     return achados
 
 
-def _marcados(texto):
-    return [m[2].strip() for m in _MARCA.findall(texto or "") if "x" in m[0].lower()]
-
-
 def _marcar(texto, rotulos):
-    alvo = {norm(r) for r in rotulos}
-
-    def troca(m):
-        dentro = m.group(1)
-        meio = len(dentro) // 2
-        vazio = " " * max(len(dentro), 1)
-        novo = vazio[:meio] + "X" + vazio[meio + 1:] if norm(m.group(3)) in alvo else vazio
-        return f"({novo}){m.group(2)}{m.group(3)}"
-
-    return _MARCA.sub(troca, texto or "")
+    return marcar(texto, rotulos, norm)
 
 
 def _juntar(ws, refs):
@@ -225,6 +216,8 @@ def _ler_plano(ws, avisos):
 
 def numero_do_texto(texto, prefixo="PA"):
     """Número de registro contido num texto (nome do arquivo ou célula), ou ""."""
+    if m := re.search(r"\b([A-Z]{3})[\s\-_]+A3[\s\-_]+(\d{1,4})[\s\-_./]+((?:19|20)\d\d)", str(texto or ""), re.I):
+        return numeracao.formatar("A3", m.group(1).upper(), int(m.group(2)), int(m.group(3)))
     m = re.search(r"(RNC|PA|GM|MOC|RG|A3|8D)?[\s\-_]*([A-Z]{3})[\s\-_.]+(\d{1,4})[\s\-_./]+((?:19|20)\d\d)", str(texto or ""), re.I)
     if not m:
         return ""
@@ -237,7 +230,17 @@ def ler(dados: bytes, nome_arquivo: str):
     ws_rnc, ws_plano = _abas(wb)
     avisos, campos = [], {}
     prefixo = numeracao.PREFIXO_DO_TIPO.get(TIPO_DO_FORM.get(formulario), "PA")
-    if formulario in outros.CAMPOS:
+    acoes = None
+    rotulos_status = [*plano.SITUACAO_ROTULO.values(), plano.COMPLETA, plano.CANCELADA]
+    if formulario == "FOR114":
+        campos, numero = a3.ler(wb, avisos)
+        numero_interno = numero_do_texto(numero, prefixo)
+        acoes = a3.ler_plano(wb, avisos, rotulos_status)
+    elif formulario == "MOC":
+        campos, numero = moc.ler(wb, avisos, outros.chave_pergunta)
+        numero_interno = numero_do_texto(numero, prefixo)
+        acoes = moc.ler_plano(wb, avisos, rotulos_status)
+    elif formulario in outros.CAMPOS:
         _, ws = outros.aba_principal(wb)
         campos = outros.ler_campos(ws, formulario, avisos, _marcados)
         numero_interno = numero_do_texto(campos.pop("numero", ""), prefixo)
@@ -265,12 +268,19 @@ def ler(dados: bytes, nome_arquivo: str):
     else:
         numero_interno = numero_do_texto(ws_plano["D5"].value)
     numero_arquivo = numero_do_texto(nome_arquivo, prefixo)
+    if acoes is None:
+        acoes = _ler_plano(ws_plano, avisos) if ws_plano is not None else []
+    else:
+        for item in acoes:
+            for campo in plano.CAMPOS:
+                item.setdefault(campo, "")
+            item["id"] = int(float(item["id"])) if re.fullmatch(r"\d+(\.0)?", item["id"]) else 0
     return {
         "formulario": formulario,
         "numero_interno": numero_interno,
         "numero_arquivo": numero_arquivo,
         "campos": campos,
-        "acoes": _ler_plano(ws_plano, avisos) if ws_plano is not None else [],
+        "acoes": acoes,
         "area": _texto(ws_plano["D3"].value) if ws_plano is not None else "",
         "avisos": avisos,
     }
@@ -278,7 +288,12 @@ def ler(dados: bytes, nome_arquivo: str):
 
 def perguntas_do_template(template):
     dados = base64.b64decode(template.arquivo_base64 or "")
-    return outros.perguntas(_abrir(dados)) if dados else []
+    if not dados:
+        return []
+    wb = _abrir(dados)
+    if template.formulario == "MOC":
+        return moc.perguntas(wb, outros.chave_pergunta)
+    return outros.perguntas(wb)
 
 
 def validar_template(formulario, dados: bytes):
@@ -326,9 +341,8 @@ def _escrever(pl, aba, celulas):
         pl.escrever_aba(aba, 1, [], linhas, {})
 
 
-def _formatar_datas(pl, ws, refs):
-    """Aplica formato de data onde o formulário deixou a célula como "Geral" (ex.: Data da Abertura)."""
-    refs = [r for r in refs if not is_date_format(ws[r].number_format)]
+def _restilizar(pl, ws, refs, ajustar):
+    """Troca o estilo das células por uma cópia ajustada (`ajustar` recebe e devolve o XML do estilo)."""
     if not refs:
         return
     estilos = pl.partes["xl/styles.xml"].decode("utf-8")
@@ -344,10 +358,7 @@ def _formatar_datas(pl, ws, refs):
             continue
         atual = int(cel.group(1) or 0)
         if atual not in por_estilo:
-            xf = xfs[atual]
-            abertura = re.match(r"<[^>]*?(?=/?>)", xf).group(0)
-            limpa = re.sub(r'\s(?:numFmtId|applyNumberFormat)="[^"]*"', "", abertura)
-            novos.append(limpa + ' numFmtId="14" applyNumberFormat="1"' + xf[len(abertura):])
+            novos.append(ajustar(xfs[atual], p))
             por_estilo[atual] = len(xfs) + len(novos) - 1
         inicio = cel.group(0).split(" s=")[0]
         xml = xml[: cel.start()] + f'{inicio} s="{por_estilo[atual]}"' + xml[cel.end():]
@@ -358,6 +369,51 @@ def _formatar_datas(pl, ws, refs):
     estilos = estilos[: bloco.start()] + f'<{p}cellXfs count="{total}">{corpo}</{p}cellXfs>' + estilos[bloco.end():]
     pl.partes["xl/styles.xml"] = estilos.encode("utf-8")
     pl._txt[pl.aba(aba)["parte"]] = xml
+
+
+def _estilo_de_data(xf, p):
+    abertura = re.match(r"<[^>]*?(?=/?>)", xf).group(0)
+    limpa = re.sub(r'\s(?:numFmtId|applyNumberFormat)="[^"]*"', "", abertura)
+    return limpa + ' numFmtId="14" applyNumberFormat="1"' + xf[len(abertura):]
+
+
+def _estilo_com_quebra(xf, p):
+    abertura = re.match(r"<[^>]*?(?=/?>)", xf).group(0)
+    resto = xf[len(abertura):]
+    alinhamento = re.search(r"<%salignment\b[^>]*?/>" % p, resto)
+    atributos = re.sub(r'\swrapText="[^"]*"', "", alinhamento.group(0)[len(p) + 10:-2]) if alinhamento else ' vertical="top"'
+    novo = f'<{p}alignment{atributos.rstrip()} wrapText="1"/>'
+    abertura = re.sub(r'\sapplyAlignment="[^"]*"', "", abertura) + ' applyAlignment="1"'
+    if alinhamento:
+        return abertura + resto.replace(alinhamento.group(0), novo)
+    if resto == "/>":
+        return f"{abertura}>{novo}</{p}xf>"
+    return abertura + ">" + novo + resto[1:]
+
+
+def _formatar_datas(pl, ws, refs):
+    """Aplica formato de data onde o formulário deixou a célula como "Geral" (ex.: Data da Abertura)."""
+    _restilizar(pl, ws, [r for r in refs if not is_date_format(ws[r].number_format)], _estilo_de_data)
+
+
+def _mesclar(pl, ws, faixas):
+    """Mescla faixas que o formulário em branco deixou soltas (o texto centralizado ficaria cortado)."""
+    usadas = {c for f in ws.merged_cells.ranges for linha in ws[f.coord] for c in (x.coordinate for x in linha)}
+    novas = [f for f in faixas if not any(x.coordinate in usadas for linha in ws[f] for x in linha)]
+    if not novas:
+        return
+    xml = pl.xml_aba(ws.title)
+    p = pl.prefixo(xml)
+    itens = "".join(f'<{p}mergeCell ref="{f}"/>' for f in novas)
+    bloco = re.search(r"<%smergeCells\b[^>]*>(.*?)</%smergeCells>" % (p, p), xml, re.S)
+    if bloco:
+        corpo = bloco.group(1) + itens
+        total = corpo.count("mergeCell ")
+        xml = xml[: bloco.start()] + f'<{p}mergeCells count="{total}">{corpo}</{p}mergeCells>' + xml[bloco.end():]
+    else:
+        fim = xml.index(f"</{p}sheetData>") + len(f"</{p}sheetData>")
+        xml = xml[:fim] + f'<{p}mergeCells count="{len(novas)}">{itens}</{p}mergeCells>' + xml[fim:]
+    pl._txt[pl.aba(ws.title)["parte"]] = xml
 
 
 def _altura_das_linhas(pl, ws, linhas, larguras):
@@ -462,6 +518,56 @@ def _gerar_ficha(pl, wb, formulario, registro):
         _escrever(pl, aba, celulas)
 
 
+def _escrever_abas(pl, wb, por_aba):
+    """Como _escrever, para várias abas; datas viram número de série com formato de data."""
+    for aba, celulas in por_aba.items():
+        datas = [ref for ref, v in celulas.items() if isinstance(v, date)]
+        _escrever(pl, aba, {ref: serial_data(v) if isinstance(v, date) else v for ref, v in celulas.items()})
+        _formatar_datas(pl, wb[aba], datas)
+
+
+def _escrever_plano_fixo(pl, wb, registro, modulo, aba):
+    """Plano do A3 e do MOC: linhas fixas dentro do formulário."""
+    acoes = plano.acoes_do_registro(registro)
+    vagas = modulo.ULTIMA - modulo.PRIMEIRA + 1
+    if len(acoes) > vagas:
+        raise ErroPlanilha(f"O formulário tem {vagas} linhas de plano e o registro tem {len(acoes)} ações.")
+    celulas, linhas = {}, {}
+    for i, n in enumerate(range(modulo.PRIMEIRA, modulo.ULTIMA + 1)):
+        acao, comp = acoes[i] if i < len(acoes) else (None, None)
+        valores = plano.valores(acao, comp) if acao else {}
+        linha = a3.linha_do_plano(valores, Logico) if modulo is a3 else moc.linha_do_plano(valores)
+        linha[modulo.COLUNA_ID] = acao.pk if acao else ""
+        celulas.update({f"{col}{n}": v for col, v in linha.items()})
+        if acao:
+            linhas[n] = linha
+    _escrever_abas(pl, wb, {aba: celulas})
+    colunas = modulo.COLUNAS
+    if modulo is moc:
+        _restilizar(pl, wb[aba], [f"{col}{n}" for n in linhas for col in colunas.values() if col != "F"],
+                    _estilo_com_quebra)
+    cabem = (("descricao", 45), ("comentarios", 25)) if modulo is a3 else (("descricao", 22), ("como", 22), ("problema", 22))
+    _altura_das_linhas(pl, wb[aba], linhas, {colunas[c]: n for c, n in cabem})
+    _coluna_oculta(pl, aba, modulo.COLUNA_ID)
+
+
+def _ajustar_textos_do_a3(pl, ws):
+    """Os quadros de texto do A3 herdam a fonte de título do formulário em branco: usa a dos dados, com quebra."""
+    estilos = pl.partes["xl/styles.xml"].decode("utf-8")
+    cel = re.search(r'<(?:\w+:)?c r="E5"(?: s="(\d+)")?', pl.xml_aba(ws.title))
+    bloco = re.search(r"<((?:\w+:)?)cellXfs\b[^>]*>(.*?)</\1cellXfs>", estilos, re.S)
+    p = bloco.group(1)
+    xfs = re.findall(r"<%sxf\b[^>]*?/>|<%sxf\b[^>]*?>.*?</%sxf>" % (p, p, p), bloco.group(2), re.S)
+    fonte = re.search(r'\sfontId="\d+"', xfs[int(cel.group(1) or 0)]) if cel else None
+
+    def ajustar(xf, prefixo):
+        if fonte:
+            xf = re.sub(r'\sfontId="\d+"', fonte.group(0), xf, count=1)
+        return _estilo_com_quebra(xf, prefixo)
+
+    _restilizar(pl, ws, ["B8", "F11", "B19", "B32", "F44"], ajustar)
+
+
 def gerar(template, registro) -> bytes:
     dados = base64.b64decode(template.arquivo_base64 or "")
     if not dados:
@@ -469,6 +575,20 @@ def gerar(template, registro) -> bytes:
     wb = _abrir(dados)
     ws_rnc, ws_plano = _abas(wb)
     pl = Planilha(dados)
+    if template.formulario == "FOR114":
+        ferramentas = getattr(registro, "rnc", None) or DetalheRNC(registro=registro)
+        _escrever_abas(pl, wb, a3.preencher(wb, registro, outros.ficha_do(registro).dados, ferramentas))
+        _escrever_plano_fixo(pl, wb, registro, a3, a3.ABA)
+        _ajustar_textos_do_a3(pl, wb[a3.ABA])
+        return pl.salvar()
+    if template.formulario == "MOC":
+        _escrever_abas(pl, wb, moc.preencher(wb, registro, outros.ficha_do(registro).dados, outros.chave_pergunta))
+        _mesclar(pl, wb["Abertura"], [f"E{n}:K{n}" for n in range(22, 47, 2)])
+        if "Aprovação" in wb.sheetnames:
+            _restilizar(pl, wb["Aprovação"], ["B68"], _estilo_com_quebra)
+        if moc.ABA_PLANO in wb.sheetnames:
+            _escrever_plano_fixo(pl, wb, registro, moc, moc.ABA_PLANO)
+        return pl.salvar()
     if template.formulario in outros.CAMPOS:
         _gerar_ficha(pl, wb, template.formulario, registro)
     elif template.formulario == "FOR071":
