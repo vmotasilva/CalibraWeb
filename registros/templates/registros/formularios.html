@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block title %}Importar RNC e Plano de Ação - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container py-3">
+    <h4 class="mb-3"><i class="bi bi-files me-2 text-primary"></i>Importar RNC (FOR.071) e Plano de Ação (FOR.134)</h4>
+    <form method="post" enctype="multipart/form-data" class="card card-body shadow-sm mb-3" id="envio">
+        {% csrf_token %}
+        <p class="small text-muted mb-2">Pode escolher vários arquivos (até 4 MB cada). Nada é gravado antes da confirmação. Fotos e imagens dos arquivos não são importadas.</p>
+        <input type="file" name="arquivo" accept=".xlsx" multiple class="form-control form-control-sm mb-2" required>
+        <div class="d-flex justify-content-between align-items-center">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:lista' %}">Voltar</a>
+            <span class="small text-muted" id="andamento"></span>
+            <button class="btn btn-sm btn-primary">Ler arquivos</button>
+        </div>
+        <ul class="small text-danger mt-2 mb-0" id="falhas"></ul>
+    </form>
+
+    {% if fila %}
+    <form method="post" class="d-flex gap-2 mb-2">
+        {% csrf_token %}
+        <button class="btn btn-sm btn-success" name="acao" value="confirmar_simples">Gravar todos os que não precisam de revisão</button>
+        <span class="small text-muted align-self-center">Registros novos são sempre gravados um a um.</span>
+        <button class="btn btn-sm btn-outline-success" name="acao" value="confirmar_mantendo" title="Onde o arquivo difere do Calibra, fica o valor do Calibra">Gravar todos mantendo o Calibra nos conflitos</button>
+        <button class="btn btn-sm btn-outline-danger" name="acao" value="descartar">Descartar pendentes</button>
+    </form>
+    <div class="table-responsive">
+        <table class="table table-sm small align-middle">
+            <thead class="table-light"><tr><th>Arquivo</th><th>Registro</th><th>Situação</th><th></th></tr></thead>
+            <tbody>
+                {% for f in fila %}
+                <tr>
+                    <td>{{ f.item.nome_arquivo }}</td>
+                    <td class="text-nowrap">{{ f.numero|default:"a definir" }}</td>
+                    <td>{% if f.revisar %}<span class="badge text-bg-warning">Revisar</span>{% else %}<span class="badge text-bg-success">Pronto</span>{% endif %}
+                        <span class="text-muted">{% if f.previa.novo %}registro novo · {% endif %}{{ f.previa.mudancas|length }} campo(s), {{ f.previa.acoes|length }} ação(ões)</span></td>
+                    <td><a class="btn btn-sm btn-outline-primary" href="{% url 'registros:previa_formulario' f.item.pk %}">Ver</a></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+<script>
+// Um arquivo por requisição: a hospedagem recusa envios acima de 4,5 MB.
+document.getElementById("envio").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    const form = this, arquivos = Array.from(form.arquivo.files), falhas = document.getElementById("falhas");
+    form.querySelector("button").disabled = true;
+    falhas.textContent = "";
+    for (let i = 0; i < arquivos.length; i++) {
+        document.getElementById("andamento").textContent = `Lendo ${i + 1} de ${arquivos.length}...`;
+        const dados = new FormData();
+        dados.append("csrfmiddlewaretoken", form.csrfmiddlewaretoken.value);
+        dados.append("arquivo", arquivos[i]);
+        let erro = "";
+        try {
+            const r = await fetch(location.href, {method: "POST", body: dados, headers: {"x-envio": "fila"}});
+            erro = (await r.json()).erro;
+        } catch (_) {
+            erro = `${arquivos[i].name}: falha no envio (arquivo grande demais?)`;
+        }
+        if (erro) {
+            const li = document.createElement("li");
+            li.textContent = erro;
+            falhas.appendChild(li);
+        }
+    }
+    if (!falhas.children.length) location.reload();
+    else document.getElementById("andamento").textContent = "Concluído com falhas. Recarregue a página para ver a fila.";
+});
+</script>
+{% endblock %}

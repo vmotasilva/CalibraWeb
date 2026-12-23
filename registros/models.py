@@ -48,6 +48,7 @@ class RegistroQualidade(models.Model):
     ordem = models.PositiveIntegerField("Linha no FOR.164", null=True, blank=True)
     # Valores na última troca com planilha (importação ou exportação): base para detectar conflitos.
     sincronia = models.JSONField(default=dict, blank=True)
+    sincronia_formulario = models.JSONField(default=dict, blank=True)
     criado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
     )
@@ -74,8 +75,76 @@ class RegistroQualidade(models.Model):
         return self.ATRASADO if self.atrasado else self.get_situacao_display()
 
 
+FORMULARIOS = [
+    ("FOR164", "FOR.164 - Controle Anual dos Registros"),
+    ("FOR071", "FOR.071 - Relatório de Não Conformidade (RNC)"),
+    ("FOR134", "FOR.134 - Plano de Ação"),
+]
+
+
+class DetalheRNC(models.Model):
+    """Campos do FOR.071 que não existem no controle anual."""
+
+    CLASSIFICACOES = [("CRITICO", "Crítico"), ("MAIOR", "Maior"), ("MENOR", "Menor"), ("MELHORIA", "Oportunidade de Melhoria")]
+    FREQUENCIAS = [("RARA", "Rara"), ("OCASIONAL", "Ocasional"), ("FREQUENTE", "Frequente")]
+    RISCOS = [("BAIXO", "Baixo"), ("MEDIO", "Médio"), ("ALTO", "Alto")]
+    DISPOSICOES = [("CONCESSAO", "Aprovar sob concessão"), ("REJEITAR", "Rejeitar"), ("CORRIGIR", "Corrigir")]
+    EFICACIAS = [("EFICAZ", "Eficaz"), ("NAO_EFICAZ", "Não eficaz")]
+
+    registro = models.OneToOneField(RegistroQualidade, on_delete=models.CASCADE, related_name="rnc")
+    classificacao = models.CharField("Classificação", max_length=10, blank=True, choices=CLASSIFICACOES)
+    requisito = models.TextField("Requerimento / requisito", blank=True)
+    evidencia = models.TextField("Evidência da não conformidade", blank=True)
+    frequencia = models.CharField("Frequência", max_length=10, blank=True, choices=FREQUENCIAS)
+    risco = models.CharField("Risco", max_length=10, blank=True, choices=RISCOS)
+    contencao = models.TextField("Ação de contenção", blank=True)
+    disposicao = models.CharField("Ação sobre a não conformidade", max_length=10, blank=True, choices=DISPOSICOES)
+    eficacia = models.CharField("Análise crítica da eficácia", max_length=10, blank=True, choices=EFICACIAS)
+    evidencia_implementacao = models.TextField("Evidência da implementação", blank=True)
+    ishikawa = models.JSONField(default=dict, blank=True)
+    porques = models.JSONField(default=list, blank=True)
+    brainstorming = models.JSONField(default=dict, blank=True)
+    # Exigências da ISO 13485 (8.5.2/8.5.3) que o FOR.071 não tem.
+    avaliacao_regulatoria = models.TextField("A ação não afeta requisitos regulatórios, segurança e desempenho?", blank=True)
+    eficacia_criterio = models.TextField("Critério de verificação da eficácia", blank=True)
+    eficacia_data = models.DateField("Data da verificação da eficácia", null=True, blank=True)
+    eficacia_responsavel = models.ForeignKey(
+        "rh.Colaborador", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+        verbose_name="Quem verificou a eficácia",
+    )
+
+    class Meta:
+        verbose_name = "Detalhe da RNC"
+        verbose_name_plural = "Detalhes de RNC"
+
+
+class ComplementoAcao(models.Model):
+    """Colunas do plano de ação dos formulários que a ação de ocorrência não tem."""
+
+    SITUACOES = [("PLANEJADA", "Planeada/Planejada"), ("ANDAMENTO", "En Curso/Andamento"), ("ATRASADA", "Retardo/Atrasada")]
+    CLASSIFICACOES = [("Preventiva", "Preventiva"), ("Corretiva", "Corretiva")]
+    EFICACIAS = [("Eficaz", "Eficaz"), ("Não Eficaz", "Não Eficaz"), ("Parcialmente Eficaz", "Parcialmente Eficaz")]
+
+    acao = models.OneToOneField("shared.AcaoOcorrencia", on_delete=models.CASCADE, related_name="complemento")
+    numero = models.PositiveIntegerField("Nº da ação", default=1)
+    entrada = models.CharField("Input", max_length=60, blank=True)
+    problema = models.TextField("Problema", blank=True)
+    lab = models.CharField("Lab", max_length=60, blank=True)
+    kpi = models.CharField("KPI", max_length=100, blank=True)
+    classificacao = models.CharField("Classificação", max_length=12, blank=True, choices=CLASSIFICACOES)
+    situacao = models.CharField("Andamento", max_length=10, default="PLANEJADA", choices=SITUACOES)
+    prioridade = models.CharField("Prioridade", max_length=1, blank=True, choices=[("S", "Sim"), ("N", "Não")])
+    quem = models.CharField("Quem", max_length=300, blank=True)
+    prazo_inicial = models.DateField("Primeiro prazo", null=True, blank=True)
+    comentarios = models.TextField("Comentários do plano", blank=True)
+    eficaz = models.CharField("Ação eficaz?", max_length=20, blank=True, choices=EFICACIAS)
+    sincronia = models.JSONField(default=dict, blank=True)
+
+
 class TemplateControle(models.Model):
-    """Arquivo do FOR.164 usado como base para gerar o controle atualizado."""
+    """Arquivo de formulário usado como base para gerar o controle, a RNC ou o plano de ação."""
+
+    formulario = models.CharField("Formulário", max_length=8, choices=FORMULARIOS, default="FOR164")
 
     codigo = models.CharField("Código e revisão", max_length=50, help_text="Ex.: FOR.164.R0")
     nome_arquivo = models.CharField(max_length=255, blank=True)
@@ -92,8 +161,8 @@ class TemplateControle(models.Model):
 
     class Meta:
         ordering = ["-enviado_em", "-id"]
-        verbose_name = "Template do controle de registros"
-        verbose_name_plural = "Templates do controle de registros"
+        verbose_name = "Template de formulário"
+        verbose_name_plural = "Templates de formulários"
 
     def __str__(self):
         return self.codigo
@@ -105,6 +174,7 @@ class ImportacaoRegistro(models.Model):
     PREVIA, APLICADA = "PREVIA", "APLICADA"
 
     nome_arquivo = models.CharField(max_length=255)
+    formulario = models.CharField(max_length=8, choices=FORMULARIOS, default="FOR164")
     situacao = models.CharField(max_length=10, default=PREVIA, choices=[(PREVIA, "Prévia"), (APLICADA, "Aplicada")])
     dados = models.JSONField(default=dict)
     resultado = models.JSONField(default=dict, blank=True)

@@ -66,7 +66,7 @@ def _texto(v):
 
 def _data(v):
     """(data ISO ou "", aviso)."""
-    if v in (None, ""):
+    if v is None or (isinstance(v, str) and not v.strip()):
         return "", ""
     if isinstance(v, datetime):
         return v.date().isoformat(), ""
