@@ -1,4 +1,4 @@
-"""Prévia e gravação dos formulários FOR.071 e FOR.134.
+"""Prévia e gravação dos formulários FOR.071, FOR.134, FOR.135 e FOR.137.
 
 Mesmas regras do FOR.164: célula vazia não apaga; o que já está no Calibra e difere do arquivo (sem ter vindo
 da última troca) é conflito e só muda se escolhido; ações do Calibra ausentes no arquivo são mantidas.
@@ -10,7 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from organization.models import Unidade
-from registros import formularios, numeracao, plano
+from registros import formularios, numeracao, outros, plano
 from registros.importacao import ErroImportacao, mapa_colaboradores, norm, vincular_responsaveis
 from registros.models import DetalheRNC, ImportacaoRegistro, RegistroQualidade as R
 from shared.ocorrencias import invalidar_counts
@@ -26,6 +26,8 @@ def _texto(valor):
 
 
 def legivel(valor):
+    if isinstance(valor, dict) and any(isinstance(v, dict) for v in valor.values()):
+        return f"{len(valor)} resposta(s)"
     if isinstance(valor, dict):
         return "; ".join(f"{v}" for v in valor.values() if v)
     if isinstance(valor, list):
@@ -33,7 +35,14 @@ def legivel(valor):
     return valor or ""
 
 
-def valores_atuais(registro):
+def valores_atuais(registro, formulario="FOR071"):
+    if formulario in outros.CAMPOS:
+        dados = outros.ficha_do(registro).dados
+        out = {c.chave: dados.get(c.chave, "") for c in outros.campos_da_ficha(formulario)}
+        out.update(unidade=registro.unidade.nome, data_abertura=registro.data_abertura.isoformat())
+        if formulario == "FOR137":
+            out["checklist"] = dados.get("checklist", {})
+        return out
     detalhe = getattr(registro, "rnc", None) or DetalheRNC()
     out = {}
     for campo in formularios.CAMPOS_REGISTRO:
@@ -54,9 +63,6 @@ def numero_sugerido(lido):
     interno, arquivo = lido["numero_interno"], lido["numero_arquivo"]
     if interno and arquivo and interno.split("-", 1)[1] != arquivo.split("-", 1)[1]:
         return ""
-    if lido["formulario"] == "FOR071":
-        return interno or arquivo
-    # No FOR.134 o prefixo "PA" é o padrão; o nome do arquivo pode omiti-lo.
     return interno or arquivo
 
 
@@ -97,8 +103,10 @@ def comparar(lido, numero):
     if not tipo:
         res["erro"] = "Prefixo do número não reconhecido."
         return res
-    if lido["formulario"] == "FOR071" and tipo != "RNC":
-        res["erro"] = "O FOR.071 só pode ser importado em um registro de RNC."
+    esperado = formularios.TIPO_DO_FORM.get(lido["formulario"])
+    if esperado and tipo != esperado:
+        codigo = lido["formulario"].replace("FOR", "FOR.")
+        res["erro"] = f"O {codigo} só pode ser importado em um registro de {dict(R.TIPOS)[esperado]}."
         return res
     reg = R.objects.filter(numero=numero).select_related("unidade").first()
     campos = lido["campos"]
@@ -107,10 +115,12 @@ def comparar(lido, numero):
         if not (campos.get("unidade") or Unidade.objects.filter(codigo__iexact=partes[1]).exists()):
             res["erro"] = "O registro não existe e o arquivo não identifica a unidade. Cadastre-o antes."
             return res
-    atual = valores_atuais(reg) if reg else {}
+    atual = valores_atuais(reg, lido["formulario"]) if reg else {}
     base = (reg.sincronia_formulario if reg else None) or {}
     for campo, novo in campos.items():
         antigo = atual.get(campo, "")
+        if campo == "checklist" and novo:
+            novo = {**(antigo or {}), **novo}  # resposta ausente no arquivo não apaga a do Calibra
         if not _texto(novo) or _texto(novo) == _texto(antigo):
             continue
         if campo == "unidade" and (norm(novo) == norm(antigo) or reg):
@@ -202,12 +212,13 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
         reg = R(
             numero=numero, tipo=numeracao.PREFIXOS[numeracao.interpretar(numero)[0]], criado_por=user,
             unidade=_unidade_do_registro(numero, campos.get("unidade", "")),
-            descricao=campos.get("descricao") or (lido["acoes"][0]["problema"] if lido["acoes"] else "") or lido["area"] or numero,
+            descricao=campos.get("descricao") or campos.get("situacao_projetada") or campos.get("justificativa") or (lido["acoes"][0]["problema"] if lido["acoes"] else "") or lido["area"] or numero,
         )
         if campos.get("data_abertura"):
             reg.data_abertura = date.fromisoformat(campos["data_abertura"])
         reg.save()
     detalhe = getattr(reg, "rnc", None) or DetalheRNC(registro=reg)
+    ficha = outros.ficha_do(reg) if lido["formulario"] in outros.CAMPOS else None
     mudou_responsavel = False
     for m in previa["mudancas"]:
         campo = m["campo"]
@@ -216,13 +227,23 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
         valor = campos[campo]
         if campo == "unidade":
             continue
-        if campo in formularios.CAMPOS_REGISTRO:
+        if ficha is not None:
+            if campo == "data_abertura":
+                reg.data_abertura = date.fromisoformat(valor)
+            elif campo == "checklist":
+                ficha.dados["checklist"] = {**ficha.dados.get("checklist", {}), **valor}
+            else:
+                ficha.dados[campo] = valor
+        elif campo in formularios.CAMPOS_REGISTRO:
             setattr(reg, campo, date.fromisoformat(valor) if campo.startswith("data_") else valor)
             mudou_responsavel = mudou_responsavel or campo == "responsaveis_texto"
         else:
             setattr(detalhe, campo, valor)
     if lido["formulario"] == "FOR071":
         detalhe.save()
+    if ficha is not None:
+        ficha.save()
+    if lido["formulario"] != "FOR134":
         reg.sincronia_formulario = {**(reg.sincronia_formulario or {}), **{k: v for k, v in campos.items() if v}}
     reg.save()
     if mudou_responsavel:
@@ -260,8 +281,8 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
 
 def marcar_troca(registro, formulario):
     """Depois de gerar um formulário: o que saiu passa a ser a base para detectar conflitos."""
-    if formulario == "FOR071":
-        registro.sincronia_formulario = {k: v for k, v in valores_atuais(registro).items() if v}
+    if formulario != "FOR134":
+        registro.sincronia_formulario = {k: v for k, v in valores_atuais(registro, formulario).items() if v}
         registro.save(update_fields=["sincronia_formulario"])
     for a, c in plano.acoes_do_registro(registro):
         c.acao = a

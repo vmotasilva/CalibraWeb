@@ -11,6 +11,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Controle de Registros - fase 3: Gestão de Mudança e Revisão Gerencial)
+- Telas para preencher o **FOR.137** (com os 10 checklists de EHS) e o **FOR.135**, com geração dos formulários a partir dos templates.
+- **Importação** do FOR.137 (r05 e as planilhas antigas r04) e do FOR.135, com a mesma prévia dos demais.
+- O plano de ação passa a ter **Referência no checklist** e **Situação da mudança** (colunas do FOR.137).
+- Na importação, as fotos de arquivos grandes são retiradas no navegador antes do envio (elas não são importadas), o que resolve o limite de tamanho da hospedagem.
+
 ### ✨ Adicionado (Comentários na solicitação de cotação)
 - Nova seção **Comentários** no fim da tela da solicitação.
 - Digite **@** para citar um usuário: ele recebe um alerta no sino, que some quando abre a solicitação. Quem não tem acesso à solicitação não é avisado, e o autor é informado disso.

@@ -1,5 +1,7 @@
 import base64
 
+from datetime import date
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -10,8 +12,8 @@ from django.utils import timezone
 
 from organization.models import Unidade
 from procedures.services.controle_treinamento_service import ErroPlanilha
-from registros import exportacao, formularios, importacao, importacao_formularios as imp_form, numeracao, plano, servicos
-from registros.forms import AcaoForm, RegistroForm, TemplateForm, TratativaForm
+from registros import exportacao, formularios, importacao, importacao_formularios as imp_form, numeracao, outros, plano, servicos
+from registros.forms import AcaoForm, FichaForm, RegistroForm, TemplateForm, TratativaForm
 from registros.models import DetalheRNC, ImportacaoRegistro, RegistroQualidade as R, TemplateControle
 from shared.ocorrencias import invalidar_counts
 from shared.permissions import has_view_access
@@ -229,9 +231,25 @@ def detalhe(request, pk):
     gerar = []
     if "FOR071" in ativos and reg.tipo == "RNC":
         gerar.append(("FOR071", "Gerar RNC (FOR.071)"))
+    formulario = FICHA_DO_TIPO.get(reg.tipo)
+    if formulario in ativos:
+        gerar.append((formulario, f"Gerar {reg.get_tipo_display()} ({formulario.replace('FOR', 'FOR.')})"))
     if "FOR134" in ativos:
         gerar.append(("FOR134", "Gerar plano de ação (FOR.134)"))
+    ficha_linhas = []
+    if formulario:
+        dados = outros.ficha_do(reg).dados
+        for c in outros.campos_da_ficha(formulario):
+            if valor := dados.get(c.chave):
+                if c.tipo == "data":
+                    valor = date.fromisoformat(valor).strftime("%d/%m/%Y")
+                ficha_linhas.append((c.titulo, valor))
+        if respostas := dados.get("checklist"):
+            total = lambda r: sum(1 for v in respostas.values() if v["r"] == r)
+            ficha_linhas.append(("Checklists de EHS", f"{total('S')} Sim · {total('N')} Não · {total('NA')} N/A"))
     return render(request, "registros/detalhe.html", {
+        "ficha": ficha_linhas,
+        "tem_ficha": bool(formulario),
         "registro": reg,
         "rnc": rnc,
         "poucas_ferramentas": reg.tipo == "RNC" and ferramentas < 2,
@@ -239,6 +257,33 @@ def detalhe(request, pk):
         "gerar": gerar if has_view_access(request.user, "registros:exportar") else [],
         "pode_editar": has_view_access(request.user, "registros:editar"),
         "pode_importar": has_view_access(request.user, "registros:formularios"),
+    })
+
+
+FICHA_DO_TIPO = {"GESTAO_MUDANCA": "FOR137", "REVISAO_GERENCIAL": "FOR135"}
+
+
+@login_required
+def ficha(request, pk):
+    if (r := _negado(request, "registros:ficha")):
+        return r
+    reg = get_object_or_404(R.objects.select_related("unidade"), pk=pk, tipo__in=FICHA_DO_TIPO)
+    formulario = FICHA_DO_TIPO[reg.tipo]
+    checklist = []
+    if formulario == "FOR137":
+        template = TemplateControle.objects.filter(ativo=True, formulario=formulario).first()
+        if template:
+            checklist = formularios.perguntas_do_template(template)
+    form = FichaForm(request.POST or None, formulario=formulario, ficha=outros.ficha_do(reg), checklist=checklist)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Ficha salva.")
+        return redirect("registros:detalhe", pk=pk)
+    return render(request, "registros/ficha.html", {
+        "registro": reg,
+        "form": form,
+        "campos": [form[n] for n in form.fields if not (n.startswith("ck") and n[2:3].isdigit())],
+        "sem_template": formulario == "FOR137" and not checklist,
     })
 
 

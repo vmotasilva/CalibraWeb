@@ -10,11 +10,12 @@ from shared.ocorrencias import _invalidar_usuarios
 
 ORIGEM = "registro"
 CAMPOS = [
-    "numero", "entrada", "problema", "lab", "kpi", "descricao", "classificacao", "status", "prioridade", "quem",
+    "numero", "entrada", "referencia", "momento", "problema", "lab", "kpi", "descricao", "classificacao", "status", "prioridade", "quem",
     "prazo_inicial", "prazo", "comentarios", "eficaz",
 ]
 ROTULOS = {
-    "numero": "Nº da ação", "entrada": "Input", "problema": "Problema", "lab": "Lab", "kpi": "KPI",
+    "numero": "Nº da ação", "entrada": "Input", "referencia": "Referência", "momento": "Situação da mudança",
+    "problema": "Problema", "lab": "Lab", "kpi": "KPI",
     "descricao": "Descrição", "classificacao": "Classificação", "status": "Status", "prioridade": "Prioridade",
     "quem": "Quem", "prazo_inicial": "1º prazo", "prazo": "Prazo", "comentarios": "Comentários", "eficaz": "Ação eficaz?",
 }
@@ -60,7 +61,8 @@ def valores(acao, comp):
     iso = lambda d: d.isoformat() if d else ""
     quem = comp.quem or " / ".join(c.nome_completo for c in acao.responsaveis.all())
     return {
-        "numero": str(comp.numero), "entrada": comp.entrada, "problema": comp.problema, "lab": comp.lab,
+        "numero": str(comp.numero), "entrada": comp.entrada, "referencia": comp.referencia,
+        "momento": comp.momento, "problema": comp.problema, "lab": comp.lab,
         "kpi": comp.kpi, "descricao": acao.descricao.strip(), "classificacao": comp.classificacao,
         "status": status_rotulo(acao, comp), "prioridade": comp.prioridade, "quem": quem,
         "prazo_inicial": iso(comp.prazo_inicial or acao.prazo),
@@ -79,7 +81,7 @@ def gravar(registro, acao, comp, novos, user, colaboradores):
         acao = A(origem=ORIGEM, ocorrencia_id=registro.pk, criado_por=user)
         comp = comp or ComplementoAcao(numero=proximo_numero(registro))
     antes = set(acao.responsaveis.all()) if acao.pk else set()
-    for campo in ("entrada", "problema", "lab", "kpi", "classificacao", "prioridade", "comentarios", "eficaz", "quem"):
+    for campo in ("entrada", "referencia", "momento", "problema", "lab", "kpi", "classificacao", "prioridade", "comentarios", "eficaz", "quem"):
         if campo in novos:
             limite = ComplementoAcao._meta.get_field(campo).max_length
             setattr(comp, campo, novos[campo][:limite] if limite else novos[campo])
