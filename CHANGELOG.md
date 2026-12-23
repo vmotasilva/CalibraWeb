@@ -11,11 +11,16 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Comentários na solicitação de cotação)
+- Nova seção **Comentários** no fim da tela da solicitação.
+- Digite **@** para citar um usuário: ele recebe um alerta no sino, que some quando abre a solicitação. Quem não tem acesso à solicitação não é avisado, e o autor é informado disso.
+
 ### ✨ Adicionado (Controle de Registros - fase 2: RNC e Plano de Ação)
 - Tela do registro com a **tratativa da RNC** (classificação, risco, contenção, disposição, Ishikawa, 5 Porquês, Brainstorming, eficácia) e o **plano de ação**; aviso quando há menos de duas ferramentas de causa raiz. Quem verifica a eficácia não pode ser responsável por uma ação.
 - **Geração do FOR.071 e do FOR.134** a partir dos templates enviados.
 - **Importação do FOR.071 e do FOR.134**, vários arquivos de uma vez, com prévia: conflitos e número divergente são decididos pelo usuário; ações do Calibra nunca são apagadas. Fotos, imagens e o Gráfico de Pareto não são importados.
 - Os registros e suas ações aparecem na **Central de Ocorrências** (origem "Registros da Qualidade") e nos alertas dos responsáveis.
+
 
 ### ✨ Adicionado (Controle de Registros da Qualidade - FOR.164)
 - Nova tela em **Gestão → Qualidade → Controle de Registros** (`/registros/`): lista com filtros (tipo, status, unidade, ano, busca), cadastro e edição, numeração `TIPO-UNIDADE-NNN/AAAA` e link para o arquivo na nuvem.
