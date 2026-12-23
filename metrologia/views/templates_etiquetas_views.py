@@ -195,7 +195,7 @@ def export_etiquetas_excel_view(request):
     if inst_id and inst_id.isdigit():
         selected_ids = [int(inst_id)]
 
-    qs = Instrumento.objects.all().select_related('categoria', 'setor', 'responsavel').defer('responsavel__foto').prefetch_related('calibracoes')
+    qs = Instrumento.objects.all().select_related('categoria', 'setor', 'responsavel').prefetch_related('calibracoes')
 
     if selected_ids:
         qs = qs.filter(id__in=selected_ids)

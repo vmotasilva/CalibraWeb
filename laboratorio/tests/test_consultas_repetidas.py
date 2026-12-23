@@ -9,8 +9,6 @@ from organization.models import Setor
 from qms.views_helpers import get_colaborador_for_user
 from rh.models import Colaborador
 
-FOTO = "data:image/png;base64," + "A" * 2000
-
 
 class ConsultasSemFotoTests(TestCase):
     def setUp(self):
@@ -20,7 +18,7 @@ class ConsultasSemFotoTests(TestCase):
 
     def _colab(self, i):
         return Colaborador.objects.create(
-            nome_completo=f"Pessoa {i}", matricula=f"F{i}", setor=self.setor, cargo="Op", foto=FOTO,
+            nome_completo=f"Pessoa {i}", matricula=f"F{i}", setor=self.setor, cargo="Op",
         )
 
     def _colunas_foto(self, ctx):
@@ -46,4 +44,3 @@ class ConsultasSemFotoTests(TestCase):
             achado = get_colaborador_for_user(self.user)
         self.assertEqual(achado.id, colab.id)
         self.assertEqual(self._colunas_foto(ctx), [])
-        self.assertEqual(achado.foto, FOTO)  # carrega sob demanda quando alguém precisa

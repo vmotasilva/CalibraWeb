@@ -342,7 +342,7 @@ def modulo_metrologia_view(request):
     templates_etiquetas = TemplateEtiquetaInstrumento.objects.filter(ativo=True).defer('arquivo_base64').order_by('tipo_variacao', '-padrao', 'nome')
 
     from django.contrib.auth.models import User
-    usuarios_responsaveis = User.objects.filter(is_active=True).select_related('colaborador', 'colaborador__setor').defer('colaborador__foto').order_by('first_name', 'username')
+    usuarios_responsaveis = User.objects.filter(is_active=True).select_related('colaborador', 'colaborador__setor').order_by('first_name', 'username')
 
     ctx = {
         "instrumentos": instrumentos,
@@ -751,7 +751,7 @@ def detalhe_instrumento_view(request, instrumento_id):
         logger.error(f"Erro ao buscar solicitações de cotação para instrumento {instrumento_id}: {str(e)}")
 
     from django.contrib.auth.models import User
-    usuarios_responsaveis = User.objects.filter(is_active=True).select_related('colaborador', 'colaborador__setor').defer('colaborador__foto').order_by('first_name', 'username')
+    usuarios_responsaveis = User.objects.filter(is_active=True).select_related('colaborador', 'colaborador__setor').order_by('first_name', 'username')
 
     return render(
         request,
@@ -1815,7 +1815,7 @@ def relatorio_ocorrencias_view(request):
     setores_dados = list(ocorrencias_por_setor_map.values())
     setores_dados.sort(key=lambda s: (-s['abertas'], -s['total'], s['nome']))
 
-    usuarios_responsaveis = User.objects.filter(is_active=True).select_related('colaborador', 'colaborador__setor').defer('colaborador__foto').order_by('first_name', 'username')
+    usuarios_responsaveis = User.objects.filter(is_active=True).select_related('colaborador', 'colaborador__setor').order_by('first_name', 'username')
     todos_instrumentos = Instrumento.objects.filter(ativo=True).select_related('setor').order_by('tag')
 
     context = {
@@ -2145,7 +2145,6 @@ def get_metrologia_dashboard_data():
     instrumentos_qs = (
         Instrumento.objects.filter(ativo=True)
         .select_related('categoria', 'setor', 'responsavel')
-        .defer('responsavel__foto')  # o responsável (Colaborador) trazia a foto base64 em cada instrumento
         .prefetch_related(ocorrencias_abertas_prefetch, 'historicos')
     )
     
@@ -2408,7 +2407,7 @@ def get_metrologia_dashboard_data():
     }
     
     from django.contrib.auth.models import User
-    usuarios_responsaveis = list(User.objects.filter(is_active=True).select_related('colaborador', 'colaborador__setor').defer('colaborador__foto').order_by('first_name', 'username'))
+    usuarios_responsaveis = list(User.objects.filter(is_active=True).select_related('colaborador', 'colaborador__setor').order_by('first_name', 'username'))
 
     return {
         'kpis': kpis,

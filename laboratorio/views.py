@@ -365,7 +365,7 @@ def _filtrar_ocorrencias(request, params=None):
         "responsavel",
         "colaborador",
         "maquina",
-    ).defer("colaborador__foto")  # a foto (base64) não é exibida aqui
+    )
     filtros = {
         "q": (params.get("q") or "").strip(),
         "categoria": params.get("categoria") or "",

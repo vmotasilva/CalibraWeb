@@ -1,5 +1,3 @@
-import base64
-
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
@@ -9,8 +7,6 @@ from django.urls import reverse
 from organization.models import Setor
 from rh.models import Colaborador
 
-PIXEL = base64.b64encode(b"\x89PNG-conteudo-de-teste" * 80).decode()
-
 
 class OcorrenciaFormSemFotoTests(TestCase):
     def setUp(self):
@@ -18,7 +14,7 @@ class OcorrenciaFormSemFotoTests(TestCase):
         setor = Setor.objects.create(nome="Coating")
         for i in range(5):
             Colaborador.objects.create(
-                nome_completo=f"Pessoa {i}", matricula=f"OC{i}", setor=setor, foto=f"data:image/png;base64,{PIXEL}",
+                nome_completo=f"Pessoa {i}", matricula=f"OC{i}", setor=setor,
             )
 
     def test_formulario_lista_colaboradores_sem_ler_a_foto(self):
