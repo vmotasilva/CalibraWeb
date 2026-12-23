@@ -103,6 +103,16 @@ class NavigationPermission(models.Model):
             ("nav_compressor_acessar", "NAV: Compressor / Acessar Compressor"),
             ("nav_compressor_pdf", "NAV: Compressor / Comprimir PDF"),
 
+            # --- CONTROLE DE REGISTROS DA QUALIDADE ---
+            ("nav_mod_registros", "NAV: Módulo Controle de Registros"),
+            ("nav_registros_bloco", "NAV: Registros / Bloco Controle de Registros"),
+            ("nav_registros_lista", "NAV: Registros / Acessar Controle de Registros"),
+            ("nav_registros_novo", "NAV: Registros / Criar Registro"),
+            ("nav_registros_editar", "NAV: Registros / Editar Registro"),
+            ("nav_registros_exportar", "NAV: Registros / Gerar FOR.164"),
+            ("nav_registros_importar", "NAV: Registros / Importar FOR.164"),
+            ("nav_registros_templates", "NAV: Registros / Gerenciar Template do FOR.164"),
+
             # --- DIAGRAMAS E FLUXOGRAMAS ---
             ("nav_mod_diagramas", "NAV: Módulo Diagramas"),
             ("nav_diagramas_fluxos_bloco", "NAV: Diagramas / Bloco Fluxogramas (DOC.071)"),

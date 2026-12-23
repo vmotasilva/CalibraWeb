@@ -303,6 +303,59 @@ NAV_STRUCTURE = [
         ],
     },
     {
+        "key": "registros",
+        "nome": "Controle de Registros",
+        "cor": "primary",
+        "icone": "bi bi-journal-check",
+        "module_perm": "core.nav_mod_registros",
+        "blocos": [
+            {
+                "key": "registros",
+                "nome": "Controle de Registros (FOR.164)",
+                "grupo": "Qualidade",
+                "perm": "core.nav_registros_bloco",
+                "funcoes": [
+                    {
+                        "nome": "Acessar Controle de Registros",
+                        "view_name": "registros:lista",
+                        "perm": "core.nav_registros_lista",
+                        "descricao": "Lista, filtra e consulta os registros do FOR.164.",
+                    },
+                    {
+                        "nome": "Criar Registro",
+                        "view_name": "registros:novo",
+                        "perm": "core.nav_registros_novo",
+                        "descricao": "Abre um novo registro (RNC, Plano de Ação, Gestão de Mudança etc.).",
+                    },
+                    {
+                        "nome": "Editar Registro",
+                        "view_name": "registros:editar",
+                        "perm": "core.nav_registros_editar",
+                        "descricao": "Altera dados, status e datas de um registro.",
+                    },
+                    {
+                        "nome": "Gerar FOR.164",
+                        "view_name": "registros:exportar",
+                        "perm": "core.nav_registros_exportar",
+                        "descricao": "Baixa o controle atualizado no template vigente.",
+                    },
+                    {
+                        "nome": "Importar FOR.164",
+                        "view_name": ["registros:importar", "registros:previa"],
+                        "perm": "core.nav_registros_importar",
+                        "descricao": "Envia a planilha, confere a prévia e grava as mudanças.",
+                    },
+                    {
+                        "nome": "Gerenciar Template do FOR.164",
+                        "view_name": "registros:templates",
+                        "perm": "core.nav_registros_templates",
+                        "descricao": "Envia a revisão do formulário usada na geração.",
+                    },
+                ],
+            },
+        ],
+    },
+    {
         "key": "diagramas",
         "nome": "Diagramas",
         "cor": "dark",
@@ -2092,7 +2145,7 @@ NAV_GROUP_PERMS = {
 # Seções do módulo de exibição "Gestão" e módulos inteiros exibidos dentro dele.
 GESTAO_SECOES = ("Ferramentas Auxiliares", "KPI", "Processos", "Qualidade")
 # Módulos cujos blocos (campo "grupo") aparecem dentro de uma seção de Gestão.
-GESTAO_MODULOS_COM_SECAO = ("laboratorio", "kpi", "pcp", "perdas", "decide")
+GESTAO_MODULOS_COM_SECAO = ("laboratorio", "kpi", "pcp", "perdas", "decide", "registros")
 GESTAO_MODULES = {"boards": "Ferramentas Auxiliares", "diagramas": "Ferramentas Auxiliares", "agenda": "Ferramentas Auxiliares", "compressor": "Ferramentas Auxiliares"}
 
 

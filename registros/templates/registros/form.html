@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}{% if registro.pk %}{{ registro.numero }}{% else %}Novo registro{% endif %} - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container py-3" style="max-width: 900px;">
+    <h4 class="mb-3">{% if registro.pk %}{{ registro.numero }}{% else %}Novo registro{% endif %}</h4>
+    <form method="post" class="card shadow-sm">
+        {% csrf_token %}
+        <div class="card-body">
+            {% if form.non_field_errors %}<div class="alert alert-danger small">{{ form.non_field_errors }}</div>{% endif %}
+            <div class="row g-3">
+                {% for campo in form %}
+                <div class="{% if campo.name in 'descricao causa_raiz observacao link responsaveis' %}col-12{% else %}col-md-4{% endif %}">
+                    <label class="form-label small fw-bold mb-1" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+                    {{ campo }}
+                    {% if campo.help_text %}<div class="form-text">{{ campo.help_text }}</div>{% endif %}
+                    {% for erro in campo.errors %}<div class="text-danger small">{{ erro }}</div>{% endfor %}
+                </div>
+                {% endfor %}
+            </div>
+            <datalist id="origens">{% for o in origens %}<option value="{{ o }}">{% endfor %}</datalist>
+        </div>
+        <div class="card-footer d-flex justify-content-between">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:lista' %}">Voltar</a>
+            <button class="btn btn-sm btn-primary">Salvar</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

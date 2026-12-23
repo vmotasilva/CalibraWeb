@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block title %}Controle de Registros - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h4 class="mb-0"><i class="bi bi-journal-check me-2 text-primary"></i>Controle de Registros (FOR.164)</h4>
+        <div class="d-flex flex-wrap gap-2">
+            {% if pode_novo %}<a class="btn btn-sm btn-primary" href="{% url 'registros:novo' %}"><i class="bi bi-plus-lg"></i> Novo registro</a>{% endif %}
+            {% if pode_exportar %}<a class="btn btn-sm btn-success" href="{% url 'registros:exportar' %}?{{ filtros }}"><i class="bi bi-file-earmark-excel"></i> Gerar FOR.164</a>{% endif %}
+            {% if pode_importar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:importar' %}"><i class="bi bi-upload"></i> Importar</a>{% endif %}
+            {% if pode_templates %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:templates' %}"><i class="bi bi-file-earmark-code"></i> Template</a>{% endif %}
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mb-3 small">
+        <span class="badge text-bg-secondary">Total: {{ resumo.total }}</span>
+        <span class="badge text-bg-primary">Em andamento: {{ resumo.em_andamento }}</span>
+        <span class="badge text-bg-danger">Atrasados: {{ resumo.atrasados }}</span>
+        <span class="badge text-bg-success">Concluídos: {{ resumo.concluidos }}</span>
+        <span class="badge text-bg-light border">Cancelados: {{ resumo.cancelados }}</span>
+    </div>
+
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-md-3"><input class="form-control form-control-sm" name="q" value="{{ request.GET.q }}" placeholder="Número, descrição ou responsável"></div>
+        <div class="col-6 col-md-2">
+            <select class="form-select form-select-sm" name="tipo">
+                <option value="">Todos os tipos</option>
+                {% for valor, rotulo in tipos %}<option value="{{ valor }}" {% if request.GET.tipo == valor %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <select class="form-select form-select-sm" name="status">
+                <option value="">Todos os status</option>
+                <option value="EM_ANDAMENTO" {% if request.GET.status == "EM_ANDAMENTO" %}selected{% endif %}>Em andamento</option>
+                <option value="atrasado" {% if request.GET.status == "atrasado" %}selected{% endif %}>Atrasado</option>
+                <option value="CONCLUIDO" {% if request.GET.status == "CONCLUIDO" %}selected{% endif %}>Concluído</option>
+                <option value="CANCELADO" {% if request.GET.status == "CANCELADO" %}selected{% endif %}>Cancelado</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <select class="form-select form-select-sm" name="unidade">
+                <option value="">Todas as unidades</option>
+                {% for u in unidades %}<option value="{{ u.pk }}" {% if request.GET.unidade == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.nome }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-1">
+            <select class="form-select form-select-sm" name="ano">
+                <option value="">Ano</option>
+                {% for a in anos %}<option value="{{ a }}" {% if request.GET.ano == a|stringformat:"s" %}selected{% endif %}>{{ a }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2"><button class="btn btn-sm btn-outline-primary w-100"><i class="bi bi-funnel"></i> Filtrar</button></div>
+    </form>
+
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle small">
+            <thead class="table-light">
+                <tr><th>Número</th><th>Tipo</th><th>Abertura</th><th>Unidade</th><th>Descrição</th><th>Responsável</th><th>Programado</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+                {% for r in pagina %}
+                <tr>
+                    <td class="text-nowrap fw-bold">
+                        {% if pode_editar %}<a href="{% url 'registros:editar' r.pk %}">{{ r.numero }}</a>{% else %}{{ r.numero }}{% endif %}
+                    </td>
+                    <td class="text-nowrap">{{ r.get_tipo_display }}</td>
+                    <td>{{ r.data_abertura|date:"d/m/Y" }}</td>
+                    <td>{{ r.unidade.nome }}</td>
+                    <td style="min-width: 260px;">{{ r.descricao|truncatechars:140 }}</td>
+                    <td>{{ r.responsaveis_texto }}</td>
+                    <td>{{ r.data_prevista|date:"d/m/Y" }}</td>
+                    <td><span class="badge {% if r.atrasado %}text-bg-danger{% elif r.situacao == 'CONCLUIDO' %}text-bg-success{% elif r.situacao == 'CANCELADO' %}text-bg-light border{% else %}text-bg-primary{% endif %}">{{ r.status_rotulo }}</span></td>
+                    <td>{% if r.link %}<a href="{{ r.link }}" target="_blank" rel="noopener noreferrer" title="Abrir arquivo"><i class="bi bi-box-arrow-up-right"></i></a>{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Nenhum registro encontrado.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagina.paginator.num_pages > 1 %}
+    <nav><ul class="pagination pagination-sm">
+        {% if pagina.has_previous %}<li class="page-item"><a class="page-link" href="?{{ filtros }}&page={{ pagina.previous_page_number }}">Anterior</a></li>{% endif %}
+        <li class="page-item disabled"><span class="page-link">{{ pagina.number }} de {{ pagina.paginator.num_pages }}</span></li>
+        {% if pagina.has_next %}<li class="page-item"><a class="page-link" href="?{{ filtros }}&page={{ pagina.next_page_number }}">Próxima</a></li>{% endif %}
+    </ul></nav>
+    {% endif %}
+</div>
+{% endblock %}

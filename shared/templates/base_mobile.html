@@ -532,6 +532,8 @@ DECIDE <i class="bi bi-chevron-down transition-transform"></i>
 QUALIDADE <i class="bi bi-chevron-down transition-transform"></i>
 </h6>
 <ul class="list-unstyled collapse" id="collapseGESTAOQUALMobile">
+{% can_nav_view user 'registros:lista' 'registros' as nav_registros %}
+{% if nav_registros %}<li><a class="dropdown-item" href="{% url 'registros:lista' %}"><i class="bi bi-journal-check"></i> Controle de Registros</a></li>{% endif %}
 {% can_nav_group user 'Qualidade > Homologações' as nav_grp_homol %}
 {% if nav_grp_homol %}
 <li>
