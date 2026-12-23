@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Ação {{ registro.numero }} - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container py-3" style="max-width: 900px;">
+    <h4 class="mb-3">{% if nova %}Nova ação{% else %}Editar ação{% endif %} · {{ registro.numero }}</h4>
+    <form method="post" class="card shadow-sm">
+        {% csrf_token %}
+        <div class="card-body"><div class="row g-3">
+            {% for campo in form %}<div class="col-md-{% if campo.name in 'descricao problema comentarios responsaveis quem' %}12{% else %}4{% endif %}">{% include "registros/_campo.html" %}</div>{% endfor %}
+        </div></div>
+        <div class="card-footer d-flex justify-content-between">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:detalhe' registro.pk %}">Voltar</a>
+            <button class="btn btn-sm btn-primary">Salvar</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

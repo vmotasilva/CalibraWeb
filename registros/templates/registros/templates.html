@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 
-{% block title %}Template do FOR.164 - Calibra QMS{% endblock %}
+{% block title %}Templates de formulários - Calibra QMS{% endblock %}
 {% block header_title %}Controle de Registros{% endblock %}
 
 {% block content %}
 <div class="container py-3" style="max-width: 800px;">
-    <h4 class="mb-3"><i class="bi bi-file-earmark-code me-2 text-primary"></i>Template do FOR.164</h4>
+    <h4 class="mb-3"><i class="bi bi-file-earmark-code me-2 text-primary"></i>Templates de formulários</h4>
     <form method="post" enctype="multipart/form-data" class="card card-body shadow-sm mb-3">
         {% csrf_token %}
-        <p class="small text-muted">Envie o arquivo vigente do formulário. As linhas de registros dele são substituídas pelos dados do Calibra na geração; o restante é preservado. Numa nova revisão, envie o arquivo novo.</p>
+        <p class="small text-muted">Envie o arquivo vigente de cada formulário (de preferência em branco). Na geração, os campos são preenchidos com os dados do Calibra e o restante é preservado. Numa nova revisão, envie o arquivo novo.</p>
         {% for campo in form %}
         <div class="mb-2">
             {% if campo.name == "corrigir_faixas" %}
@@ -27,7 +27,7 @@
     <ul class="list-group small">
         {% for t in lista %}
         <li class="list-group-item d-flex justify-content-between">
-            <span><strong>{{ t.codigo }}</strong> · {{ t.nome_arquivo }} · {{ t.enviado_em|date:"d/m/Y H:i" }} · {{ t.enviado_por }}</span>
+            <span><strong>{{ t.codigo }}</strong> ({{ t.get_formulario_display }}) · {{ t.nome_arquivo }} · {{ t.enviado_em|date:"d/m/Y H:i" }} · {{ t.enviado_por }}</span>
             {% if t.ativo %}<span class="badge text-bg-success">Em uso</span>{% endif %}
         </li>
         {% empty %}

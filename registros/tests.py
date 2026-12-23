@@ -197,7 +197,7 @@ class TelasTests(TestCase):
             "tipo": "RNC", "unidade": self.unidade.pk, "data_abertura": "2026-05-10", "descricao": "Teste",
             "situacao": R.EM_ANDAMENTO,
         })
-        self.assertRedirects(r, reverse("registros:lista"), fetch_redirect_response=False)
+        self.assertRedirects(r, reverse("registros:detalhe", args=[R.objects.get().pk]), fetch_redirect_response=False)
         self.assertEqual(R.objects.get().numero, "RNC-TEC-001/2026")
         self.assertContains(self.client.get(reverse("registros:lista")), "RNC-TEC-001/2026")
 
@@ -206,7 +206,7 @@ class TelasTests(TestCase):
         self.client.force_login(admin)
         dados = planilha([linha("RNC-TEC-001/2024")])
         arquivo = lambda: SimpleUploadedFile("for164.xlsx", dados)
-        self.client.post(reverse("registros:templates"), {"codigo": "FOR.164.R0", "arquivo": arquivo(), "corrigir_faixas": "on"})
+        self.client.post(reverse("registros:templates"), {"formulario": "FOR164", "codigo": "FOR.164.R0", "arquivo": arquivo(), "corrigir_faixas": "on"})
         r = self.client.post(reverse("registros:importar"), {"arquivo": arquivo()})
         previa = ImportacaoRegistro.objects.get()
         self.assertRedirects(r, reverse("registros:previa", args=[previa.pk]))
