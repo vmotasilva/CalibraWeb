@@ -525,10 +525,7 @@ class DiagramaPacote4TestCase(TestCase):
 
 
 class DiagramaColaboradorSubtitulosTestCase(TestCase):
-    """Subtítulos nos blocos e bloco de colaborador (busca, foto, validação, PDF e comparação)."""
-
-    FOTO_PNG = ("data:image/png;base64,"
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    """Subtítulos nos blocos e bloco de colaborador (busca, validação, PDF e comparação)."""
 
     def setUp(self):
         from rh.models import Colaborador
@@ -538,14 +535,14 @@ class DiagramaColaboradorSubtitulosTestCase(TestCase):
         self.client.force_login(self.user)
         setor = Setor.objects.create(nome='Qualidade')
         base = dict(setor=setor)
-        self.colab_foto = self._criar_colab(Colaborador, 'Maria Aparecida Souza Lima', 'Analista da Qualidade', self.FOTO_PNG, '9001', base)
-        self.colab_sem_foto = self._criar_colab(Colaborador, 'João Pedro Santos', 'Auxiliar', None, '9002', base)
+        self.colab_foto = self._criar_colab(Colaborador, 'Maria Aparecida Souza Lima', 'Analista da Qualidade', '9001', base)
+        self.colab_sem_foto = self._criar_colab(Colaborador, 'João Pedro Santos', 'Auxiliar', '9002', base)
         self.diagrama = Diagrama.objects.create(titulo='Org', criado_por=self.user)
 
     @staticmethod
-    def _criar_colab(Colaborador, nome, cargo, foto, matricula, extra):
+    def _criar_colab(Colaborador, nome, cargo, matricula, extra):
         # Preenche apenas o necessário; demais campos obrigatórios usam o primeiro valor válido do modelo
-        campos = {'nome_completo': nome, 'cargo': cargo, 'foto': foto, 'matricula': matricula, 'grupo': 'Geral'}
+        campos = {'nome_completo': nome, 'cargo': cargo, 'matricula': matricula, 'grupo': 'Geral'}
         campos.update(extra)
         return Colaborador.objects.create(**campos)
 
@@ -555,11 +552,11 @@ class DiagramaColaboradorSubtitulosTestCase(TestCase):
                 {"id": "1", "type": "process", "position": {"x": 100, "y": 60},
                  "data": {"label": "Maria Aparecida Souza Lima", "lane": "Qualidade", "subtitles": ["Responsável pelo DOC.071", "Substituta: João"],
                           "colab": {"id": self.colab_foto.id, "nome": "Maria Aparecida Souza Lima",
-                                    "cargo": "Analista da Qualidade", "nomeCurto": True, "temFoto": True}}},
+                                    "cargo": "Analista da Qualidade", "nomeCurto": True}}},
                 {"id": "2", "type": "process", "position": {"x": 400, "y": 60},
                  "data": {"label": "João Pedro Santos", "lane": "Qualidade",
                           "colab": {"id": self.colab_sem_foto.id, "nome": "João Pedro Santos", "cargo": "Auxiliar",
-                                    "nomeCurto": False, "temFoto": False}}},
+                                    "nomeCurto": False}}},
             ],
             "edges": [{"id": "e12", "source": "1", "target": "2"}],
             "grid_data": [],
@@ -570,18 +567,15 @@ class DiagramaColaboradorSubtitulosTestCase(TestCase):
         self.assertEqual(resp.status_code, 200)
         itens = resp.json()['results']
         self.assertEqual(len(itens), 1)
-        self.assertEqual((itens[0]['id'], itens[0]['cargo'], itens[0]['setor'], itens[0]['tem_foto']),
-                         (self.colab_foto.id, 'Analista da Qualidade', 'Qualidade', True))
-        self.assertFalse(self.client.get('/procedures/api/diagramas/colaboradores/?q=joão').json()['results'][0]['tem_foto'])
+        self.assertEqual((itens[0]['id'], itens[0]['cargo'], itens[0]['setor']),
+                         (self.colab_foto.id, 'Analista da Qualidade', 'Qualidade'))
+        self.assertNotIn('tem_foto', itens[0])
         self.assertEqual(self.client.get('/procedures/api/diagramas/colaboradores/?q=m').json()['results'], [])
         self.assertEqual(Client().get('/procedures/api/diagramas/colaboradores/?q=maria').status_code, 401)
 
-    def test_foto_do_colaborador(self):
+    def test_endpoint_de_foto_do_colaborador_foi_removido(self):
         resp = self.client.get(f'/procedures/api/diagramas/colaboradores/{self.colab_foto.id}/foto/')
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp['Content-Type'], 'image/png')
-        self.assertTrue(resp.content.startswith(b'\x89PNG'))
-        self.assertEqual(self.client.get(f'/procedures/api/diagramas/colaboradores/{self.colab_sem_foto.id}/foto/').status_code, 404)
+        self.assertEqual(resp.status_code, 404)
 
     def test_autosave_valida_subtitulos_e_colaborador(self):
         versao = DiagramaVersao.objects.create(diagrama=self.diagrama, revisao=0, dados_topologia={"nodes": [], "edges": []})
@@ -612,11 +606,8 @@ class DiagramaColaboradorSubtitulosTestCase(TestCase):
         self.assertEqual(largura, 200)
         self.assertGreater(altura, _tamanho(topo["nodes"][1])[1])  # mais alto por ter 2 subtítulos
 
-    def test_pdf_com_blocos_de_colaborador_e_fotos(self):
-        from procedures.services.pdf_doc071_generator import _carregar_fotos
+    def test_pdf_com_blocos_de_colaborador(self):
         versao = DiagramaVersao.objects.create(diagrama=self.diagrama, revisao=0, dados_topologia=self._topologia())
-        fotos = _carregar_fotos(versao.dados_topologia)
-        self.assertEqual(set(fotos), {self.colab_foto.id})
         pdf = gerar_pdf_diagrama_doc071(versao)
         self.assertTrue(pdf.startswith(b'%PDF-'))
 
@@ -1284,12 +1275,12 @@ class DiagramaFase3ConteudoTestCase(TestCase):
             "mostrar_efetivo": True,
             "legenda": {"mostrar": True, "rotulos": {"band-vermelho": "Requer ação da diretoria"}},
             "nodes": [
-                no(1, colab={"id": 1, "nome": "Maria Souza", "cargo": "Gerente", "cargoRH": "Gerente", "temFoto": False},
+                no(1, colab={"id": 1, "nome": "Maria Souza", "cargo": "Gerente", "cargoRH": "Gerente"},
                    markers=["prio-1", "band-vermelho", "prog-50"], nota="Responsável pelo SGQ\nRevisão anual",
                    links=[{"tipo": "url", "url": "https://exemplo.com/a?b=1&c=2", "rotulo": "Site & cia"},
                           {"tipo": "procedimento", "id": 7, "rotulo": "POP-001 - Calibração"}]),
                 no(2, vaga=True, label="Supervisor"),
-                no(3, colab={"id": 2, "nome": "João Lima", "cargo": "Técnico", "temFoto": False, "removido": True}, markers=["estr-azul", "pess-verde"]),
+                no(3, colab={"id": 2, "nome": "João Lima", "cargo": "Técnico", "removido": True}, markers=["estr-azul", "pess-verde"]),
                 no(4, imagem={"id": 999}),
             ],
             "edges": [{"id": "e12", "source": "1", "target": "2"}, {"id": "e13", "source": "1", "target": "3"},
@@ -1400,7 +1391,7 @@ class DiagramaFase3ConteudoTestCase(TestCase):
         r = c.post(url, data=json.dumps({"ids": [c1.id, 99999]}), content_type='application/json')
         self.assertEqual(r.status_code, 200)
         res = r.json()['results']
-        self.assertEqual(res[str(c1.id)], {"existe": True, "nome": "Maria Souza Lima", "nome_abreviado": "", "cargo": "Coordenadora", "setor_id": self.setor.id, "tem_foto": False, "ativo": True})
+        self.assertEqual(res[str(c1.id)], {"existe": True, "nome": "Maria Souza Lima", "nome_abreviado": "", "cargo": "Coordenadora", "setor_id": self.setor.id, "ativo": True})
         self.assertEqual(res["99999"], {"existe": False})
         self.assertEqual(c.post(url, data=json.dumps({"ids": ["a"]}), content_type='application/json').status_code, 400)
         self.assertEqual(c.post(url, data=json.dumps({"ids": list(range(1, 400))}), content_type='application/json').status_code, 400)
@@ -1841,12 +1832,12 @@ class DiagramaImportacaoVinculoRHTestCase(TestCase):
     @staticmethod
     def _rh():
         return [
-            {'id': 1, 'nome': 'JOUSIVAL SILVA VILELA', 'cargo': 'GERENTE DE PRODUCAO', 'tem_foto': True},
-            {'id': 2, 'nome': 'Vinícius Mota Silva', 'cargo': 'Coordenador de Qualidade', 'tem_foto': False},
-            {'id': 3, 'nome': 'Carlos Amorim', 'cargo': 'Consultor', 'tem_foto': False},
-            {'id': 4, 'nome': 'Carlos Amorim Neto', 'cargo': 'Consultor', 'tem_foto': False},
-            {'id': 5, 'nome': 'Maria Souza', 'cargo': 'Analista', 'tem_foto': False},
-            {'id': 6, 'nome': 'Maria Souza Lima', 'cargo': 'Auxiliar', 'tem_foto': False},
+            {'id': 1, 'nome': 'JOUSIVAL SILVA VILELA', 'cargo': 'GERENTE DE PRODUCAO'},
+            {'id': 2, 'nome': 'Vinícius Mota Silva', 'cargo': 'Coordenador de Qualidade'},
+            {'id': 3, 'nome': 'Carlos Amorim', 'cargo': 'Consultor'},
+            {'id': 4, 'nome': 'Carlos Amorim Neto', 'cargo': 'Consultor'},
+            {'id': 5, 'nome': 'Maria Souza', 'cargo': 'Analista'},
+            {'id': 6, 'nome': 'Maria Souza Lima', 'cargo': 'Auxiliar'},
         ]
 
     @staticmethod
@@ -1867,7 +1858,7 @@ class DiagramaImportacaoVinculoRHTestCase(TestCase):
         self.assertEqual(a['colab']['id'], 1)
         self.assertEqual(a['colab']['cargo'], 'Gerente de Produção')        # função do mapa
         self.assertEqual(a['colab']['cargoRH'], 'GERENTE DE PRODUCAO')
-        self.assertTrue(a['colab']['temFoto'])
+        self.assertNotIn('temFoto', a['colab'])
         self.assertTrue(a['colab']['nomeCurto'])
         self.assertEqual(a['label'], 'JOUSIVAL VILELA')                     # primeiro + último nome
         self.assertEqual(a['subtitles'], ['Turno A'])                        # a função saiu dos subtítulos
@@ -1896,8 +1887,8 @@ class DiagramaImportacaoVinculoRHTestCase(TestCase):
         for i in (1, 2, 3, 4):
             self.assertNotIn('colab', topo['nodes'][i]['data'])
 
-        rh = self._rh() + [{'id': 7, 'nome': 'Joao Pedro Almeida', 'cargo': '', 'tem_foto': False},
-                           {'id': 8, 'nome': 'Joao Paulo Almeida', 'cargo': '', 'tem_foto': False}]
+        rh = self._rh() + [{'id': 7, 'nome': 'Joao Pedro Almeida', 'cargo': ''},
+                           {'id': 8, 'nome': 'Joao Paulo Almeida', 'cargo': ''}]
         topo = self._topo({"label": "Joao Almeida"})
         r = vincular_colaboradores(topo, rh)
         self.assertEqual(r['vinculados'], 0)
@@ -2041,8 +2032,8 @@ class NomeAbreviadoColaboradorTestCase(TestCase):
 
     def test_importacao_usa_o_nome_abreviado_do_rh(self):
         from procedures.services.importacao_mapas import vincular_colaboradores
-        rh = [{'id': 1, 'nome': 'Maria Aparecida Souza Lima', 'cargo': 'Analista', 'tem_foto': False, 'nome_abreviado': 'Cida Lima'},
-              {'id': 2, 'nome': 'Joao Pedro Santos Almeida', 'cargo': '', 'tem_foto': False, 'nome_abreviado': ''}]
+        rh = [{'id': 1, 'nome': 'Maria Aparecida Souza Lima', 'cargo': 'Analista', 'nome_abreviado': 'Cida Lima'},
+              {'id': 2, 'nome': 'Joao Pedro Santos Almeida', 'cargo': '', 'nome_abreviado': ''}]
         topo = {"nodes": [{"id": "1", "position": {"x": 0, "y": 0}, "data": {"label": "Maria Lima"}},
                           {"id": "2", "position": {"x": 0, "y": 0}, "data": {"label": "Joao Almeida"}}], "edges": []}
         vincular_colaboradores(topo, rh)
@@ -2130,7 +2121,7 @@ class DiagramaRaiasAutomaticasTestCase(TestCase):
 
 
 class DiagramaAtualizarRHTestCase(TestCase):
-    """Botão "Atualizar RH": situação (desligado/ativo), foto e demais dados dos colaboradores do diagrama."""
+    """Botão "Atualizar RH": situação (desligado/ativo) e demais dados dos colaboradores do diagrama."""
 
     def setUp(self):
         self.user = User.objects.create_user(username='atualiza.rh', password='x', is_superuser=True)
@@ -2171,7 +2162,7 @@ class DiagramaAtualizarRHTestCase(TestCase):
         self.assertIn('Atualizar RH', html)
         self.assertIn('.selo-desligado', html)
         js = ler_js_editor()
-        for item in ('selo-desligado', 'colab.desligado = true', 'fotoCacheBust'):
+        for item in ('selo-desligado', 'colab.desligado = true'):
             self.assertIn(item, js)
 
 

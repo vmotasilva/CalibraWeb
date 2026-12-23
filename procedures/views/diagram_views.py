@@ -26,7 +26,6 @@ from ..models import Procedimento
 from ..models_diagram import Diagrama, DiagramaVersao, StatusDiagrama
 from ..services.diagram_validation import validar_topologia
 from ..services.diagram_diff import comparar_topologias
-from ..services.diagram_fotos import decodificar_foto_colaborador
 from .diagram_raias_views import pode_gerenciar_raias, raias_catalogo_para_editor
 from .diagram_temas_views import pode_salvar_tema, temas_para_editor
 from shared.inbox import invalidar_cache_inbox
@@ -435,7 +434,7 @@ def api_diagrama_versao_aplicar_template(request, versao_id):
 
 @require_http_methods(["GET"])
 def api_diagramas_colaboradores(request):
-    """Busca de colaboradores ativos para os blocos de colaborador (nome, função, setor e se há foto).
+    """Busca de colaboradores ativos para os blocos de colaborador (nome, função e setor).
     Com `listar=1` (menção "@" do Outliner) aceita busca vazia ou de 1 letra e devolve os primeiros por nome."""
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Autenticação necessária."}, status=401)
@@ -461,28 +460,9 @@ def api_diagramas_colaboradores(request):
             "nome_abreviado": c.nome_abreviado_manual or '',
             "setor": c.setor.nome if c.setor else '',
             "setor_id": c.setor_id,
-            "tem_foto": bool(c.foto),
         }
         for c in colaboradores
     ]})
-
-
-@require_http_methods(["GET"])
-def api_diagramas_colaborador_foto(request, colaborador_id):
-    """Entrega a foto do colaborador como imagem (evita gravar Base64 dentro do JSON do diagrama)."""
-    if not request.user.is_authenticated:
-        return JsonResponse({"error": "Autenticação necessária."}, status=401)
-
-    from rh.models import Colaborador
-
-    foto = Colaborador.objects.filter(pk=colaborador_id).values_list('foto', flat=True).first()
-    decodificada = decodificar_foto_colaborador(foto)
-    if not decodificada:
-        return HttpResponse(status=404)
-    conteudo, content_type = decodificada
-    resposta = HttpResponse(conteudo, content_type=content_type)
-    resposta['Cache-Control'] = 'private, max-age=300'
-    return resposta
 
 
 # ==============================================================================

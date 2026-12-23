@@ -115,7 +115,7 @@
 
     /**
      * Compara os blocos de colaborador com o cadastro atual do RH.
-     * `atuais`: { [colabId]: { existe, nome, cargo, tem_foto } }. Retorna a lista de diferenças (sem alterar nada).
+     * `atuais`: { [colabId]: { existe, nome, cargo } }. Retorna a lista de diferenças (sem alterar nada).
      * A função só é atualizada quando não foi personalizada no diagrama (igual à última lida do RH: cargoRH).
      */
     function diferencasRH(nos, atuais) {
@@ -138,12 +138,11 @@
                 else d.cargoPersonalizado = { bloco: cargoDoBloco, rh: cargoAtual };   // mantido como está
             }
             if ((atual.nome_abreviado || '') !== (colab.nomeAbreviado || '')) d.nomeAbreviado = { de: colab.nomeAbreviado || '', para: atual.nome_abreviado || '' };
-            if (!!atual.tem_foto !== (colab.temFoto !== false)) d.temFoto = { de: colab.temFoto !== false, para: !!atual.tem_foto };
             if (colab.removido) d.reencontrado = true;
             const ativoNoRH = atual.ativo !== false;   // colaborador desligado: inativo no RH
             if (!ativoNoRH && !colab.desligado) d.desligado = true;
             if (ativoNoRH && colab.desligado) d.reativado = true;
-            if (d.nome || d.nomeAbreviado || d.cargo || d.temFoto || d.reencontrado || d.cargoPersonalizado || d.desligado || d.reativado) diferencas.push(d);
+            if (d.nome || d.nomeAbreviado || d.cargo || d.reencontrado || d.cargoPersonalizado || d.desligado || d.reativado) diferencas.push(d);
         });
         return diferencas;
     }

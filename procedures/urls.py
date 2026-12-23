@@ -380,7 +380,6 @@ urlpatterns = [
     # API Endpoints
     path('api/diagramas/', diagram_views.api_diagramas_list_create, name='api_diagramas_list_create'),
     path('api/diagramas/colaboradores/', diagram_views.api_diagramas_colaboradores, name='api_diagramas_colaboradores'),
-    path('api/diagramas/colaboradores/<int:colaborador_id>/foto/', diagram_views.api_diagramas_colaborador_foto, name='api_diagramas_colaborador_foto'),
     path('api/diagramas/imagens/', diagram_conteudo_views.api_imagem_upload, name='api_diagramas_imagem_upload'),
     path('api/diagramas/imagens/<int:imagem_id>/', diagram_conteudo_views.api_imagem_servir, name='api_diagramas_imagem'),
     path('api/diagramas/colaboradores/sincronizar/', diagram_conteudo_views.api_colaboradores_sincronizar, name='api_diagramas_colaboradores_sincronizar'),

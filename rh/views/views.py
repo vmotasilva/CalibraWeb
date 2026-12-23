@@ -459,16 +459,12 @@ def modulo_rh_view(request):
     )
 
     # QuerySet base com filtros de visibilidade - otimizado
-    # A foto (base64) não vem do banco aqui: o template usa a URL `api_foto_colaborador?v=<tamanho>`, que o
-    # navegador guarda em cache. Os joins com líder/supervisor/gerente também não trazem a foto deles.
     funcionarios_base = Colaborador.objects.filter(
         id__in=list(ids_permitidos)
     ).select_related(
         'setor', 'centro_custo', 'lider', 'supervisor', 'gerente'
     ).defer(
         'foto', 'lider__foto', 'supervisor__foto', 'gerente__foto'
-    ).annotate(
-        foto_tam=Length('foto')
     ).prefetch_related(
         prefetch_ferias
     ).order_by("nome_completo")
@@ -2614,10 +2610,7 @@ def api_colaboradores_filtrados(request):
     )
 
     # 2. Aplicar filtros
-    # Só as colunas que a resposta usa. A foto (base64) NÃO é lida aqui: ela é a maior
-    # coluna da tabela e relê-la para todos os colaboradores a cada filtro gerava a maior
-    # parte do egress. Só se calcula `foto_tam` (no banco) e a imagem vem de
-    # `api_foto_colaborador`, que o navegador mantém em cache.
+    # Só as colunas que a resposta usa.
     funcionarios = Colaborador.objects.filter(
         id__in=list(ids_permitidos)
     ).select_related(
@@ -2627,8 +2620,6 @@ def api_colaboradores_filtrados(request):
         'is_active', 'afastado', 'em_ferias',
         'setor__nome', 'centro_custo__codigo',
         'lider__nome_completo', 'supervisor__nome_completo', 'gerente__nome_completo',
-    ).annotate(
-        foto_tam=Length('foto')
     ).order_by("nome_completo")
 
     # Busca por nome/matrícula/ID
@@ -2721,10 +2712,6 @@ def api_colaboradores_filtrados(request):
             'id': colab.id,
             'nome': colab.nome_completo,
             'matricula': colab.matricula or '',
-            'foto': (
-                reverse('rh:api_foto_colaborador', args=[colab.id]) + f'?v={colab.foto_tam}'
-                if colab.foto_tam else ''
-            ),
             'cargo': str(colab.cargo) if colab.cargo else '',
             'setor': colab.setor.nome if colab.setor else '',
             'centro_custo': colab.centro_custo.codigo if colab.centro_custo else '',
@@ -2741,55 +2728,6 @@ def api_colaboradores_filtrados(request):
         'total': len(dados),
         'colaboradores': dados
     })
-
-
-@login_required
-@require_http_methods(["GET"])
-def api_foto_colaborador(request, colab_id):
-    """Devolve a foto do colaborador como imagem, com cache no navegador.
-
-    A listagem passa `?v=<tamanho da foto>`, então uma foto nova muda a URL e o navegador
-    busca de novo; sem mudança, não volta ao banco. Respeita a mesma visibilidade da listagem.
-    """
-    foto = (
-        get_colaboradores_acessiveis(request.user)
-        .filter(pk=colab_id)
-        .values_list("foto", flat=True)
-        .first()
-    )
-    if not foto:
-        return HttpResponse(status=404)
-
-    mime = "image/jpeg"
-    dados = foto
-    if foto.startswith("data:"):
-        cabecalho, _, dados = foto.partition(",")
-        mime = cabecalho[5:].split(";")[0] or mime
-    try:
-        conteudo = base64.b64decode(dados, validate=False)
-    except (ValueError, binascii.Error):
-        return HttpResponse(status=404)
-
-    resposta = HttpResponse(conteudo, content_type=mime)
-    resposta["Cache-Control"] = "private, max-age=86400"
-    return resposta
-
-
-@login_required
-@require_http_methods(["POST"])
-def api_upload_foto_colaborador(request, colab_id):
-    alvo = get_object_or_404(Colaborador, id=colab_id)
-    if not request.user.has_perm('rh.pode_alterar_foto_colaborador'):
-        return JsonResponse({"error": "Acesso negado: você não tem permissão para alterar a foto."}, status=403)
-    if not can_user_access_colaborador(request.user, alvo):
-        return JsonResponse({"error": "Acesso negado ao colaborador"}, status=403)
-    
-    foto_b64 = request.POST.get('foto_b64')
-    if foto_b64:
-        alvo.foto = foto_b64
-        alvo.save()
-        return JsonResponse({"success": True})
-    return JsonResponse({"error": "Nenhuma foto enviada"}, status=400)
 
 
 @login_required
@@ -3703,7 +3641,7 @@ def detalhe_usuario_view(request, user_id):
 
     # Combinar permissões do usuário para checar checkboxes no template
     all_user_perms = {f"core.{codename}" for codename in user_perms_core}
-    # Permissões não-core exibidas na tela (ex.: rh.pode_alterar_foto_colaborador)
+    # Permissões não-core exibidas na tela
     all_user_perms |= {
         f"rh.{codename}"
         for codename in user.user_permissions.filter(content_type__app_label="rh").values_list("codename", flat=True)

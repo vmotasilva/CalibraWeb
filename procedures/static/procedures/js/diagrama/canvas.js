@@ -135,8 +135,6 @@ function renderizarCanvas() {
 
             let corpoHtml;
             if (colab) {
-                const foto = colab.temFoto !== false
-                    ? `<img src="${fotoColabUrl(colab.id)}" alt="" onerror="this.remove()">` : '';
                 const cargoHtml = IS_APPROVED
                     ? (colab.cargo ? `<div class="colab-cargo">${escapeHtml(colab.cargo)}</div>` : '')
                     : `<input type="text" class="colab-cargo-input" value="${escapeHtml(colab.cargo || '')}" placeholder="Função" maxlength="100"
@@ -144,7 +142,6 @@ function renderizarCanvas() {
                               oninput="editarCargoColabNo('${escapeHtml(node.id)}', this.value)">`;
                 corpoHtml = `
                     <div class="colab-card">
-                        <div class="colab-foto">${foto}</div>
                         <div class="colab-info">
                             <div class="colab-nome rotulo-bloco">${markersHtml}${escapeHtml(nomeExibicaoColab(colab))}</div>
                             ${cargoHtml}

@@ -594,14 +594,14 @@ class DiagramaFlowable(Flowable):
             subs = _subtitulos(n)
             colab = _colab(n)
             imagem = data.get('imagem') if isinstance(data.get('imagem'), dict) and not colab else None
-            lateral = bool(colab or imagem)
+            lateral = bool(imagem)
 
-            # Área de texto: com colaborador (foto do RH) ou imagem, ela ocupa a esquerda (círculo vazio sem foto)
+            # Área de texto: com imagem, ela ocupa a esquerda
             tx0, tx1 = x, x + w
             if lateral:
                 diam = 40
                 fx, fy = x + 10, self._y(y + h / 2) - diam / 2
-                self._desenhar_foto(c, colab.get('id') if colab else f"img-{imagem.get('id')}", fx, fy, diam)
+                self._desenhar_foto(c, f"img-{imagem.get('id')}", fx, fy, diam)
                 tx0 = x + 10 + diam + 8
                 tx1 = x + w - 8
             largura_txt = tx1 - tx0 - (0 if lateral else 20)
@@ -641,7 +641,7 @@ class DiagramaFlowable(Flowable):
                     c.line(x0, ycur + tam * 0.6, x0 + larg_ln, ycur + tam * 0.6)
 
     def _desenhar_foto(self, c, colab_id, x, y, diam):
-        """Foto circular do colaborador; sem foto, apenas o espaço (círculo neutro, sem ícone)."""
+        """Imagem circular do bloco; sem a imagem, apenas o espaço (círculo neutro, sem ícone)."""
         c.saveState()
         raio = diam / 2
         dados = self.fotos.get(colab_id)
