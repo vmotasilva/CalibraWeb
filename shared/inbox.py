@@ -214,7 +214,7 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
             global_vencidos = Instrumento.objects.filter(
                 ativo=True,
                 data_proxima_calibracao__lt=hoje,
-            ).select_related('responsavel')
+            ).select_related('responsavel').defer('responsavel__foto')
             
             if not is_global_viewer:
                 # Sem colaborador vinculado: só instrumentos sem responsável

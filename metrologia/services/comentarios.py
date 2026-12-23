@@ -1,6 +1,7 @@
 """Comentários com citação (@) na solicitação de cotação."""
 import re
 
+from django.db.models import Prefetch
 from django.utils import timezone
 
 from metrologia.models import ComentarioSolicitacao, MencaoSolicitacao
@@ -50,7 +51,11 @@ def _trechos(texto, nomes):
 def listar(solicitacao) -> list:
     comentarios = list(solicitacao.comentarios.select_related("autor__colaborador")
                        .defer("autor__colaborador__foto")
-                       .prefetch_related("mencoes__usuario__colaborador"))
+                       .prefetch_related(Prefetch(
+                           "mencoes",
+                           queryset=MencaoSolicitacao.objects.select_related("usuario__colaborador")
+                           .defer("usuario__colaborador__foto"),
+                       )))
     for c in comentarios:
         c.autor_nome = _nome_user(c.autor) or "Usuário removido"
         c.trechos = _trechos(c.texto, [_nome_user(m.usuario) for m in c.mencoes.all()])
