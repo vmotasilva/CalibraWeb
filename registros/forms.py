@@ -1,7 +1,8 @@
 from django import forms
 
 from registros import numeracao
-from registros.models import RegistroQualidade as R
+from registros import formularios, plano
+from registros.models import FORMULARIOS, ComplementoAcao, DetalheRNC, RegistroQualidade as R
 from rh.models import Colaborador
 
 
@@ -54,9 +55,126 @@ class RegistroForm(forms.ModelForm):
 
 
 class TemplateForm(forms.Form):
+    formulario = forms.ChoiceField(label="Formulário", choices=FORMULARIOS, widget=forms.Select(attrs={"class": "form-select"}))
     codigo = forms.CharField(label="Código e revisão", max_length=50, widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "FOR.164.R0"}))
     arquivo = forms.FileField(label="Arquivo (.xlsx)", widget=forms.ClearableFileInput(attrs={"class": "form-control", "accept": ".xlsx"}))
     corrigir_faixas = forms.BooleanField(
-        label="Estender as fórmulas do Dashboard até o último registro", required=False, initial=True,
+        label="FOR.164: estender as fórmulas do Dashboard até o último registro", required=False, initial=True,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
+
+
+def _estilizar(form):
+    for campo in form.fields.values():
+        classe = "form-select" if isinstance(campo.widget, forms.Select) else "form-control"
+        campo.widget.attrs.setdefault("class", classe)
+
+
+def _area(linhas=2):
+    return forms.Textarea(attrs={"rows": linhas})
+
+
+def _colaboradores():
+    return Colaborador.objects.filter(is_active=True).only("pk", "nome_completo", "matricula").order_by("nome_completo")
+
+
+class TratativaForm(forms.ModelForm):
+    """Campos da RNC e as três ferramentas de causa raiz do FOR.071."""
+
+    causa_raiz = forms.CharField(label="Causa raiz", required=False, widget=_area(3))
+
+    class Meta:
+        model = DetalheRNC
+        fields = [
+            "classificacao", "frequencia", "risco", "requisito", "evidencia", "contencao", "disposicao",
+            "eficacia", "evidencia_implementacao", "avaliacao_regulatoria", "eficacia_criterio", "eficacia_data",
+            "eficacia_responsavel",
+        ]
+        widgets = {
+            **{c: _area() for c in ("requisito", "evidencia", "contencao", "evidencia_implementacao",
+                                    "avaliacao_regulatoria", "eficacia_criterio")},
+            "eficacia_data": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        d = self.instance
+        self.fields["eficacia_responsavel"].queryset = _colaboradores()
+        self.fields["eficacia_responsavel"].label_from_instance = lambda c: c.nome_completo
+        self.initial["causa_raiz"] = d.registro.causa_raiz
+        for chave, titulo in formularios.ISHIKAWA:
+            self.fields[f"ish_{chave}"] = forms.CharField(
+                label=titulo, required=False, widget=_area(), initial=d.ishikawa.get(chave, ""))
+        porques = list(d.porques) + [{}] * 3
+        for b in range(3):
+            bloco = porques[b]
+            itens = list(bloco.get("itens", [])) + [["", ""]] * 5
+            if b == 0:
+                self.fields["pq0_problema"] = forms.CharField(
+                    label="Problema", required=False, initial=bloco.get("problema", ""))
+            for i in range(5):
+                self.fields[f"pq{b}_p{i}"] = forms.CharField(
+                    label=f"{i + 1}º porquê: pergunta", required=False, initial=itens[i][0])
+                self.fields[f"pq{b}_r{i}"] = forms.CharField(
+                    label="Resposta", required=False, initial=itens[i][1])
+            self.fields[f"pq{b}_causa"] = forms.CharField(
+                label="Causa raiz identificada", required=False, initial=bloco.get("causa", ""))
+        for chave, titulo in (("participantes", "Participantes (um por linha)"), ("problema", "Problema"),
+                              ("ideias", "Ideias (uma por linha)")):
+            self.fields[f"bs_{chave}"] = forms.CharField(
+                label=titulo, required=False, widget=_area(), initial=d.brainstorming.get(chave, ""))
+        _estilizar(self)
+
+    def clean(self):
+        dados = super().clean()
+        quem = dados.get("eficacia_responsavel")
+        if quem and self.instance.registro.pk:
+            executou = any(quem in a.responsaveis.all() for a, _ in plano.acoes_do_registro(self.instance.registro))
+            if executou:
+                self.add_error("eficacia_responsavel", "Quem verifica a eficácia não pode ser responsável por ação do plano.")
+        return dados
+
+    def save(self):
+        d = super().save(commit=False)
+        v = lambda nome: self.cleaned_data.get(nome, "").replace("\r\n", "\n").strip()
+        d.ishikawa = {k: v(f"ish_{k}") for k, _ in formularios.ISHIKAWA if v(f"ish_{k}")}
+        porques = []
+        for b in range(3):
+            bloco = {"problema": v("pq0_problema") if b == 0 else "",
+                     "itens": [[v(f"pq{b}_p{i}"), v(f"pq{b}_r{i}")] for i in range(5)], "causa": v(f"pq{b}_causa")}
+            if bloco["problema"] or bloco["causa"] or any(p or r for p, r in bloco["itens"]):
+                porques.append(bloco)
+        d.porques = porques
+        d.brainstorming = {k: v(f"bs_{k}") for k in ("participantes", "problema", "ideias") if v(f"bs_{k}")}
+        d.save()
+        d.registro.causa_raiz = v("causa_raiz")
+        d.registro.save(update_fields=["causa_raiz", "atualizado_em"])
+        return d
+
+
+class AcaoForm(forms.Form):
+    numero = forms.IntegerField(label="Nº da ação", min_value=1)
+    descricao = forms.CharField(label="Descrição", widget=_area(3))
+    problema = forms.CharField(label="Problema", required=False, widget=_area())
+    entrada = forms.CharField(label="Input", required=False, max_length=60)
+    lab = forms.CharField(label="Lab", required=False, max_length=60)
+    kpi = forms.CharField(label="KPI", required=False, max_length=100)
+    classificacao = forms.ChoiceField(label="Classificação", required=False, choices=[("", "---"), *ComplementoAcao.CLASSIFICACOES])
+    status = forms.ChoiceField(label="Status")
+    prioridade = forms.ChoiceField(label="Prioridade", required=False, choices=[("", "---"), ("S", "Sim"), ("N", "Não")])
+    responsaveis = forms.ModelMultipleChoiceField(label="Responsáveis", queryset=Colaborador.objects.none(), required=False,
+                                                  widget=forms.SelectMultiple(attrs={"size": 6}))
+    quem = forms.CharField(label="Quem (texto do formulário)", required=False, max_length=300,
+                           help_text="Deixe vazio para usar os nomes dos responsáveis.")
+    prazo_inicial = forms.DateField(label="1º prazo", required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    prazo = forms.DateField(label="Prazo atual", required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    comentarios = forms.CharField(label="Comentários", required=False, widget=_area())
+    eficaz = forms.ChoiceField(label="Ação eficaz?", required=False, choices=[("", "---"), *ComplementoAcao.EFICACIAS])
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        rotulos = [*plano.SITUACAO_ROTULO.values(), plano.COMPLETA, plano.CANCELADA]
+        self.fields["status"].choices = [(r, r) for r in rotulos]
+        self.fields["responsaveis"].queryset = _colaboradores()
+        self.fields["responsaveis"].label_from_instance = lambda c: c.nome_completo
+        _estilizar(self)

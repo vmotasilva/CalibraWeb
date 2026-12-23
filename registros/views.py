@@ -4,15 +4,16 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from organization.models import Unidade
 from procedures.services.controle_treinamento_service import ErroPlanilha
-from registros import exportacao, importacao, servicos
-from registros.forms import RegistroForm, TemplateForm
-from registros.models import ImportacaoRegistro, RegistroQualidade as R, TemplateControle
+from registros import exportacao, formularios, importacao, importacao_formularios as imp_form, numeracao, plano, servicos
+from registros.forms import AcaoForm, RegistroForm, TemplateForm, TratativaForm
+from registros.models import DetalheRNC, ImportacaoRegistro, RegistroQualidade as R, TemplateControle
+from shared.ocorrencias import invalidar_counts
 from shared.permissions import has_view_access
 
 LIMITE_ARQUIVO = 4 * 1024 * 1024  # a hospedagem recusa requisições acima de 4,5 MB
@@ -86,7 +87,7 @@ def _formulario(request, instancia):
     if request.method == "POST" and form.is_valid():
         reg = servicos.salvar_registro(form, request.user)
         messages.success(request, f"Registro {reg.numero} salvo.")
-        return redirect("registros:lista")
+        return redirect("registros:detalhe", pk=reg.pk) if has_view_access(request.user, "registros:detalhe") else redirect("registros:lista")
     return render(request, "registros/form.html", {"form": form, "registro": instancia, "origens": R.ORIGENS})
 
 
@@ -108,7 +109,7 @@ def editar(request, pk):
 def exportar(request):
     if (r := _negado(request, "registros:exportar")):
         return r
-    template = TemplateControle.objects.filter(ativo=True).first()
+    template = TemplateControle.objects.filter(ativo=True, formulario="FOR164").first()
     if template is None:
         messages.error(request, "Envie o arquivo do FOR.164 em Templates antes de gerar o controle.")
         return redirect("registros:lista")
@@ -152,7 +153,7 @@ def importar(request):
         else:
             return redirect("registros:previa", pk=previa_.pk)
     return render(request, "registros/importar.html", {
-        "historico": ImportacaoRegistro.objects.filter(situacao=ImportacaoRegistro.APLICADA)
+        "historico": ImportacaoRegistro.objects.filter(situacao=ImportacaoRegistro.APLICADA, formulario="FOR164")
         .defer("dados").select_related("enviado_por")[:10],
     })
 
@@ -161,7 +162,7 @@ def importar(request):
 def previa(request, pk):
     if (r := _negado(request, "registros:previa")):
         return r
-    registro = get_object_or_404(ImportacaoRegistro, pk=pk, enviado_por=request.user, situacao=ImportacaoRegistro.PREVIA)
+    registro = get_object_or_404(ImportacaoRegistro, pk=pk, enviado_por=request.user, situacao=ImportacaoRegistro.PREVIA, formulario="FOR164")
     if request.method == "POST":
         try:
             res = importacao.aplicar(registro, set(request.POST.getlist("conflito")), request.user)
@@ -193,12 +194,17 @@ def templates(request):
         arquivo = form.cleaned_data["arquivo"]
         try:
             dados = _ler_envio(arquivo)
-            exportacao.validar_template(dados)
+            formulario = form.cleaned_data["formulario"]
+            if formulario == "FOR164":
+                exportacao.validar_template(dados)
+            else:
+                formularios.validar_template(formulario, dados)
         except (ErroPlanilha, importacao.ErroImportacao) as e:
             messages.error(request, str(e))
         else:
-            TemplateControle.objects.filter(ativo=True).update(ativo=False)
+            TemplateControle.objects.filter(ativo=True, formulario=formulario).update(ativo=False)
             TemplateControle.objects.create(
+                formulario=formulario,
                 codigo=form.cleaned_data["codigo"], nome_arquivo=arquivo.name[:255],
                 arquivo_base64=base64.b64encode(dados).decode("ascii"),
                 corrigir_faixas=form.cleaned_data["corrigir_faixas"], enviado_por=request.user,
@@ -208,4 +214,184 @@ def templates(request):
     return render(request, "registros/templates.html", {
         "form": form,
         "lista": TemplateControle.objects.defer("arquivo_base64").select_related("enviado_por"),
+    })
+
+
+@login_required
+def detalhe(request, pk):
+    if (r := _negado(request, "registros:detalhe")):
+        return r
+    reg = get_object_or_404(R.objects.select_related("unidade"), pk=pk)
+    acoes = [{"acao": a, "v": plano.valores(a, c), "prazo": a.prazo} for a, c in plano.acoes_do_registro(reg)]
+    rnc = getattr(reg, "rnc", None)
+    ferramentas = sum(bool(x) for x in (rnc.ishikawa, rnc.porques, rnc.brainstorming)) if rnc else 0
+    ativos = set(TemplateControle.objects.filter(ativo=True).values_list("formulario", flat=True))
+    gerar = []
+    if "FOR071" in ativos and reg.tipo == "RNC":
+        gerar.append(("FOR071", "Gerar RNC (FOR.071)"))
+    if "FOR134" in ativos:
+        gerar.append(("FOR134", "Gerar plano de ação (FOR.134)"))
+    return render(request, "registros/detalhe.html", {
+        "registro": reg,
+        "rnc": rnc,
+        "poucas_ferramentas": reg.tipo == "RNC" and ferramentas < 2,
+        "acoes": acoes,
+        "gerar": gerar if has_view_access(request.user, "registros:exportar") else [],
+        "pode_editar": has_view_access(request.user, "registros:editar"),
+        "pode_importar": has_view_access(request.user, "registros:formularios"),
+    })
+
+
+@login_required
+def tratativa(request, pk):
+    if (r := _negado(request, "registros:tratativa")):
+        return r
+    reg = get_object_or_404(R, pk=pk, tipo="RNC")
+    detalhe_ = getattr(reg, "rnc", None) or DetalheRNC(registro=reg)
+    form = TratativaForm(request.POST or None, instance=detalhe_)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Tratativa salva.")
+        return redirect("registros:detalhe", pk=pk)
+    campos = lambda prefixo: [form[n] for n in form.fields if n.startswith(prefixo)]
+    return render(request, "registros/tratativa.html", {
+        "registro": reg,
+        "form": form,
+        "gerais": [form[n] for n in form.fields if not n.startswith(("ish_", "pq", "bs_"))],
+        "ishikawa": campos("ish_"),
+        "porques": [campos(f"pq{b}_") for b in range(3)],
+        "brainstorming": campos("bs_"),
+    })
+
+
+@login_required
+def acao(request, pk, acao_id=None):
+    if (r := _negado(request, "registros:acao")):
+        return r
+    reg = get_object_or_404(R, pk=pk)
+    alvo = comp = None
+    if acao_id:
+        par = next(((a, c) for a, c in plano.acoes_do_registro(reg) if a.pk == acao_id), None)
+        if par is None:
+            raise Http404
+        alvo, comp = par
+        inicial = plano.valores(alvo, comp)
+        inicial.update(numero=comp.numero, prazo=alvo.prazo, prazo_inicial=comp.prazo_inicial or alvo.prazo,
+                       quem=comp.quem, responsaveis=list(alvo.responsaveis.all()))
+    else:
+        inicial = {"numero": plano.proximo_numero(reg)}
+    form = AcaoForm(request.POST or None, initial=inicial)
+    if request.method == "POST" and form.is_valid():
+        d = dict(form.cleaned_data)
+        pessoas = d.pop("responsaveis")
+        for campo in ("prazo", "prazo_inicial"):
+            d[campo] = d[campo].isoformat() if d[campo] else ""
+        d["numero"] = str(d["numero"])
+        quem = d.pop("quem")
+        novo_prazo = form.cleaned_data["prazo"]
+        alvo, comp = plano.gravar(reg, alvo, comp, d, request.user, {})
+        alvo.responsaveis.set(pessoas)
+        alvo.prazo = novo_prazo or comp.prazo_inicial
+        alvo.save(update_fields=["prazo"])
+        comp.quem, comp.prazo_inicial = quem, form.cleaned_data["prazo_inicial"]
+        comp.save()
+        invalidar_counts(request.user)
+        messages.success(request, "Ação salva.")
+        return redirect("registros:detalhe", pk=pk)
+    return render(request, "registros/acao.html", {"registro": reg, "form": form, "nova": acao_id is None})
+
+
+@login_required
+def gerar_formulario(request, pk, formulario):
+    if (r := _negado(request, "registros:gerar")):
+        return r
+    reg = get_object_or_404(R.objects.select_related("unidade"), pk=pk)
+    template = TemplateControle.objects.filter(ativo=True, formulario=formulario).first()
+    if template is None or formulario == "FOR164" or (formulario == "FOR071" and reg.tipo != "RNC"):
+        messages.error(request, "Não há template para este formulário.")
+        return redirect("registros:detalhe", pk=pk)
+    try:
+        dados = formularios.gerar(template, reg)
+    except (ErroPlanilha, importacao.ErroImportacao) as e:
+        messages.error(request, f"Não foi possível gerar o formulário: {e}")
+        return redirect("registros:detalhe", pk=pk)
+    imp_form.marcar_troca(reg, formulario)
+    resposta = HttpResponse(dados, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    codigo = "".join(c for c in template.codigo if c.isalnum() or c in ".-_") or formulario
+    resposta["Content-Disposition"] = f'attachment; filename="{codigo} - {reg.numero.replace("/", "-")}.xlsx"'
+    return resposta
+
+
+@login_required
+def importar_formularios(request):
+    """Envio de FOR.071/FOR.134 (um ou vários) e fila de prévias pendentes."""
+    if (r := _negado(request, "registros:formularios")):
+        return r
+    pendentes = ImportacaoRegistro.objects.filter(
+        situacao=ImportacaoRegistro.PREVIA, enviado_por=request.user).exclude(formulario="FOR164").order_by("id")
+    if request.method == "POST":
+        acao_ = request.POST.get("acao")
+        if acao_ in ("confirmar_simples", "confirmar_mantendo"):
+            criterio = imp_form.precisa_revisar if acao_ == "confirmar_simples" else imp_form.decisao_estrutural
+            feitas, restam = 0, 0
+            for item in pendentes:
+                numero = imp_form.numero_sugerido(item.dados)
+                previa_ = imp_form.comparar(item.dados, numero)
+                if criterio(item.dados, previa_):
+                    restam += 1
+                    continue
+                imp_form.aplicar(item, numero, request.user)
+                feitas += 1
+            messages.success(request, f"{feitas} arquivo(s) gravado(s); {restam} precisam de revisão.")
+            return redirect("registros:formularios")
+        if acao_ == "descartar":
+            pendentes.delete()
+            return redirect("registros:formularios")
+        erros, enviados = [], 0
+        for arquivo in request.FILES.getlist("arquivo"):
+            try:
+                imp_form.criar_previa(_ler_envio(arquivo), arquivo.name, request.user)
+                enviados += 1
+            except importacao.ErroImportacao as e:
+                erros.append(f"{arquivo.name}: {e}")
+        if request.headers.get("x-envio") == "fila":
+            return JsonResponse({"ok": not erros, "erro": "; ".join(erros)})
+        for erro in erros:
+            messages.error(request, erro)
+        if enviados:
+            messages.success(request, f"{enviados} arquivo(s) lido(s). Revise abaixo.")
+        return redirect("registros:formularios")
+    fila = []
+    for item in pendentes:
+        numero = imp_form.numero_sugerido(item.dados)
+        previa_ = imp_form.comparar(item.dados, numero)
+        fila.append({"item": item, "numero": numero, "previa": previa_,
+                     "revisar": imp_form.precisa_revisar(item.dados, previa_)})
+    return render(request, "registros/formularios.html", {"fila": fila})
+
+
+@login_required
+def previa_formulario(request, pk):
+    if (r := _negado(request, "registros:formularios")):
+        return r
+    item = get_object_or_404(
+        ImportacaoRegistro.objects.exclude(formulario="FOR164"),
+        pk=pk, enviado_por=request.user, situacao=ImportacaoRegistro.PREVIA)
+    lido = item.dados
+    numero = numeracao.normalizar(request.POST.get("numero")) if "numero" in request.POST else imp_form.numero_sugerido(lido)
+    if request.method == "POST" and request.POST.get("acao") == "aplicar":
+        if numero != request.POST.get("numero_previsto"):
+            messages.warning(request, "O número mudou: confira a prévia antes de confirmar.")
+        else:
+            try:
+                imp_form.aplicar(
+                    item, numero, request.user, conflitos=set(request.POST.getlist("conflito")),
+                    todos_do_arquivo=bool(request.POST.get("todos")), como_novas=set(request.POST.getlist("como_nova")))
+            except importacao.ErroImportacao as e:
+                messages.error(request, str(e))
+            else:
+                messages.success(request, f"{numero} atualizado.")
+                return redirect("registros:formularios")
+    return render(request, "registros/previa_formulario.html", {
+        "importacao": item, "lido": lido, "numero": numero, "previa": imp_form.comparar(lido, numero),
     })

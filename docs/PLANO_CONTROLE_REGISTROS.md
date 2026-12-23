@@ -1,6 +1,9 @@
 # Plano do módulo Controle de Registros da Qualidade
 
-Situação: **proposta para aprovação**. Nada foi implementado.
+Situação: fases 1 e 2 implementadas.
+
+Ficaram para depois da fase 2: abrir um registro a partir de ocorrências existentes; aprovação formal da RNC
+por perfil; envio de arquivos acima de 4 MB direto ao Supabase (só a Gestão de Mudança precisa, na fase 3).
 
 ## 1. Objetivo
 
