@@ -121,7 +121,7 @@ def categoria_detail_view(request, categoria_id):
     # Instrumentos nesta categoria (ordenados por TAG em ordem crescente)
     instrumentos = Instrumento.objects.filter(
         categoria=categoria
-    ).select_related('setor', 'responsavel').prefetch_related('faixas').order_by('tag')
+    ).select_related('setor', 'responsavel').defer('responsavel__foto').prefetch_related('faixas').order_by('tag')
     
     # Faixas de mediÃ§Ã£o (agregadas de todos os instrumentos da categoria, ordenadas por TAG do instrumento)
     faixas_instrumentos = FaixaMedicao.objects.filter(
