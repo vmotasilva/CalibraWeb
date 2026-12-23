@@ -5,9 +5,9 @@ register = template.Library()
 @register.filter
 def filter_concluido(queryset):
     """Filtra os itens de checklist que estão concluídos"""
-    if hasattr(queryset, 'filter'):
+    # Queryset já carregado (prefetch_related): filtra em memória, sem nova consulta por cartão
+    if hasattr(queryset, 'filter') and getattr(queryset, '_result_cache', None) is None:
         return queryset.filter(concluido=True)
-    # Se for uma lista comum (ex: prefetch list)
     return [item for item in queryset if getattr(item, 'concluido', False)]
 
 @register.filter

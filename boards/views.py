@@ -5,7 +5,7 @@ from django.http import JsonResponse
 from django.contrib import messages
 from django.db import transaction
 from django.utils import timezone
-from django.db.models import Count, Q, Max
+from django.db.models import Count, Q, Max, Prefetch
 import json
 import datetime
 import calendar
@@ -235,25 +235,34 @@ def board_detail_view(request, board_id, focus_column_id=None):
     """Visualização Kanban do quadro"""
     colab = get_user_colaborador(request.user)
     
+    # Tudo o que a tela percorre é carregado de uma vez (colunas, sub-sessões, cartões com sub-sessão,
+    # responsáveis, etiquetas, checklist e datas planejadas): sem isso o template fazia várias consultas por cartão.
+    cartoes_pre = Card.objects.select_related('subsecao').prefetch_related(
+        'responsaveis', 'checklist_itens', 'planejamentos', 'etiquetas'
+    )
+    colunas_pre = Prefetch(
+        'colunas',
+        queryset=BoardColumn.objects.prefetch_related('subsecoes', Prefetch('cartoes', queryset=cartoes_pre)),
+    )
+    boards_base = Board.objects.exclude(nome="Ações Corretivas e Preventivas").prefetch_related(
+        colunas_pre, 'etiquetas', 'membros', 'links'
+    )
+
     # Permissão de acesso
     if _is_board_admin(request.user):
-        board = get_object_or_404(Board.objects.exclude(nome="Ações Corretivas e Preventivas"), id=board_id)
+        board = get_object_or_404(boards_base, id=board_id)
     elif colab:
         board = get_object_or_404(
-            Board.objects.filter(Q(criado_por=colab) | Q(membros=colab) | Q(todos_colaboradores=True))
-            .exclude(nome="Ações Corretivas e Preventivas")
-            .distinct(), 
+            boards_base.filter(Q(criado_por=colab) | Q(membros=colab) | Q(todos_colaboradores=True)).distinct(),
             id=board_id
         )
     else:
         board = get_object_or_404(
-            Board.objects.filter(todos_colaboradores=True)
-            .exclude(nome="Ações Corretivas e Preventivas")
-            .distinct(), 
+            boards_base.filter(todos_colaboradores=True).distinct(),
             id=board_id
-        )        
-    # Colunas, sub-sessões e cartões pré-carregados
-    todas_colunas = list(board.colunas.prefetch_related('subsecoes', 'cartoes__responsaveis', 'cartoes__checklist_itens', 'cartoes__planejamentos').all())
+        )
+    # Colunas, sub-sessões e cartões pré-carregados (já vêm no prefetch acima)
+    todas_colunas = list(board.colunas.all())
     colunas = [col for col in todas_colunas if not col.arquivada]
     colunas_arquivadas = [col for col in todas_colunas if col.arquivada]
     
@@ -426,7 +435,7 @@ def board_detail_view(request, board_id, focus_column_id=None):
         'is_board_admin': _is_board_admin(request.user),
         'todos_colaboradores': todos_colaboradores,
         'colaboradores_com_tarefas': colaboradores_com_tarefas,
-        'colaboradores_sistema': Colaborador.objects.all().order_by('nome_completo'),
+        'colaboradores_sistema': todos_colaboradores,  # mesma lista: o queryset já avaliado não vai ao banco de novo
         'chart_membros_nomes': json.dumps(chart_membros_nomes),
         'chart_membros_valores': json.dumps(chart_membros_valores),
         'distribuicao_colunas': json.dumps(distribuicao_colunas),
