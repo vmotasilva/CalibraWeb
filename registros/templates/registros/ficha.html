@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}{{ registro.get_tipo_display }} {{ registro.numero }} - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container py-3" style="max-width: 1000px;">
+    <h4 class="mb-3">{{ registro.get_tipo_display }} · {{ registro.numero }}</h4>
+    <form method="post">
+        {% csrf_token %}
+        <div class="card card-body mb-3"><div class="row g-3">
+            {% for campo in campos %}<div class="col-md-6">{% include "registros/_campo.html" %}</div>{% endfor %}
+        </div></div>
+
+        {% if sem_template %}<div class="alert alert-info small">Envie o FOR.137 na tela de templates para responder os checklists de EHS.</div>{% endif %}
+        {% for aba, linhas in form.abas %}
+        <details class="card mb-2">
+            <summary class="card-header small fw-bold">Checklist: {{ aba }} ({{ linhas|length }} perguntas)</summary>
+            <div class="table-responsive">
+                <table class="table table-sm small align-top mb-0">
+                    {% for l in linhas %}
+                    <tr>
+                        <td style="width: 36px;">{{ l.numero }}</td>
+                        <td style="min-width: 280px;">{{ l.pergunta|linebreaksbr }}</td>
+                        <td style="min-width: 90px;">{{ l.resposta }}</td>
+                        <td style="min-width: 200px;">{{ l.obs }}</td>
+                    </tr>
+                    {% endfor %}
+                </table>
+            </div>
+        </details>
+        {% endfor %}
+
+        <div class="d-flex justify-content-between mt-3">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:detalhe' registro.pk %}">Voltar</a>
+            <button class="btn btn-sm btn-primary">Salvar</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

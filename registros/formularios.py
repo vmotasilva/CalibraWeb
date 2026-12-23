@@ -1,4 +1,4 @@
-"""Leitura e geração do FOR.071 (RNC) e do FOR.134 (Plano de Ação).
+"""Leitura e geração dos formulários FOR.071, FOR.134, FOR.135 e FOR.137 (campos destes dois em outros.py).
 
 A leitura usa openpyxl; a geração escreve direto no XML do template (mesma base do FOR.092), preservando
 formatação, imagens, listas e fórmulas. Os campos são localizados pelos rótulos do próprio formulário.
@@ -10,18 +10,22 @@ from datetime import date
 
 from openpyxl import load_workbook
 from openpyxl.styles.numbers import is_date_format
+from openpyxl.utils import get_column_letter
 
 from procedures.services.controle_treinamento_service import ErroPlanilha, Planilha, col_para_num, serial_data
-from registros import numeracao, plano
+from registros import numeracao, outros, plano
 from registros.importacao import ErroImportacao, _data, _texto, norm
 from registros.models import DetalheRNC, RegistroQualidade as R
 
 PRIMEIRA_ACAO = 9
-COLUNA_ID = "P"
-COLUNAS_PLANO = {
-    "numero": "B", "entrada": "C", "problema": "D", "lab": "E", "kpi": "F", "descricao": "G", "classificacao": "H",
-    "status": "I", "prioridade": "J", "quem": "K", "prazo_inicial": "L", "prazo": "M", "comentarios": "N", "eficaz": "O",
-}
+# cabeçalho do plano de ação (linha 8) -> campo; cada formulário tem a sua ordem de colunas
+CABECALHOS = [
+    ("no acao", "numero"), ("check list", "entrada"), ("input", "entrada"), ("referencia", "referencia"),
+    ("problema", "problema"), ("lab", "lab"), ("kpi", "kpi"), ("descricao", "descricao"),
+    ("classificacao", "classificacao"), ("situacao da mudanca", "momento"), ("status", "status"),
+    ("priorida", "prioridade"), ("quem", "quem"), ("comentarios", "comentarios"), ("acao eficaz", "eficaz"),
+]
+TIPO_DO_FORM = {"FOR071": "RNC", "FOR137": "GESTAO_MUDANCA", "FOR135": "REVISAO_GERENCIAL"}
 # campo -> (início do rótulo, coluna do valor)
 ROTULOS_RNC = {
     "unidade": ("unidade", "C"), "numero": ("no da rnc", "C"), "data_abertura": ("data da abertura", "G"),
@@ -60,6 +64,8 @@ _MARCA = re.compile(r"\(([^()]*)\)(\s*)([^()]*)")
 def rotulo(campo):
     if campo in ROTULOS_REG:
         return ROTULOS_REG[campo]
+    if campo in outros.ROTULOS:
+        return outros.ROTULOS[campo]
     return DetalheRNC._meta.get_field(campo).verbose_name
 
 
@@ -88,13 +94,33 @@ def _abas(wb):
     return rnc, plano_ws
 
 
+def colunas_do_plano(ws):
+    """({campo: coluna}, coluna do identificador oculto, logo depois da última)."""
+    colunas, ultima = {}, 1
+    for cel in ws[PRIMEIRA_ACAO - 1]:
+        titulo = norm(cel.value)
+        if not titulo:
+            continue
+        if "deadline" in titulo:
+            campo = "prazo_inicial" if "1 deadline" in titulo else "prazo"
+        else:
+            campo = next((c for inicio, c in CABECALHOS if titulo.startswith(inicio)), None)
+        if campo:
+            colunas.setdefault(campo, cel.column_letter)
+            ultima = max(ultima, cel.column)
+    return colunas, get_column_letter(ultima + 1)
+
+
 def reconhecer(wb):
+    formulario, _ = outros.aba_principal(wb)
+    if formulario:
+        return formulario
     rnc, plano_ws = _abas(wb)
     if rnc is not None:
         return "FOR071"
     if plano_ws is not None:
         return "FOR134"
-    raise ErroImportacao("Formulário não reconhecido: envie um FOR.071 (RNC) ou FOR.134 (Plano de Ação).")
+    raise ErroImportacao("Formulário não reconhecido: envie um FOR.071, FOR.134, FOR.135 ou FOR.137.")
 
 
 def _celulas_rnc(ws):
@@ -169,8 +195,9 @@ def _ler_ferramentas(wb, avisos):
 
 def _ler_plano(ws, avisos):
     acoes = []
+    colunas, coluna_id = colunas_do_plano(ws)
     for n in range(PRIMEIRA_ACAO, ws.max_row + 1):
-        bruto = {c: ws[f"{col}{n}"].value for c, col in COLUNAS_PLANO.items()}
+        bruto = {c: ws[f"{colunas[c]}{n}"].value if c in colunas else None for c in plano.CAMPOS}
         if not (_texto(bruto["descricao"]) or _texto(bruto["problema"])):
             continue
         item = {c: _texto(bruto[c]) for c in plano.CAMPOS}
@@ -187,20 +214,21 @@ def _ler_plano(ws, avisos):
             avisos.append(f"Ação {item['numero']}: status não reconhecido.")
         item["prioridade"] = {"s": "S", "y": "S", "n": "N"}.get(norm(item["prioridade"]), "")
         item["classificacao"] = {"preventiva": "Preventiva", "corretiva": "Corretiva"}.get(norm(item["classificacao"]), "")
+        item["momento"] = {norm(v): v for v in outros.MOMENTOS}.get(norm(item["momento"]), "")
         item["eficaz"] = {norm(v): v for v, _ in plano.ComplementoAcao.EFICACIAS}.get(norm(item["eficaz"]), "")
-        ident = _texto(ws[f"{COLUNA_ID}{n}"].value)
+        ident = _texto(ws[f"{coluna_id}{n}"].value)
         item["id"] = int(float(ident)) if re.fullmatch(r"\d+(\.0)?", ident) else 0
         item["linha"] = n
         acoes.append(item)
     return acoes
 
 
-def numero_do_texto(texto):
+def numero_do_texto(texto, prefixo="PA"):
     """Número de registro contido num texto (nome do arquivo ou célula), ou ""."""
     m = re.search(r"(RNC|PA|GM|MOC|RG|A3|8D)?[\s\-_]*([A-Z]{3})[\s\-_.]+(\d{1,4})[\s\-_./]+((?:19|20)\d\d)", str(texto or ""), re.I)
     if not m:
         return ""
-    return numeracao.formatar((m.group(1) or "PA").upper(), m.group(2).upper(), int(m.group(3)), int(m.group(4)))
+    return numeracao.formatar((m.group(1) or prefixo).upper(), m.group(2).upper(), int(m.group(3)), int(m.group(4)))
 
 
 def ler(dados: bytes, nome_arquivo: str):
@@ -208,7 +236,14 @@ def ler(dados: bytes, nome_arquivo: str):
     formulario = reconhecer(wb)
     ws_rnc, ws_plano = _abas(wb)
     avisos, campos = [], {}
-    if ws_rnc is not None:
+    prefixo = numeracao.PREFIXO_DO_TIPO.get(TIPO_DO_FORM.get(formulario), "PA")
+    if formulario in outros.CAMPOS:
+        _, ws = outros.aba_principal(wb)
+        campos = outros.ler_campos(ws, formulario, avisos, _marcados)
+        numero_interno = numero_do_texto(campos.pop("numero", ""), prefixo)
+        if formulario == "FOR137":
+            campos["checklist"] = outros.ler_checklist(wb, avisos)
+    elif ws_rnc is not None:
         for campo, ref in _celulas_rnc(ws_rnc).items():
             bruto = ws_rnc[ref].value
             if campo in ("data_abertura", "data_fechamento"):
@@ -225,11 +260,11 @@ def ler(dados: bytes, nome_arquivo: str):
                 campos[campo] = " / ".join(ORIGEM_DO_FORM.get(m, m) for m in _marcados(_texto(bruto)))[:60]
             else:
                 campos[campo] = _texto(bruto)
-        numero_interno = numero_do_texto(campos.pop("numero", ""))
+        numero_interno = numero_do_texto(campos.pop("numero", ""), prefixo)
         campos.update(_ler_ferramentas(wb, avisos))
     else:
         numero_interno = numero_do_texto(ws_plano["D5"].value)
-    numero_arquivo = numero_do_texto(nome_arquivo)
+    numero_arquivo = numero_do_texto(nome_arquivo, prefixo)
     return {
         "formulario": formulario,
         "numero_interno": numero_interno,
@@ -241,16 +276,21 @@ def ler(dados: bytes, nome_arquivo: str):
     }
 
 
+def perguntas_do_template(template):
+    dados = base64.b64decode(template.arquivo_base64 or "")
+    return outros.perguntas(_abrir(dados)) if dados else []
+
+
 def validar_template(formulario, dados: bytes):
     Planilha(dados)
     if reconhecer(_abrir(dados)) != formulario:
         raise ErroImportacao("O arquivo não corresponde ao formulário escolhido.")
 
 
-def _coluna_oculta(pl, aba):
+def _coluna_oculta(pl, aba, coluna):
     xml = pl.xml_aba(aba)
     p = pl.prefixo(xml)
-    n = col_para_num(COLUNA_ID)
+    n = col_para_num(coluna)
     nova = f'<{p}col min="{n}" max="{n}" width="8" hidden="1" customWidth="1"/>'
     cols = re.search(r"<%scols>(.*?)</%scols>" % (p, p), xml, re.S)
     if cols:
@@ -320,11 +360,10 @@ def _formatar_datas(pl, ws, refs):
     pl._txt[pl.aba(aba)["parte"]] = xml
 
 
-def _altura_das_linhas(pl, ws, linhas):
+def _altura_das_linhas(pl, ws, linhas, larguras):
     """Aumenta a linha quando o texto não cabe (o Excel não ajusta a altura sozinho ao abrir)."""
     xml = pl.xml_aba(ws.title)
     p = pl.prefixo(xml)
-    larguras = {"D": 45, "G": 60, "N": 30}  # caracteres que cabem por linha em cada coluna larga
     for n, linha in linhas.items():
         total = max(
             sum(len(parte) // cabem + 1 for parte in str(linha.get(col, "")).split("\n"))
@@ -334,6 +373,9 @@ def _altura_das_linhas(pl, ws, linhas):
         altura = min(total * 13, 400)
 
         def ajusta(m):
+            atual = re.search(r'\sht="([\d.]+)"', m.group(1))
+            if atual and float(atual.group(1)) >= altura:
+                return m.group(0)  # a linha do formulário já é alta o bastante
             attrs = re.sub(r'\s(?:ht|customHeight)="[^"]*"', "", m.group(1))
             return f'<{p}row{attrs} ht="{altura}" customHeight="1">'
 
@@ -343,12 +385,12 @@ def _altura_das_linhas(pl, ws, linhas):
 
 def _escrever_plano(pl, ws, registro, com_prioridade_sn):
     aba = ws.title
-    cols = [*COLUNAS_PLANO.values()]
+    colunas, coluna_id = colunas_do_plano(ws)
     linhas, datas = {}, []
     for n, (acao, comp) in enumerate(plano.acoes_do_registro(registro), PRIMEIRA_ACAO):
         v = plano.valores(acao, comp)
-        linha = {COLUNA_ID: acao.pk}
-        for campo, col in COLUNAS_PLANO.items():
+        linha = {coluna_id: acao.pk}
+        for campo, col in colunas.items():
             valor = v[campo]
             if not valor:
                 continue
@@ -361,12 +403,63 @@ def _escrever_plano(pl, ws, registro, com_prioridade_sn):
                 valor = "Y"
             linha[col] = valor
         linhas[n] = linha
-    estilos = {c: pl.celula_info(aba, PRIMEIRA_ACAO, c)[0] for c in cols}
-    # A coluna B já vem numerada no formulário: só é sobrescrita onde há ação.
-    pl.escrever_aba(aba, PRIMEIRA_ACAO, [*cols[1:], COLUNA_ID], linhas, estilos)
+    limpar = [col for campo, col in colunas.items() if campo != "numero"]  # o Nº já vem preenchido
+    estilos = {c: pl.celula_info(aba, PRIMEIRA_ACAO, c)[0] for c in colunas.values()}
+    pl.escrever_aba(aba, PRIMEIRA_ACAO, [*limpar, coluna_id], linhas, estilos)
     _formatar_datas(pl, ws, datas)
-    _altura_das_linhas(pl, ws, linhas)
-    _coluna_oculta(pl, aba)
+    larguras = {colunas[c]: n for c, n in (("problema", 45), ("descricao", 60), ("comentarios", 30)) if c in colunas}
+    _altura_das_linhas(pl, ws, linhas, larguras)
+    _coluna_oculta(pl, aba, coluna_id)
+
+
+def _gerar_ficha(pl, wb, formulario, registro):
+    """FOR.137 / FOR.135: preenche o relatório e, no FOR.137, os checklists."""
+    _, ws = outros.aba_principal(wb)
+    dados = outros.ficha_do(registro).dados
+    marca = {c.chave for c in outros.CAMPOS[formulario] if c.tipo == "marca"}
+    datas_chave = {c.chave for c in outros.campos_da_ficha(formulario) if c.tipo == "data"} | {"data_abertura"}
+    celulas, datas, alturas = {}, [], {}
+    for chave, ref in outros.celulas(ws, formulario).items():
+        if chave == "numero":
+            valor = registro.numero
+        elif chave == "unidade":
+            valor = registro.unidade.nome
+        elif chave in marca:
+            modelo = _texto(ws[ref].value)
+            escolhidos = []
+            for v in dados.get(chave, "").split(" / "):
+                if v.startswith("Outros:") and (lacuna := re.search(r"Outros:_+", modelo)):
+                    detalhe = v.removeprefix("Outros:").strip()
+                    v = f"Outros:__{detalhe}__" if detalhe else lacuna.group(0)
+                    modelo = modelo.replace(lacuna.group(0), v)
+                if v:
+                    escolhidos.append(v)
+            celulas[ref] = _marcar(modelo, escolhidos)
+            continue
+        else:
+            valor = registro.data_abertura.isoformat() if chave == "data_abertura" else dados.get(chave, "")
+        if chave in datas_chave and valor:
+            valor = serial_data(date.fromisoformat(valor))
+            datas.append(ref)
+        celulas[ref] = valor
+        col, n = re.match(r"([A-Z]+)(\d+)", ref).groups()
+        if isinstance(valor, str) and (len(valor) > 90 or "\n" in valor):
+            alturas.setdefault(int(n), {})[col] = valor
+    _escrever(pl, ws.title, celulas)
+    _formatar_datas(pl, ws, datas)
+    cabem = 45 if formulario == "FOR135" else 110
+    for n, linha in alturas.items():
+        _altura_das_linhas(pl, ws, {n: linha}, {col: cabem for col in linha})
+    respostas = dados.get("checklist", {})
+    for aba, itens in outros.perguntas(wb) if respostas else []:
+        celulas = {}
+        for item in itens:
+            resposta = respostas.get(item["chave"])
+            if resposta:
+                for r, col, _ in outros.RESPOSTAS:
+                    celulas[f"{col}{item['linha']}"] = "x" if r == resposta["r"] else ""
+                celulas[f"H{item['linha']}"] = resposta["obs"]
+        _escrever(pl, aba, celulas)
 
 
 def gerar(template, registro) -> bytes:
@@ -376,7 +469,9 @@ def gerar(template, registro) -> bytes:
     wb = _abrir(dados)
     ws_rnc, ws_plano = _abas(wb)
     pl = Planilha(dados)
-    if template.formulario == "FOR071":
+    if template.formulario in outros.CAMPOS:
+        _gerar_ficha(pl, wb, template.formulario, registro)
+    elif template.formulario == "FOR071":
         detalhe = getattr(registro, "rnc", None) or DetalheRNC(registro=registro)
         celulas = {}
         for campo, ref in _celulas_rnc(ws_rnc).items():
@@ -426,6 +521,7 @@ def gerar(template, registro) -> bytes:
                        "B12": b.get("problema", "")}
             _escrever(pl, nomes["brainstorming"], celulas)
     if ws_plano is not None:
-        _escrever(pl, ws_plano.title, {"D5": registro.numero})
-        _escrever_plano(pl, ws_plano, registro, template.formulario == "FOR071")
+        if template.formulario not in outros.CAMPOS:  # nesses, o número do plano é fórmula do relatório
+            _escrever(pl, ws_plano.title, {"D5": registro.numero})
+        _escrever_plano(pl, ws_plano, registro, template.formulario != "FOR134")
     return pl.salvar()

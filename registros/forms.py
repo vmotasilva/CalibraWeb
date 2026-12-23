@@ -1,7 +1,7 @@
 from django import forms
 
 from registros import numeracao
-from registros import formularios, plano
+from registros import formularios, outros, plano
 from registros.models import FORMULARIOS, ComplementoAcao, DetalheRNC, RegistroQualidade as R
 from rh.models import Colaborador
 
@@ -157,6 +157,8 @@ class AcaoForm(forms.Form):
     descricao = forms.CharField(label="Descrição", widget=_area(3))
     problema = forms.CharField(label="Problema", required=False, widget=_area())
     entrada = forms.CharField(label="Input", required=False, max_length=60)
+    referencia = forms.CharField(label="Referência no checklist", required=False, max_length=60)
+    momento = forms.ChoiceField(label="Situação da mudança", required=False, choices=[("", "---"), *ComplementoAcao.MOMENTOS])
     lab = forms.CharField(label="Lab", required=False, max_length=60)
     kpi = forms.CharField(label="KPI", required=False, max_length=100)
     classificacao = forms.ChoiceField(label="Classificação", required=False, choices=[("", "---"), *ComplementoAcao.CLASSIFICACOES])
@@ -178,3 +180,72 @@ class AcaoForm(forms.Form):
         self.fields["responsaveis"].queryset = _colaboradores()
         self.fields["responsaveis"].label_from_instance = lambda c: c.nome_completo
         _estilizar(self)
+
+
+class FichaForm(forms.Form):
+    """Tela do FOR.137 / FOR.135: campos do formulário e, no FOR.137, os checklists de EHS."""
+
+    def __init__(self, *args, formulario, ficha, checklist=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.ficha, dados = ficha, ficha.dados
+        for c in outros.campos_da_ficha(formulario):
+            valor = dados.get(c.chave, "")
+            if c.tipo == "data":
+                campo = forms.DateField(label=c.titulo, required=False, initial=valor,
+                                        widget=forms.DateInput(attrs={"type": "date"}))
+            elif c.tipo == "marca":
+                atuais = [v for v in valor.split(" / ") if v]
+                opcoes = [*c.opcoes, *[v for v in atuais if v not in c.opcoes]]
+                campo = forms.MultipleChoiceField(
+                    label=c.titulo, required=False, initial=atuais, choices=[(o, o.rstrip(":")) for o in opcoes],
+                    widget=forms.CheckboxSelectMultiple)
+            else:
+                campo = forms.CharField(label=c.titulo, required=False, initial=valor,
+                                        widget=_area() if c.tipo == "area" else None)
+            self.fields[c.chave] = campo
+        respostas = dados.get("checklist", {})
+        self.perguntas, abas = [], []
+        for aba, itens in checklist:
+            linhas = []
+            for item in itens:
+                i = len(self.perguntas)
+                self.perguntas.append(item["chave"])
+                atual = respostas.get(item["chave"], {})
+                self.fields[f"ck{i}_r"] = forms.ChoiceField(
+                    required=False, initial=atual.get("r", ""),
+                    choices=[("", "—"), *[(r, rotulo) for r, _, rotulo in outros.RESPOSTAS]])
+                self.fields[f"ck{i}_obs"] = forms.CharField(required=False, initial=atual.get("obs", ""))
+                self.fields[f"ck{i}_obs"].widget.attrs["placeholder"] = "Observação"
+                linhas.append((item, f"ck{i}_r", f"ck{i}_obs"))
+            abas.append((aba, linhas))
+        for campo in self.fields.values():
+            if not isinstance(campo.widget, forms.CheckboxSelectMultiple):
+                classe = "form-select" if isinstance(campo.widget, forms.Select) else "form-control"
+                campo.widget.attrs.setdefault("class", f"{classe} {classe}-sm")
+        self.abas = [(aba, [{**item, "resposta": self[r], "obs": self[o]} for item, r, o in linhas])
+                     for aba, linhas in abas]
+
+    def save(self):
+        dados = dict(self.ficha.dados)
+        for nome, valor in self.cleaned_data.items():
+            if nome.startswith("ck") and nome[2:3].isdigit():
+                continue
+            if isinstance(valor, list):
+                valor = " / ".join(valor)
+            elif hasattr(valor, "isoformat"):
+                valor = valor.isoformat()
+            dados[nome] = (valor or "").replace("\r\n", "\n").strip()
+        respostas = dict(dados.get("checklist", {}))
+        for i, chave in enumerate(self.perguntas):
+            item = {"r": self.cleaned_data[f"ck{i}_r"], "obs": self.cleaned_data[f"ck{i}_obs"].strip()}
+            if item["r"] or item["obs"]:
+                respostas[chave] = item
+            else:
+                respostas.pop(chave, None)
+        if respostas:
+            dados["checklist"] = respostas
+        else:
+            dados.pop("checklist", None)
+        self.ficha.dados = {k: v for k, v in dados.items() if v}
+        self.ficha.save()
+        return self.ficha

@@ -13,6 +13,7 @@ urlpatterns = [
     path("importar/<int:pk>/", views.previa, name="previa"),
     path("templates/", views.templates, name="templates"),
     path("<int:pk>/ver/", views.detalhe, name="detalhe"),
+    path("<int:pk>/ficha/", views.ficha, name="ficha"),
     path("<int:pk>/tratativa/", views.tratativa, name="tratativa"),
     path("<int:pk>/acao/", views.acao, name="acao"),
     path("<int:pk>/acao/<int:acao_id>/", views.acao, name="acao_editar"),

@@ -11,7 +11,7 @@
             {% if pode_novo %}<a class="btn btn-sm btn-primary" href="{% url 'registros:novo' %}"><i class="bi bi-plus-lg"></i> Novo registro</a>{% endif %}
             {% if pode_exportar %}<a class="btn btn-sm btn-success" href="{% url 'registros:exportar' %}?{{ filtros }}"><i class="bi bi-file-earmark-excel"></i> Gerar FOR.164</a>{% endif %}
             {% if pode_importar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:importar' %}"><i class="bi bi-upload"></i> Importar FOR.164</a>{% endif %}
-            {% if pode_importar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:formularios' %}"><i class="bi bi-files"></i> Importar RNC / Plano</a>{% endif %}
+            {% if pode_importar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:formularios' %}"><i class="bi bi-files"></i> Importar formulários</a>{% endif %}
             {% if pode_templates %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:templates' %}"><i class="bi bi-file-earmark-code"></i> Template</a>{% endif %}
         </div>
     </div>

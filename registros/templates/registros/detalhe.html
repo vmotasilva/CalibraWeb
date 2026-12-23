@@ -13,6 +13,7 @@
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:lista' %}">Voltar</a>
             {% if pode_editar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:editar' registro.pk %}">Editar registro</a>{% endif %}
             {% if pode_editar and registro.tipo == "RNC" %}<a class="btn btn-sm btn-primary" href="{% url 'registros:tratativa' registro.pk %}">Tratativa da RNC</a>{% endif %}
+            {% if pode_editar and tem_ficha %}<a class="btn btn-sm btn-primary" href="{% url 'registros:ficha' registro.pk %}">Preencher formulário</a>{% endif %}
             {% for codigo, rotulo in gerar %}<a class="btn btn-sm btn-success" href="{% url 'registros:gerar' registro.pk codigo %}"><i class="bi bi-file-earmark-excel"></i> {{ rotulo }}</a>{% endfor %}
             {% if pode_importar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:formularios' %}"><i class="bi bi-upload"></i> Importar</a>{% endif %}
         </div>
@@ -50,6 +51,12 @@
             <div class="col-md-4"><strong>Verificada por:</strong> {{ rnc.eficacia_responsavel.nome_completo }} {{ rnc.eficacia_data|date:"d/m/Y" }}</div>
         </div>
     </div>
+    {% endif %}
+
+    {% if ficha %}
+    <div class="card card-body mb-3 small"><div class="row g-2">
+        {% for titulo, valor in ficha %}<div class="col-md-6"><strong>{{ titulo }}:</strong> {{ valor|linebreaksbr }}</div>{% endfor %}
+    </div></div>
     {% endif %}
 
     <div class="d-flex justify-content-between align-items-center mb-2">
