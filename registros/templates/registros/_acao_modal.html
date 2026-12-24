@@ -1,0 +1,29 @@
+{% if somente_atualizacao %}{% include "registros/_acao_atualizar.html" %}{% else %}
+<div class="modal-header">
+    <h5 class="modal-title" id="popup-acao-titulo">Ação {{ numero }} <span class="badge text-bg-primary ms-2">{{ registro.numero }}</span></h5>
+    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+</div>
+<div class="modal-body">
+    {% if form %}
+    <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#aba-ver" role="tab">Ver</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#aba-atualizar" role="tab">Atualizar</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#aba-editar" role="tab">Editar</button></li>
+    </ul>
+    {% endif %}
+    <div class="tab-content">
+        <div class="tab-pane show active small" id="aba-ver" role="tabpanel">
+            {% for titulo, valor in detalhes %}<div class="mb-3"><div class="text-muted fw-semibold">{{ titulo }}</div>{{ valor|linebreaksbr }}</div>{% endfor %}
+            <dl class="row g-3 mb-2">
+                {% for titulo, valor in dados %}<div class="col-6 col-md-3"><dt class="text-muted fw-semibold">{{ titulo }}</dt><dd class="mb-0">{{ valor }}</dd></div>{% endfor %}
+            </dl>
+            <div class="text-muted fw-semibold">Colaboradores responsáveis</div>
+            {% for c in responsaveis %}<span class="badge text-bg-light border me-1">{{ c.nome_completo }}</span>{% empty %}<span class="text-muted">Nenhum vinculado</span>{% endfor %}
+        </div>
+        {% if form %}
+        <div class="tab-pane" id="aba-atualizar" role="tabpanel">{% include "registros/_acao_atualizar.html" %}</div>
+        <div class="tab-pane" id="aba-editar" role="tabpanel">{% include "registros/_acao_editar.html" %}</div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}

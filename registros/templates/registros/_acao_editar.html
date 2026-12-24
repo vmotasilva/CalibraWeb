@@ -1,0 +1,5 @@
+<form method="post" action="{% url 'registros:acao_editar' registro.pk acao.pk %}" data-alvo="#aba-editar">
+    {% csrf_token %}
+    <div class="row g-3">{% include "registros/_acao_campos.html" %}</div>
+    <div class="d-flex justify-content-end mt-3"><button class="btn btn-sm btn-primary">Salvar alterações</button></div>
+</form>

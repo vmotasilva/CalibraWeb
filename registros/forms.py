@@ -200,6 +200,22 @@ class AcaoForm(forms.Form):
         return d
 
 
+class AtualizacaoForm(forms.Form):
+    """Andamento de uma ação, sem abrir o formulário inteiro."""
+
+    status = forms.ChoiceField(label="Status")
+    prazo = forms.DateField(label="Prazo atual", required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    eficaz = forms.ChoiceField(label="Ação eficaz?", required=False, choices=[("", "---"), *ComplementoAcao.EFICACIAS])
+    comentario = forms.CharField(label="Novo comentário", required=False, widget=_area(3),
+                                 help_text="É acrescentado aos comentários do plano, com a data e o seu nome.")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        rotulos = [*plano.SITUACAO_ROTULO.values(), plano.COMPLETA, plano.CANCELADA]
+        self.fields["status"].choices = [(r, r) for r in rotulos]
+        _estilizar(self)
+
+
 class FichaForm(forms.Form):
     """Tela do FOR.137, FOR.135, A3 e MOC: campos do formulário e, no FOR.137 e no MOC, os checklists."""
 
