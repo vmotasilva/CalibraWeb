@@ -23,7 +23,7 @@
             <datalist id="origens">{% for o in origens %}<option value="{{ o }}">{% endfor %}</datalist>
         </div>
         <div class="card-footer d-flex justify-content-between">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:lista' %}">Voltar</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% if registro.pk %}{% url 'registros:detalhe' registro.pk %}{% else %}{% url 'registros:lista' %}{% endif %}">Voltar</a>
             <button class="btn btn-sm btn-primary">Salvar</button>
         </div>
     </form>

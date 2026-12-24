@@ -4,48 +4,88 @@
 {% block header_title %}Controle de Registros{% endblock %}
 
 {% block content %}
-<div class="container py-3" style="max-width: 1000px;">
-    <h4 class="mb-3">{{ registro.get_tipo_display }} · {{ registro.numero }}</h4>
+<style>
+    .ficha-secao, .ficha-ck { scroll-margin-top: 80px; }
+    .ficha-indice { position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow-y: auto; }
+    .ficha-indice a { display: block; padding: .3rem .6rem; border-radius: .375rem; text-decoration: none; color: inherit; }
+    .ficha-indice a:hover { background: rgba(13, 110, 253, .1); color: #0d6efd; }
+    .ficha-secao textarea { field-sizing: content; min-height: 4.5rem; max-height: 20rem; }
+    .ficha-barra { position: sticky; bottom: 0; z-index: 5; }
+</style>
+<div class="container py-3" style="max-width: 1250px;">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h4 class="mb-0">{{ registro.get_tipo_display }} · {{ registro.numero }}</h4>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:detalhe' registro.pk %}">Voltar</a>
+    </div>
     <form method="post">
         {% csrf_token %}
-        {% for titulo, campos in grupos %}
-        {% if titulo %}
-        <details class="card mb-2" {% if forloop.first %}open{% endif %}>
-            <summary class="card-header small fw-bold">{{ titulo }}</summary>
-            <div class="card-body"><div class="row g-3">
-                {% for campo in campos %}<div class="col-md-6">{% include "registros/_campo.html" %}</div>{% endfor %}
-            </div></div>
-        </details>
-        {% else %}
-        <div class="card card-body mb-3"><div class="row g-3">
-            {% for campo in campos %}<div class="col-md-6">{% include "registros/_campo.html" %}</div>{% endfor %}
-        </div></div>
-        {% endif %}
-        {% endfor %}
+        <div class="row g-3">
+            <nav class="col-lg-3 d-none d-lg-block">
+                <div class="ficha-indice card card-body p-2 small">
+                    {% for titulo, campos in grupos %}<a href="#secao-{{ forloop.counter }}">{{ forloop.counter }}. {{ titulo }}</a>{% endfor %}
+                    {% if form.abas %}<div class="text-muted text-uppercase fw-bold px-2 pt-2 border-top mt-1">Checklists</div>{% endif %}
+                    {% for aba, linhas in form.abas %}<a href="#checklist-{{ forloop.counter }}">{{ aba }}</a>{% endfor %}
+                </div>
+            </nav>
 
-        {% if sem_template %}<div class="alert alert-info small">Envie o formulário na tela de templates para responder os checklists das áreas.</div>{% endif %}
-        {% for aba, linhas in form.abas %}
-        <details class="card mb-2">
-            <summary class="card-header small fw-bold">Checklist: {{ aba }} ({{ linhas|length }} perguntas)</summary>
-            <div class="table-responsive">
-                <table class="table table-sm small align-top mb-0">
-                    {% for l in linhas %}
-                    <tr>
-                        <td style="width: 36px;">{{ l.numero }}</td>
-                        <td style="min-width: 280px;">{{ l.pergunta|linebreaksbr }}</td>
-                        <td style="min-width: 90px;">{{ l.resposta }}</td>
-                        <td style="min-width: 200px;">{{ l.obs }}</td>
-                    </tr>
-                    {% endfor %}
-                </table>
+            <div class="col-lg-9">
+                {% for titulo, campos in grupos %}
+                <section class="ficha-secao card shadow-sm mb-3" id="secao-{{ forloop.counter }}">
+                    <h6 class="card-header mb-0 fw-bold"><span class="badge text-bg-primary me-2">{{ forloop.counter }}</span>{{ titulo }}</h6>
+                    <div class="card-body"><div class="row g-3">
+                        {% for item in campos %}
+                        {% if item.tipo == "marca" %}
+                        <div class="col-12">
+                            <div class="form-label small fw-bold mb-1">{{ item.campo.label }}</div>
+                            <div class="d-flex flex-wrap gap-2" role="group" aria-label="{{ item.campo.label }}">
+                                {% for opcao in item.campo %}
+                                <input type="checkbox" class="btn-check" name="{{ opcao.data.name }}" value="{{ opcao.data.value }}" id="{{ opcao.id_for_label }}" {% if opcao.data.selected %}checked{% endif %}>
+                                <label class="btn btn-sm btn-outline-primary rounded-pill" for="{{ opcao.id_for_label }}">{{ opcao.choice_label }}</label>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% else %}
+                        <div class="{% if item.tipo == 'area' %}col-md-6{% else %}col-md-4{% endif %}">{% include "registros/_campo.html" with campo=item.campo %}</div>
+                        {% endif %}
+                        {% endfor %}
+                    </div></div>
+                </section>
+                {% endfor %}
+
+                {% if sem_template %}<div class="alert alert-info small">Envie o formulário na tela de templates para responder os checklists das áreas.</div>{% endif %}
+                {% for aba, linhas in form.abas %}
+                <details class="ficha-ck card mb-2" id="checklist-{{ forloop.counter }}">
+                    <summary class="card-header small fw-bold">Checklist: {{ aba }} ({{ linhas|length }} perguntas)</summary>
+                    <div class="table-responsive">
+                        <table class="table table-sm small align-top mb-0">
+                            {% for l in linhas %}
+                            <tr>
+                                <td style="width: 36px;">{{ l.numero }}</td>
+                                <td style="min-width: 280px;">{{ l.pergunta|linebreaksbr }}</td>
+                                <td style="min-width: 90px;">{{ l.resposta }}</td>
+                                <td style="min-width: 200px;">{{ l.obs }}</td>
+                            </tr>
+                            {% endfor %}
+                        </table>
+                    </div>
+                </details>
+                {% endfor %}
+
+                <div class="ficha-barra d-flex justify-content-end gap-2 bg-body border-top py-2">
+                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:detalhe' registro.pk %}">Cancelar</a>
+                    <button class="btn btn-sm btn-primary px-4">Salvar</button>
+                </div>
             </div>
-        </details>
-        {% endfor %}
-
-        <div class="d-flex justify-content-between mt-3">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:detalhe' registro.pk %}">Voltar</a>
-            <button class="btn btn-sm btn-primary">Salvar</button>
         </div>
     </form>
 </div>
+<script>
+    // O link do índice abre o checklist recolhido.
+    document.querySelectorAll('.ficha-indice a').forEach(function (a) {
+        a.addEventListener('click', function () {
+            var alvo = document.querySelector(a.getAttribute('href'));
+            if (alvo && alvo.tagName === 'DETAILS') alvo.open = true;
+        });
+    });
+</script>
 {% endblock %}

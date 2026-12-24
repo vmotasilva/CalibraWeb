@@ -171,6 +171,8 @@ class AcaoForm(forms.Form):
     prioridade = forms.ChoiceField(label="Prioridade", required=False, choices=[("", "---"), ("S", "Sim"), ("N", "Não")])
     responsaveis = forms.ModelMultipleChoiceField(label="Responsáveis", queryset=Colaborador.objects.none(), required=False,
                                                   widget=forms.SelectMultiple(attrs={"size": 6}))
+    sem_colaborador = forms.BooleanField(label="O responsável não é um colaborador cadastrado (externo, área)",
+                                         required=False)
     quem = forms.CharField(label="Quem (texto do formulário)", required=False, max_length=300,
                            help_text="Deixe vazio para usar os nomes dos responsáveis.")
     prazo_inicial = forms.DateField(label="1º prazo", required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
@@ -185,6 +187,17 @@ class AcaoForm(forms.Form):
         self.fields["responsaveis"].queryset = _colaboradores()
         self.fields["responsaveis"].label_from_instance = lambda c: c.nome_completo
         _estilizar(self)
+        self.fields["sem_colaborador"].widget.attrs["class"] = "form-check-input"
+
+    def clean(self):
+        d = super().clean()
+        aberta = d.get("status") not in (plano.COMPLETA, plano.CANCELADA)
+        if aberta and not d.get("responsaveis"):
+            if not d.get("sem_colaborador"):
+                self.add_error("responsaveis", "Selecione o colaborador responsável, ou marque que não é um colaborador.")
+            elif not d.get("quem"):
+                self.add_error("quem", "Informe quem é o responsável.")
+        return d
 
 
 class FichaForm(forms.Form):
@@ -210,7 +223,7 @@ class FichaForm(forms.Form):
             self.fields[c.chave] = campo
         self._grupos = {}
         for c in outros.campos_da_ficha(formulario):
-            self._grupos.setdefault(c.grupo, []).append(c.chave)
+            self._grupos.setdefault(c.grupo or "Dados", []).append((c.chave, c.tipo))
         respostas = dados.get("checklist", {})
         self.perguntas, abas = [], []
         for aba, itens in checklist:
@@ -234,8 +247,9 @@ class FichaForm(forms.Form):
                      for aba, linhas in abas]
 
     def grupos(self):
-        """[(título da seção, campos)]; seção sem título fica aberta."""
-        return [(titulo, [self[n] for n in nomes]) for titulo, nomes in self._grupos.items()]
+        """[(título da seção, [{campo, tipo}])], na ordem do formulário."""
+        return [(titulo, [{"campo": self[nome], "tipo": tipo} for nome, tipo in itens])
+                for titulo, itens in self._grupos.items()]
 
     def save(self):
         dados = dict(self.ficha.dados)

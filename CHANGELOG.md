@@ -11,6 +11,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
+### ✨ Adicionado (Controle de Registros: responsáveis das ações)
+- Tela **Vincular responsáveis**: liga os nomes escritos no "Quem" ao cadastro de colaboradores, com sugestão. O vínculo vale também para as próximas importações, e as ações em aberto aparecem na caixa de entrada da pessoa.
+- Ação em aberto passa a exigir um colaborador responsável, ou a marcação de que o responsável é externo.
+- Tela **Ações por colaborador**: total, em aberto, atrasadas, concluídas e eficazes.
+- As telas dos formulários e do registro passam a ser divididas em seções.
+- Ao importar ou vincular a partir de um registro, a tela mostra o código dele e o botão Voltar retorna ao detalhamento.
+
 ### ✨ Adicionado (Controle de Registros - fase 4: A3 e MOC)
 - Telas para preencher o **A3 (FOR.114)** e o **MOC (LATAM-FR-QMS-19)**, com as avaliações por área, as aprovações para início e encerramento e a avaliação de eficácia.
 - **Importação** e **geração** dos dois formulários a partir dos templates.

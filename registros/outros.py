@@ -103,6 +103,17 @@ FICHAS = (*CAMPOS, *EXTRAS)
 RESPOSTAS = (("S", "E", "Sim"), ("N", "F", "Não"), ("NA", "G", "N/A"))
 
 
+# Seções da tela do FOR.137 e do FOR.135: (título, primeiro campo). O A3 e o MOC já trazem a seção em cada campo.
+SECOES = {
+    "FOR137": (("Identificação", "solicitante"), ("Descrição da mudança", "situacao_antes"),
+               ("Impacto e riscos", "processos"), ("Análise e decisão", "implantada"),
+               ("Pós-mudança e eficácia", "testes"), ("Responsáveis", "ehs_nome")),
+    "FOR135": (("Reunião", "representante"), ("Itens da análise", "assunto1")),
+}
+# A data da mudança vem antes da evidência no formulário, mas na tela fica com a identificação.
+NA_SECAO = {"data_mudanca": "Identificação", "periodo": "Reunião"}
+
+
 def campos_da_ficha(formulario):
     """Campos editáveis na tela, na ordem do formulário."""
     if formulario in EXTRAS:
@@ -114,7 +125,13 @@ def campos_da_ficha(formulario):
         saida.append(c)
         if c.chave in LINHA_DATA:
             saida.append(Campo(LINHA_DATA[c.chave], (), ROTULOS[LINHA_DATA[c.chave]], "data"))
-    return saida + (CAMPOS_ITEM if formulario == "FOR135" else [])
+    saida += CAMPOS_ITEM if formulario == "FOR135" else []
+    inicios = {chave: titulo for titulo, chave in SECOES[formulario]}
+    secao, agrupados = SECOES[formulario][0][0], []
+    for c in saida:
+        secao = inicios.get(c.chave, secao)
+        agrupados.append(c._replace(grupo=NA_SECAO.get(c.chave, secao)))
+    return agrupados
 
 
 def aba_principal(wb):

@@ -8,13 +8,15 @@ from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
 from organization.models import Unidade
 from procedures.services.controle_treinamento_service import ErroPlanilha
-from registros import exportacao, formularios, importacao, importacao_formularios as imp_form, numeracao, outros, plano, servicos
+from registros import exportacao, formularios, importacao, importacao_formularios as imp_form, numeracao, outros, plano, servicos, vinculos
 from registros.forms import AcaoForm, FichaForm, RegistroForm, TemplateForm, TratativaForm
-from registros.models import DetalheRNC, ImportacaoRegistro, RegistroQualidade as R, TemplateControle
+from registros.models import DetalheRNC, ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R, TemplateControle
+from rh.models import Colaborador
 from shared.ocorrencias import invalidar_counts
 from shared.permissions import has_view_access
 
@@ -224,7 +226,12 @@ def detalhe(request, pk):
     if (r := _negado(request, "registros:detalhe")):
         return r
     reg = get_object_or_404(R.objects.select_related("unidade"), pk=pk)
-    acoes = [{"acao": a, "v": plano.valores(a, c), "prazo": a.prazo} for a, c in plano.acoes_do_registro(reg)]
+    mapa = importacao.mapa_colaboradores()
+    # Aberta, sem ninguém vinculado e com algum nome que não foi marcado como "não é colaborador".
+    sem_vinculo = lambda a, v: a.aberta and not a.responsaveis.all() and not (
+        v["quem"] and all(mapa.get(importacao.norm(n)) == () for n in importacao.nomes_de(v["quem"])))
+    acoes = [{"acao": a, "v": (v := plano.valores(a, c)), "prazo": a.prazo, "sem_vinculo": sem_vinculo(a, v)}
+             for a, c in plano.acoes_do_registro(reg)]
     rnc = getattr(reg, "rnc", None)
     ferramentas = sum(bool(x) for x in (rnc.ishikawa, rnc.porques, rnc.brainstorming)) if rnc else 0
     ativos = set(TemplateControle.objects.filter(ativo=True).values_list("formulario", flat=True))
@@ -240,14 +247,17 @@ def detalhe(request, pk):
     ficha_linhas = []
     if formulario:
         dados = outros.ficha_do(reg).dados
+        secoes = {}
         for c in outros.campos_da_ficha(formulario):
             if valor := dados.get(c.chave):
                 if c.tipo == "data":
                     valor = date.fromisoformat(valor).strftime("%d/%m/%Y")
-                ficha_linhas.append((c.titulo, valor))
+                secoes.setdefault(c.grupo or "Dados", []).append((c.titulo, valor, c.tipo == "area"))
+        ficha_linhas = list(secoes.items())
         if respostas := dados.get("checklist"):
             total = lambda r: sum(1 for v in respostas.values() if v["r"] == r)
-            ficha_linhas.append(("Checklists das áreas", f"{total('S')} Sim · {total('N')} Não · {total('NA')} N/A"))
+            resumo = f"{total('S')} Sim · {total('N')} Não · {total('NA')} N/A"
+            ficha_linhas.append(("Checklists das áreas", [("Respostas", resumo, False)]))
     return render(request, "registros/detalhe.html", {
         "ficha": ficha_linhas,
         "tem_ficha": bool(formulario),
@@ -324,13 +334,16 @@ def acao(request, pk, acao_id=None):
         alvo, comp = par
         inicial = plano.valores(alvo, comp)
         inicial.update(numero=comp.numero, prazo=alvo.prazo, prazo_inicial=comp.prazo_inicial or alvo.prazo,
-                       quem=comp.quem, responsaveis=list(alvo.responsaveis.all()))
+                       quem=comp.quem, responsaveis=list(alvo.responsaveis.all()),
+                       sem_colaborador=bool(comp.quem) and not alvo.responsaveis.all()
+                       and NomeResponsavel.objects.filter(colaborador=None, chave=importacao.norm(comp.quem)).exists())
     else:
         inicial = {"numero": plano.proximo_numero(reg)}
     form = AcaoForm(request.POST or None, initial=inicial)
     if request.method == "POST" and form.is_valid():
         d = dict(form.cleaned_data)
         pessoas = d.pop("responsaveis")
+        d.pop("sem_colaborador")
         for campo in ("prazo", "prazo_inicial"):
             d[campo] = d[campo].isoformat() if d[campo] else ""
         d["numero"] = str(d["numero"])
@@ -346,6 +359,67 @@ def acao(request, pk, acao_id=None):
         messages.success(request, "Ação salva.")
         return redirect("registros:detalhe", pk=pk)
     return render(request, "registros/acao.html", {"registro": reg, "form": form, "nova": acao_id is None})
+
+
+@login_required
+def responsaveis(request):
+    """Liga os nomes escritos no "Quem" ao cadastro de colaboradores."""
+    if (r := _negado(request, "registros:vincular")):
+        return r
+    pessoas = {vinculos.rotulo(c): c for c in Colaborador.objects.filter(is_active=True).order_by("nome_completo")}
+    if request.method == "POST":
+        if desfazer := request.POST.get("desfazer", ""):
+            if vinculo := NomeResponsavel.objects.filter(pk=desfazer if desfazer.isdigit() else 0).first():
+                vinculos.desfazer(vinculo, request.user)
+                messages.success(request, "Vínculo desfeito.")
+            return _voltar_para("registros:vincular", _de_onde_veio(request))
+        nomes = acoes = 0
+        desconhecidos = []
+        for i in request.POST.getlist("linha"):
+            chave, nome = request.POST.get(f"chave_{i}", ""), request.POST.get(f"nome_{i}", "")
+            texto = request.POST.get(f"pessoa_{i}", "").strip()
+            externo = bool(request.POST.get(f"externo_{i}"))
+            if not chave or not (texto or externo):
+                continue
+            if not externo and texto not in pessoas:
+                desconhecidos.append(nome)
+                continue
+            acoes += vinculos.vincular(chave, nome, None if externo else pessoas[texto], request.user)
+            nomes += 1
+        if nomes:
+            invalidar_counts(request.user)
+            messages.success(request, f"{nomes} nome(s) vinculado(s); {acoes} ação(ões) atualizada(s).")
+        if desconhecidos:
+            messages.warning(request, f"Escolha um colaborador da lista para: {', '.join(desconhecidos)}.")
+        return _voltar_para("registros:vincular", _de_onde_veio(request))
+    pendentes = vinculos.pendentes()
+    return render(request, "registros/responsaveis.html", {
+        "pendentes": pendentes[:150], "restantes": max(len(pendentes) - 150, 0), "pessoas": pessoas,
+        "vinculos": NomeResponsavel.objects.select_related("colaborador"), "origem": _de_onde_veio(request),
+    })
+
+
+@login_required
+def colaboradores(request):
+    """Métricas das ações por colaborador, com os mesmos filtros de tipo, unidade e ano da lista."""
+    if (r := _negado(request, "registros:metricas")):
+        return r
+    registros = _filtrar({k: request.GET.get(k, "") for k in ("tipo", "unidade", "ano")})
+    linhas, sem_vinculo = vinculos.por_colaborador(registros)
+    escolhido = request.GET.get("colaborador", "")
+    detalhe = pessoa = None
+    if escolhido.isdigit():
+        detalhe = vinculos.acoes_da_pessoa(registros, int(escolhido))
+        pessoa = Colaborador.objects.filter(pk=int(escolhido)).first()
+    filtros = request.GET.copy()
+    filtros.pop("colaborador", None)
+    return render(request, "registros/colaboradores.html", {
+        "linhas": linhas, "sem_vinculo": sem_vinculo, "detalhe": detalhe, "pessoa": pessoa,
+        "filtros": filtros.urlencode(), "tipos": R.TIPOS,
+        "unidades": Unidade.objects.filter(registros_qualidade__isnull=False).distinct(),
+        "anos": [d.year for d in R.objects.dates("data_abertura", "year", order="DESC")],
+        "pode_vincular": has_view_access(request.user, "registros:vincular"),
+    })
 
 
 @login_required
@@ -371,11 +445,22 @@ def gerar_formulario(request, pk, formulario):
     return resposta
 
 
+def _de_onde_veio(request):
+    """O registro de onde a pessoa abriu a tela (?registro=id), para lembrar qual documento é."""
+    valor = request.GET.get("registro", "")
+    return R.objects.filter(pk=valor).only("pk", "numero", "descricao").first() if valor.isdigit() else None
+
+
+def _voltar_para(nome, origem):
+    return redirect(reverse(nome) + (f"?registro={origem.pk}" if origem else ""))
+
+
 @login_required
 def importar_formularios(request):
     """Envio de formulários preenchidos (um ou vários) e fila de prévias pendentes."""
     if (r := _negado(request, "registros:formularios")):
         return r
+    origem = _de_onde_veio(request)
     pendentes = ImportacaoRegistro.objects.filter(
         situacao=ImportacaoRegistro.PREVIA, enviado_por=request.user).exclude(formulario="FOR164").order_by("id")
     if request.method == "POST":
@@ -392,10 +477,10 @@ def importar_formularios(request):
                 imp_form.aplicar(item, numero, request.user)
                 feitas += 1
             messages.success(request, f"{feitas} arquivo(s) gravado(s); {restam} precisam de revisão.")
-            return redirect("registros:formularios")
+            return _voltar_para("registros:formularios", origem)
         if acao_ == "descartar":
             pendentes.delete()
-            return redirect("registros:formularios")
+            return _voltar_para("registros:formularios", origem)
         erros, enviados = [], 0
         for arquivo in request.FILES.getlist("arquivo"):
             try:
@@ -409,14 +494,14 @@ def importar_formularios(request):
             messages.error(request, erro)
         if enviados:
             messages.success(request, f"{enviados} arquivo(s) lido(s). Revise abaixo.")
-        return redirect("registros:formularios")
+        return _voltar_para("registros:formularios", origem)
     fila = []
     for item in pendentes:
         numero = imp_form.numero_sugerido(item.dados)
         previa_ = imp_form.comparar(item.dados, numero)
         fila.append({"item": item, "numero": numero, "previa": previa_,
                      "revisar": imp_form.precisa_revisar(item.dados, previa_)})
-    return render(request, "registros/formularios.html", {"fila": fila})
+    return render(request, "registros/formularios.html", {"fila": fila, "origem": origem})
 
 
 @login_required
@@ -427,7 +512,9 @@ def previa_formulario(request, pk):
         ImportacaoRegistro.objects.exclude(formulario="FOR164"),
         pk=pk, enviado_por=request.user, situacao=ImportacaoRegistro.PREVIA)
     lido = item.dados
-    numero = numeracao.normalizar(request.POST.get("numero")) if "numero" in request.POST else imp_form.numero_sugerido(lido)
+    origem = _de_onde_veio(request)
+    numero = (numeracao.normalizar(request.POST.get("numero")) if "numero" in request.POST
+              else imp_form.numero_sugerido(lido) or (origem.numero if origem else ""))
     if request.method == "POST" and request.POST.get("acao") == "aplicar":
         if numero != request.POST.get("numero_previsto"):
             messages.warning(request, "O número mudou: confira a prévia antes de confirmar.")
@@ -440,7 +527,7 @@ def previa_formulario(request, pk):
                 messages.error(request, str(e))
             else:
                 messages.success(request, f"{numero} atualizado.")
-                return redirect("registros:formularios")
+                return _voltar_para("registros:formularios", origem)
     return render(request, "registros/previa_formulario.html", {
-        "importacao": item, "lido": lido, "numero": numero, "previa": imp_form.comparar(lido, numero),
+        "importacao": item, "lido": lido, "numero": numero, "origem": origem, "previa": imp_form.comparar(lido, numero),
     })

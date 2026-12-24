@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}Vincular responsáveis - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container py-3" style="max-width: 1000px;">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h4 class="mb-0"><i class="bi bi-person-check me-2 text-primary"></i>Vincular responsáveis</h4>
+        <a class="btn btn-sm btn-outline-secondary" href="{% if origem %}{% url 'registros:detalhe' origem.pk %}{% else %}{% url 'registros:lista' %}{% endif %}">Voltar</a>
+    </div>
+    {% include "registros/_do_registro.html" %}
+    <p class="text-muted small">Nomes escritos no "Quem" ou nos responsáveis que ainda não estão ligados ao cadastro. Depois de vinculado, o nome passa a ser reconhecido também nas próximas importações, e as ações em aberto aparecem como cobrança na caixa de entrada da pessoa. Confira as sugestões antes de salvar.</p>
+
+    {% if pendentes %}
+    <form method="post">
+        {% csrf_token %}
+        <datalist id="pessoas">{% for nome in pessoas %}<option value="{{ nome }}"></option>{% endfor %}</datalist>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle small">
+                <thead class="table-light"><tr><th>Nome no formulário</th><th>Ações</th><th>Em aberto</th><th style="min-width: 320px;">Colaborador</th><th>Não é colaborador</th></tr></thead>
+                <tbody>
+                    {% for p in pendentes %}
+                    <tr>
+                        <td>{{ p.nome }}
+                            <input type="hidden" name="linha" value="{{ forloop.counter }}">
+                            <input type="hidden" name="chave_{{ forloop.counter }}" value="{{ p.chave }}">
+                            <input type="hidden" name="nome_{{ forloop.counter }}" value="{{ p.nome }}"></td>
+                        <td>{{ p.acoes }}</td>
+                        <td>{{ p.abertas }}</td>
+                        <td><input class="form-control form-control-sm" list="pessoas" name="pessoa_{{ forloop.counter }}" value="{{ p.sugestao }}" placeholder="Digite para buscar" autocomplete="off">
+                            {% if p.sugestao %}<span class="text-muted">Sugestão: confira</span>{% endif %}</td>
+                        <td class="text-center"><input class="form-check-input" type="checkbox" name="externo_{{ forloop.counter }}" value="1"></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if restantes %}<p class="small text-muted">Há mais {{ restantes }} nome(s), que aparecem depois de salvar estes.</p>{% endif %}
+        <button class="btn btn-sm btn-primary">Salvar vínculos</button>
+    </form>
+    {% else %}
+    <div class="alert alert-success small">Todos os nomes estão vinculados.</div>
+    {% endif %}
+
+    {% if vinculos %}
+    <h5 class="mt-4">Vínculos feitos</h5>
+    <form method="post">
+        {% csrf_token %}
+        <table class="table table-sm align-middle small">
+            <tbody>
+                {% for v in vinculos %}
+                <tr><td>{{ v.nome }}</td><td>{{ v.colaborador.nome_completo|default:"Não é colaborador" }}</td>
+                    <td class="text-end"><button class="btn btn-sm btn-outline-danger py-0" name="desfazer" value="{{ v.pk }}">Desfazer</button></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}
