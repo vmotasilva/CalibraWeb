@@ -356,7 +356,7 @@ def acao(request, pk, acao_id=None):
                        sem_colaborador=_externo(alvo, comp))
     else:
         inicial = {"numero": plano.proximo_numero(reg)}
-    form = AcaoForm(request.POST or None, initial=inicial)
+    form = AcaoForm(request.POST or None, initial=inicial, vinculados=alvo.responsaveis.all() if alvo else ())
     if request.method == "POST" and form.is_valid():
         d = dict(form.cleaned_data)
         pessoas = d.pop("responsaveis")
@@ -413,7 +413,7 @@ def acao_ver(request, pk, acao_id):
         inicial = {**v, "numero": comp.numero, "prazo": alvo.prazo, "prazo_inicial": comp.prazo_inicial or alvo.prazo,
                    "quem": comp.quem, "responsaveis": list(alvo.responsaveis.all()),
                    "sem_colaborador": _externo(alvo, comp)}
-        form = AcaoForm(initial=inicial)
+        form = AcaoForm(initial=inicial, vinculados=alvo.responsaveis.all())
     detalhes = [(plano.ROTULOS[k], v[k]) for k in ("problema", "descricao", "como", "recursos", "comentarios") if v[k]]
     dados = [(plano.ROTULOS[k], v[k]) for k in ("status", "quem", "classificacao", "prioridade", "entrada", "referencia",
                                                "momento", "lab", "kpi", "eficaz") if v[k]]
@@ -437,7 +437,7 @@ def responsaveis(request):
     """Liga os nomes escritos no "Quem" ao cadastro de colaboradores."""
     if (r := _negado(request, "registros:vincular")):
         return r
-    pessoas = {vinculos.rotulo(c): c for c in Colaborador.objects.filter(is_active=True).order_by("nome_completo")}
+    pessoas = vinculos.pessoas_para_vincular()
     if request.method == "POST":
         if desfazer := request.POST.get("desfazer", ""):
             if vinculo := NomeResponsavel.objects.filter(pk=desfazer if desfazer.isdigit() else 0).first():

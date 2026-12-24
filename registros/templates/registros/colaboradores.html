@@ -30,6 +30,7 @@
                 {% for l in linhas %}
                 <tr>
                     <td><a href="?colaborador={{ l.pessoa.pk }}&{{ filtros }}">{{ l.pessoa.nome_completo }}</a>
+                        {% if not l.pessoa.is_active %}<span class="badge text-bg-secondary">inativo</span>{% endif %}
                         {% if not l.pessoa.user_django_id %}<span class="badge text-bg-light border" title="Sem usuário de acesso: não recebe a cobrança no sistema">sem login</span>{% endif %}</td>
                     <td>{{ l.total }}</td><td>{{ l.abertas }}</td>
                     <td>{% if l.atrasadas %}<span class="badge text-bg-danger">{{ l.atrasadas }}</span>{% else %}0{% endif %}</td>

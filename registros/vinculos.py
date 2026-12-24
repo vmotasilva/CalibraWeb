@@ -22,7 +22,13 @@ def _acoes(filtro=None):
 
 
 def rotulo(colaborador):
-    return f"{colaborador.nome_completo} ({colaborador.matricula})"
+    inativo = "" if colaborador.is_active else " - inativo"
+    return f"{colaborador.nome_completo} ({colaborador.matricula}){inativo}"
+
+
+def pessoas_para_vincular():
+    """{rótulo: colaborador}. Inclui os inativos: os registros antigos citam quem já saiu."""
+    return {rotulo(c): c for c in Colaborador.objects.order_by("-is_active", "nome_completo")}
 
 
 def pendentes():
@@ -44,11 +50,12 @@ def pendentes():
     for texto in R.objects.exclude(responsaveis_texto="").values_list("responsaveis_texto", flat=True):
         somar(texto, False, False)
 
-    ativos = [(c, set(norm(f"{c.nome_completo} {c.nome_abreviado_manual}").split()))
-              for c in Colaborador.objects.filter(is_active=True)]
+    cadastro = [(c, set(norm(f"{c.nome_completo} {c.nome_abreviado_manual}").split()))
+                for c in Colaborador.objects.all()]
     for item in saida.values():
         palavras = set(item["chave"].split())
-        candidatos = [c for c, partes in ativos if palavras <= partes]
+        candidatos = [c for c, partes in cadastro if palavras <= partes]
+        candidatos = [c for c in candidatos if c.is_active] or candidatos  # havendo ativo, ele vale mais
         item["sugestao"] = rotulo(candidatos[0]) if len(candidatos) == 1 else ""
     return sorted(saida.values(), key=lambda i: (-i["abertas"], -i["acoes"], i["chave"]))
 

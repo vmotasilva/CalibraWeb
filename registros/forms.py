@@ -1,4 +1,5 @@
 from django import forms
+from django.db.models import Q
 
 from registros import numeracao
 from registros import formularios, outros, plano
@@ -180,12 +181,15 @@ class AcaoForm(forms.Form):
     comentarios = forms.CharField(label="Comentários", required=False, widget=_area())
     eficaz = forms.ChoiceField(label="Ação eficaz?", required=False, choices=[("", "---"), *ComplementoAcao.EFICACIAS])
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, vinculados=(), **kwargs):
         super().__init__(*args, **kwargs)
         rotulos = [*plano.SITUACAO_ROTULO.values(), plano.COMPLETA, plano.CANCELADA]
         self.fields["status"].choices = [(r, r) for r in rotulos]
-        self.fields["responsaveis"].queryset = _colaboradores()
-        self.fields["responsaveis"].label_from_instance = lambda c: c.nome_completo
+        # Os ativos e quem já está na ação: um inativo vinculado continua ao salvar.
+        self.fields["responsaveis"].queryset = Colaborador.objects.filter(
+            Q(is_active=True) | Q(pk__in=[c.pk for c in vinculados])
+        ).only("pk", "nome_completo", "matricula", "is_active").order_by("nome_completo")
+        self.fields["responsaveis"].label_from_instance = lambda c: c.nome_completo + ("" if c.is_active else " (inativo)")
         _estilizar(self)
         self.fields["sem_colaborador"].widget.attrs["class"] = "form-check-input"
 
