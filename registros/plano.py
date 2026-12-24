@@ -3,7 +3,7 @@ from datetime import date
 
 from django.utils import timezone
 
-from registros.importacao import norm
+from registros.importacao import ids_dos_nomes
 from registros.models import ComplementoAcao
 from shared.models import AcaoOcorrencia as A
 from shared.ocorrencias import _invalidar_usuarios
@@ -108,8 +108,7 @@ def gravar(registro, acao, comp, novos, user, colaboradores):
             comp.situacao = {v: k for k, v in SITUACAO_ROTULO.items()}[status]
     acao.save()
     if "quem" in novos:
-        ids = {colaboradores.get(norm(n)) for n in novos["quem"].replace(";", "/").replace(",", "/").split("/")}
-        acao.responsaveis.set([i for i in ids if i])
+        acao.responsaveis.set(ids_dos_nomes(novos["quem"], colaboradores))
     comp.acao = acao
     comp.save()
     pessoas = antes | set(acao.responsaveis.select_related("user_django"))

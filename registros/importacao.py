@@ -16,7 +16,7 @@ from openpyxl import load_workbook
 
 from organization.models import Unidade
 from registros import numeracao
-from registros.models import ImportacaoRegistro, RegistroQualidade as R
+from registros.models import ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R
 from rh.models import Colaborador
 
 ABA = "Controle Anual"
@@ -228,23 +228,34 @@ def criar_previa(dados: bytes, nome_arquivo: str, user) -> ImportacaoRegistro:
     return ImportacaoRegistro.objects.create(nome_arquivo=nome_arquivo[:255], dados={"linhas": linhas}, enviado_por=user)
 
 
+def nomes_de(texto):
+    """Os nomes de um campo "Quem" ou "Responsáveis" ("Ana/Bia", "Ana e Bia")."""
+    return [n.strip() for n in re.split(r"[/;,+&\n]| e ", texto or "") if norm(n)]
+
+
 def mapa_colaboradores():
-    """nome normalizado -> id, só quando não há ambiguidade (nome completo ou primeiro + último)."""
+    """nome normalizado -> ids. Nome completo ou primeiro + último (sem ambiguidade) e os vínculos feitos na tela."""
     mapa, repetidos = {}, set()
     for pk, nome in Colaborador.objects.values_list("pk", "nome_completo"):
         partes = norm(nome).split()
         if not partes:
             continue
         for chave in {" ".join(partes), f"{partes[0]} {partes[-1]}"}:
-            if chave in mapa and mapa[chave] != pk:
+            if chave in mapa and mapa[chave] != (pk,):
                 repetidos.add(chave)
-            mapa[chave] = pk
-    return {k: v for k, v in mapa.items() if k not in repetidos}
+            mapa[chave] = (pk,)
+    mapa = {k: v for k, v in mapa.items() if k not in repetidos}
+    for chave, pk in NomeResponsavel.objects.values_list("chave", "colaborador_id"):
+        mapa[chave] = (pk,) if pk else ()  # vazio: não é um colaborador
+    return mapa
+
+
+def ids_dos_nomes(texto, mapa):
+    return {pk for nome in nomes_de(texto) for pk in mapa.get(norm(nome), ())}
 
 
 def vincular_responsaveis(reg, texto, mapa):
-    ids = {mapa.get(norm(n)) for n in re.split(r"[/;,]| e ", texto or "")}
-    reg.responsaveis.set([i for i in ids if i])
+    reg.responsaveis.set(ids_dos_nomes(texto, mapa))
 
 
 def _unidade(nome, cache):
