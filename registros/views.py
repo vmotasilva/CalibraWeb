@@ -567,9 +567,11 @@ def importar_formularios(request):
             messages.success(request, f"{enviados} arquivo(s) lido(s). Revise abaixo.")
         return _voltar_para("registros:formularios", origem)
     fila = []
+    pendentes = list(pendentes)
+    contexto = imp_form.carregar_contexto(pendentes)  # registros e ações de todos os arquivos, em poucas consultas
     for item in pendentes:
         numero = imp_form.numero_sugerido(item.dados)
-        previa_ = imp_form.comparar(item.dados, numero)
+        previa_ = imp_form.comparar(item.dados, numero, contexto)
         fila.append({"item": item, "numero": numero, "previa": previa_,
                      "revisar": imp_form.precisa_revisar(item.dados, previa_)})
     return render(request, "registros/formularios.html", {"fila": fila, "origem": origem})
