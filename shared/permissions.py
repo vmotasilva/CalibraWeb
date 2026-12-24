@@ -317,7 +317,7 @@ NAV_STRUCTURE = [
                 "funcoes": [
                     {
                         "nome": "Acessar Controle de Registros",
-                        "view_name": ["registros:lista", "registros:detalhe"],
+                        "view_name": ["registros:lista", "registros:detalhe", "registros:metricas"],
                         "perm": "core.nav_registros_lista",
                         "descricao": "Lista, filtra e consulta os registros do FOR.164.",
                     },
@@ -329,7 +329,7 @@ NAV_STRUCTURE = [
                     },
                     {
                         "nome": "Editar Registro",
-                        "view_name": ["registros:editar", "registros:tratativa", "registros:ficha", "registros:acao", "registros:acao_editar"],
+                        "view_name": ["registros:editar", "registros:tratativa", "registros:ficha", "registros:acao", "registros:acao_editar", "registros:vincular"],
                         "perm": "core.nav_registros_editar",
                         "descricao": "Altera dados, status e datas de um registro.",
                     },

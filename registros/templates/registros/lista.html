@@ -8,6 +8,7 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h4 class="mb-0"><i class="bi bi-journal-check me-2 text-primary"></i>Controle de Registros (FOR.164)</h4>
         <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:metricas' %}"><i class="bi bi-people"></i> Ações por colaborador</a>
             {% if pode_novo %}<a class="btn btn-sm btn-primary" href="{% url 'registros:novo' %}"><i class="bi bi-plus-lg"></i> Novo registro</a>{% endif %}
             {% if pode_exportar %}<a class="btn btn-sm btn-success" href="{% url 'registros:exportar' %}?{{ filtros }}"><i class="bi bi-file-earmark-excel"></i> Gerar FOR.164</a>{% endif %}
             {% if pode_importar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:importar' %}"><i class="bi bi-upload"></i> Importar FOR.164</a>{% endif %}

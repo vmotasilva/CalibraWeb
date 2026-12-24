@@ -16,7 +16,7 @@
             {% if pode_editar and causa_raiz_a3 %}<a class="btn btn-sm btn-primary" href="{% url 'registros:tratativa' registro.pk %}">Ferramentas de causa raiz</a>{% endif %}
             {% if pode_editar and tem_ficha %}<a class="btn btn-sm btn-primary" href="{% url 'registros:ficha' registro.pk %}">Preencher formulário</a>{% endif %}
             {% for codigo, rotulo in gerar %}<a class="btn btn-sm btn-success" href="{% url 'registros:gerar' registro.pk codigo %}"><i class="bi bi-file-earmark-excel"></i> {{ rotulo }}</a>{% endfor %}
-            {% if pode_importar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:formularios' %}"><i class="bi bi-upload"></i> Importar</a>{% endif %}
+            {% if pode_importar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:formularios' %}?registro={{ registro.pk }}"><i class="bi bi-upload"></i> Importar</a>{% endif %}
         </div>
     </div>
 
@@ -55,14 +55,23 @@
     {% endif %}
 
     {% if ficha %}
-    <div class="card card-body mb-3 small"><div class="row g-2">
-        {% for titulo, valor in ficha %}<div class="col-md-6"><strong>{{ titulo }}:</strong> {{ valor|linebreaksbr }}</div>{% endfor %}
-    </div></div>
+    {% for secao, itens in ficha %}
+    <div class="card mb-3">
+        <div class="card-header fw-bold small text-uppercase text-primary">{{ secao }}</div>
+        <div class="card-body small"><dl class="row g-3 mb-0">
+            {% for titulo, valor, longo in itens %}<div class="{% if longo %}col-md-6{% else %}col-6 col-md-3{% endif %}">
+                <dt class="text-muted fw-semibold">{{ titulo }}</dt><dd class="mb-0">{{ valor|linebreaksbr }}</dd></div>{% endfor %}
+        </dl></div>
+    </div>
+    {% endfor %}
     {% endif %}
 
     <div class="d-flex justify-content-between align-items-center mb-2">
         <h5 class="mb-0">Plano de ação</h5>
-        {% if pode_editar %}<a class="btn btn-sm btn-outline-primary" href="{% url 'registros:acao' registro.pk %}"><i class="bi bi-plus-lg"></i> Nova ação</a>{% endif %}
+        {% if pode_editar %}<div class="d-flex gap-2">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:vincular' %}?registro={{ registro.pk }}"><i class="bi bi-person-check"></i> Vincular responsáveis</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'registros:acao' registro.pk %}"><i class="bi bi-plus-lg"></i> Nova ação</a>
+        </div>{% endif %}
     </div>
     <div class="table-responsive">
         <table class="table table-sm align-top small">
@@ -73,7 +82,7 @@
                     <td>{% if pode_editar %}<a href="{% url 'registros:acao_editar' registro.pk l.acao.pk %}">{{ l.v.numero }}</a>{% else %}{{ l.v.numero }}{% endif %}</td>
                     <td>{{ l.v.problema|truncatechars:120 }}</td>
                     <td style="min-width: 260px;">{{ l.v.descricao|linebreaksbr }}</td>
-                    <td>{{ l.v.quem }}</td>
+                    <td>{{ l.v.quem }}{% if l.sem_vinculo %} <span class="badge text-bg-warning" title="Sem colaborador vinculado: não aparece como cobrança para ninguém">sem vínculo</span>{% endif %}</td>
                     <td class="text-nowrap">{{ l.prazo|date:"d/m/Y" }}</td>
                     <td>{{ l.v.status }}</td>
                     <td>{{ l.v.eficaz }}</td>

@@ -7,12 +7,13 @@
 {% load static %}
 <div class="container py-3">
     <h4 class="mb-3"><i class="bi bi-files me-2 text-primary"></i>Importar formulários (RNC, Plano de Ação, Gestão de Mudança, Revisão Gerencial, A3 e MOC)</h4>
+    {% include "registros/_do_registro.html" %}
     <form method="post" enctype="multipart/form-data" class="card card-body shadow-sm mb-3" id="envio">
         {% csrf_token %}
         <p class="small text-muted mb-2">Pode escolher vários arquivos (até 4 MB cada, sem contar as fotos, que não são importadas e são retiradas antes do envio). Nada é gravado antes da confirmação.</p>
         <input type="file" name="arquivo" accept=".xlsx" multiple class="form-control form-control-sm mb-2" required>
         <div class="d-flex justify-content-between align-items-center">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:lista' %}">Voltar</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% if origem %}{% url 'registros:detalhe' origem.pk %}{% else %}{% url 'registros:lista' %}{% endif %}">Voltar</a>
             <span class="small text-muted" id="andamento"></span>
             <button class="btn btn-sm btn-primary">Ler arquivos</button>
         </div>
@@ -37,7 +38,7 @@
                     <td class="text-nowrap">{{ f.numero|default:"a definir" }}</td>
                     <td>{% if f.revisar %}<span class="badge text-bg-warning">Revisar</span>{% else %}<span class="badge text-bg-success">Pronto</span>{% endif %}
                         <span class="text-muted">{% if f.previa.novo %}registro novo · {% endif %}{{ f.previa.mudancas|length }} campo(s), {{ f.previa.acoes|length }} ação(ões)</span></td>
-                    <td><a class="btn btn-sm btn-outline-primary" href="{% url 'registros:previa_formulario' f.item.pk %}">Ver</a></td>
+                    <td><a class="btn btn-sm btn-outline-primary" href="{% url 'registros:previa_formulario' f.item.pk %}{% if origem %}?registro={{ origem.pk }}{% endif %}">Ver</a></td>
                 </tr>
                 {% endfor %}
             </tbody>

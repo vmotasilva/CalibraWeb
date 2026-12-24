@@ -161,6 +161,22 @@ class ComplementoAcao(models.Model):
     sincronia = models.JSONField(default=dict, blank=True)
 
 
+class NomeResponsavel(models.Model):
+    """Como um nome escrito nos formulários se liga ao cadastro. Sem colaborador: não é uma pessoa cadastrada."""
+
+    chave = models.CharField("Nome normalizado", max_length=200, unique=True)
+    nome = models.CharField("Nome no formulário", max_length=200)
+    colaborador = models.ForeignKey(
+        "rh.Colaborador", null=True, blank=True, on_delete=models.CASCADE, related_name="nomes_em_registros",
+    )
+
+    class Meta:
+        ordering = ["nome"]
+
+    def __str__(self):
+        return f"{self.nome} → {self.colaborador or 'não é colaborador'}"
+
+
 class TemplateControle(models.Model):
     """Arquivo de formulário usado como base para gerar o controle, a RNC ou o plano de ação."""
 

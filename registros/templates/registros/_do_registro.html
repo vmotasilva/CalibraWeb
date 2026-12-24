@@ -1,0 +1,7 @@
+{% if origem %}
+<div class="alert alert-primary py-2 small d-flex flex-wrap align-items-center gap-2">
+    <i class="bi bi-journal-check"></i> Aberto a partir do registro
+    <a class="badge text-bg-primary text-decoration-none fs-6" href="{% url 'registros:detalhe' origem.pk %}">{{ origem.numero }}</a>
+    <span class="text-muted">{{ origem.descricao|truncatechars:120 }}</span>
+</div>
+{% endif %}

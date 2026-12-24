@@ -7,6 +7,8 @@
 <div class="container py-3">
     <h4 class="mb-1">Prévia: {{ importacao.get_formulario_display }}</h4>
     <p class="text-muted small">{{ importacao.nome_arquivo }}</p>
+    {% include "registros/_do_registro.html" %}
+    {% if origem and numero and numero != origem.numero %}<div class="alert alert-warning small">Este arquivo é do registro <strong>{{ numero }}</strong>, diferente do registro <strong>{{ origem.numero }}</strong> de onde você veio.</div>{% endif %}
     <form method="post">
         {% csrf_token %}
         <input type="hidden" name="numero_previsto" value="{{ numero }}">
@@ -61,7 +63,7 @@
 
         <label class="small d-block mb-2"><input type="checkbox" name="todos" value="1"> Em todos os conflitos, usar o valor do arquivo</label>
         <div class="d-flex justify-content-between">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:formularios' %}">Voltar</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:formularios' %}{% if origem %}?registro={{ origem.pk }}{% endif %}">Voltar</a>
             <button class="btn btn-sm btn-primary" name="acao" value="aplicar" {% if previa.erro %}disabled{% endif %}>Confirmar importação</button>
         </div>
     </form>
