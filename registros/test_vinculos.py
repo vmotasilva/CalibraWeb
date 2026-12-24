@@ -154,3 +154,29 @@ class PopupDaAcaoTests(TestCase):
             self.assertContains(resposta, "Validar software")
             self.assertNotContains(resposta, "aba-editar")
             self.assertEqual(self.client.post(self.url, {"rapida-status": plano.CANCELADA}).status_code, 403)
+
+
+class FiltroDeStatusTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("adm", "a@a.com", "x"))
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        casos = (("001", R.EM_ANDAMENTO, "2099-01-01"), ("002", R.EM_ANDAMENTO, "2020-01-01"),
+                 ("003", R.EM_ANDAMENTO, None), ("004", R.CONCLUIDO, None), ("005", R.CANCELADO, None))
+        for n, situacao, prevista in casos:
+            R.objects.create(numero=f"RNC-LAB-{n}/2026", tipo="RNC", unidade=unidade, descricao="d",
+                             situacao=situacao, data_prevista=prevista)
+
+    def numeros(self, *status):
+        resposta = self.client.get(reverse("registros:lista"), {"status": list(status)})
+        return sorted(r.numero[8:11] for r in resposta.context["pagina"])
+
+    def test_um_ou_mais_status(self):
+        self.assertEqual(self.numeros(), ["001", "002", "003", "004", "005"])
+        self.assertEqual(self.numeros("EM_ANDAMENTO"), ["001", "003"])
+        self.assertEqual(self.numeros("EM_ANDAMENTO", "atrasado"), ["001", "002", "003"])
+        self.assertEqual(self.numeros("atrasado", "CANCELADO"), ["002", "005"])
+
+    def test_os_marcados_continuam_na_tela_e_na_exportacao(self):
+        resposta = self.client.get(reverse("registros:lista"), {"status": ["atrasado", "CONCLUIDO"]})
+        self.assertContains(resposta, "Atrasado, Concluído")
+        self.assertContains(resposta, "status=atrasado&amp;status=CONCLUIDO")

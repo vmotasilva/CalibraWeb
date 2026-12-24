@@ -30,6 +30,15 @@ def _negado(request, view_name):
     return redirect("home")
 
 
+STATUS_DO_FILTRO = (("EM_ANDAMENTO", "Em andamento"), ("atrasado", "Atrasado"),
+                    ("CONCLUIDO", "Concluído"), ("CANCELADO", "Cancelado"))
+
+
+def _status_marcados(params):
+    pedidos = params.getlist("status") if hasattr(params, "getlist") else [params.get("status", "")]
+    return [valor for valor, _ in STATUS_DO_FILTRO if valor in pedidos]
+
+
 def _filtrar(params):
     """Aplica os filtros da lista (também usados na exportação)."""
     qs = R.objects.all()
@@ -40,14 +49,13 @@ def _filtrar(params):
         qs = qs.filter(tipo=params["tipo"])
     if params.get("ano", "").isdigit():
         qs = qs.filter(data_abertura__year=int(params["ano"]))
-    status = params.get("status", "")
-    vencido = Q(situacao=R.EM_ANDAMENTO, data_prevista__lt=hoje)
-    if status == "atrasado":
-        qs = qs.filter(vencido)
-    elif status == R.EM_ANDAMENTO:
-        qs = qs.filter(situacao=status).exclude(vencido)
-    elif status in dict(R.SITUACOES):
-        qs = qs.filter(situacao=status)
+    if marcados := _status_marcados(params):  # "Em andamento" não inclui os atrasados
+        vencido = Q(situacao=R.EM_ANDAMENTO, data_prevista__lt=hoje)
+        no_prazo = Q(situacao=R.EM_ANDAMENTO) & (Q(data_prevista__gte=hoje) | Q(data_prevista__isnull=True))
+        escolha = Q()
+        for status in marcados:
+            escolha |= {"atrasado": vencido, R.EM_ANDAMENTO: no_prazo}.get(status, Q(situacao=status))
+        qs = qs.filter(escolha)
     busca = params.get("q", "").strip()
     if busca:
         qs = qs.filter(Q(numero__icontains=busca) | Q(descricao__icontains=busca) | Q(responsaveis_texto__icontains=busca))
@@ -78,6 +86,9 @@ def lista(request):
         "unidades": Unidade.objects.filter(registros_qualidade__isnull=False).distinct(),
         "anos": [d.year for d in R.objects.dates("data_abertura", "year", order="DESC")],
         "tipos": R.TIPOS,
+        "status_opcoes": STATUS_DO_FILTRO,
+        "status_marcados": (marcados := _status_marcados(request.GET)),
+        "status_resumo": ", ".join(rotulo for valor, rotulo in STATUS_DO_FILTRO if valor in marcados) or "Todos os status",
         "pode_novo": has_view_access(request.user, "registros:novo"),
         "pode_editar": has_view_access(request.user, "registros:editar"),
         "pode_exportar": has_view_access(request.user, "registros:exportar"),

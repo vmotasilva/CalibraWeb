@@ -14,6 +14,7 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 ### ✨ Adicionado (Controle de Registros: plano de ação)
 - Clicar numa ação abre um pop-up para **ver**, **atualizar** (status, prazo, eficácia e comentário) e **editar**, sem sair do registro.
 - Filtro por **responsável** no plano de ação do registro.
+- Na lista de registros, o filtro de **status** aceita mais de uma opção.
 
 ### ✨ Adicionado (Controle de Registros: responsáveis das ações)
 - Tela **Vincular responsáveis**: liga os nomes escritos no "Quem" ao cadastro de colaboradores, com sugestão. O vínculo vale também para as próximas importações, e as ações em aberto aparecem na caixa de entrada da pessoa.
