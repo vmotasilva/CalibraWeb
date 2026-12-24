@@ -17,6 +17,7 @@ urlpatterns = [
     path("<int:pk>/tratativa/", views.tratativa, name="tratativa"),
     path("<int:pk>/acao/", views.acao, name="acao"),
     path("<int:pk>/acao/<int:acao_id>/", views.acao, name="acao_editar"),
+    path("<int:pk>/acao/<int:acao_id>/ver/", views.acao_ver, name="acao_ver"),
     path("<int:pk>/gerar/<str:formulario>/", views.gerar_formulario, name="gerar"),
     path("responsaveis/", views.responsaveis, name="vincular"),
     path("colaboradores/", views.colaboradores, name="metricas"),

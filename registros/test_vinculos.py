@@ -1,5 +1,7 @@
-"""Vínculo dos nomes do "Quem" com colaboradores, métricas e seções da ficha."""
-from django.contrib.auth.models import User
+"""Vínculo dos nomes do "Quem" com colaboradores, métricas, seções da ficha e pop-up da ação."""
+from unittest.mock import patch
+
+from django.contrib.auth.models import Permission, User
 from django.test import TestCase
 from django.urls import reverse
 
@@ -101,3 +103,54 @@ class VinculoTests(TestCase):
         self.assertContains(resposta, 'class="btn-check" name="tipo_mudanca" value="Processo"')
         self.client.post(url, {"tipo_mudanca": ["Processo"], "solicitante": "Ana"})
         self.assertContains(self.client.get(reverse("registros:detalhe", args=[reg.pk])), "Identificação")
+
+
+class PopupDaAcaoTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_superuser("adm", "a@a.com", "x")
+        self.client.force_login(self.user)
+        self.carla = pessoa("Carla Dias", "11")
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        self.reg = R.objects.create(numero="PA-LAB-001/2026", tipo="PLANO_ACAO", unidade=unidade, descricao="d")
+        self.acao, _ = plano.gravar(self.reg, None, None, {"descricao": "Validar software", "quem": "Carla Dias"},
+                                    self.user, mapa_colaboradores())
+        self.url = reverse("registros:acao_ver", args=[self.reg.pk, self.acao.pk])
+
+    def test_detalhe_abre_o_popup_com_ver_atualizar_e_editar(self):
+        self.assertContains(self.client.get(reverse("registros:detalhe", args=[self.reg.pk])), f'data-url="{self.url}"')
+        resposta = self.client.get(self.url)
+        for texto in ("Validar software", "PA-LAB-001/2026", "Carla Dias", "aba-atualizar", "aba-editar"):
+            self.assertContains(resposta, texto)
+
+    def test_filtro_por_responsavel_no_plano(self):
+        plano.gravar(self.reg, None, None, {"descricao": "outra", "quem": "Zé/Carla Dias"}, self.user, mapa_colaboradores())
+        resposta = self.client.get(reverse("registros:detalhe", args=[self.reg.pk]))
+        self.assertEqual(resposta.context["responsaveis_do_plano"], ["Carla Dias", "Zé"])
+        self.assertContains(resposta, 'data-pessoas="|Carla Dias|Zé|"')
+
+    def test_atualizar_muda_status_e_acrescenta_comentario(self):
+        resposta = self.client.post(self.url, {"rapida-status": plano.COMPLETA, "rapida-eficaz": "Eficaz",
+                                               "rapida-prazo": "2026-05-10", "rapida-comentario": "Validado"})
+        self.assertEqual(resposta.json(), {"ok": True})
+        acao, comp = plano.acoes_do_registro(self.reg)[0]
+        self.assertEqual((acao.status, comp.eficaz, str(acao.prazo)), ("CONCLUIDA", "Eficaz", "2026-05-10"))
+        self.assertIn("adm: Validado", comp.comentarios)
+        self.assertEqual(list(acao.responsaveis.all()), [self.carla])
+
+    def test_editar_pelo_popup(self):
+        url = reverse("registros:acao_editar", args=[self.reg.pk, self.acao.pk])
+        dados = {"numero": 1, "descricao": "Nova descrição", "status": "Planeada/Planejada"}
+        resposta = self.client.post(url, dados, headers={"x-modal": "1"})
+        self.assertContains(resposta, "Selecione o colaborador responsável")
+        self.assertNotContains(resposta, "<html")
+        resposta = self.client.post(url, {**dados, "responsaveis": [self.carla.pk]}, headers={"x-modal": "1"})
+        self.assertEqual(resposta.json(), {"ok": True})
+
+    def test_quem_so_consulta_ve_sem_formulario(self):
+        leitor = User.objects.create_user("leitor", password="x")
+        self.client.force_login(leitor)
+        with patch("registros.views.has_view_access", lambda u, v: v == "registros:acao_ver"):
+            resposta = self.client.get(self.url)
+            self.assertContains(resposta, "Validar software")
+            self.assertNotContains(resposta, "aba-editar")
+            self.assertEqual(self.client.post(self.url, {"rapida-status": plano.CANCELADA}).status_code, 403)

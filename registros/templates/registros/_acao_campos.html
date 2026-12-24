@@ -1,0 +1,1 @@
+{% for campo in form %}<div class="col-md-{% if campo.name in 'descricao problema comentarios responsaveis quem sem_colaborador' %}12{% else %}4{% endif %}">{% include "registros/_campo.html" %}</div>{% endfor %}
