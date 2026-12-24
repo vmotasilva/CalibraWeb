@@ -66,20 +66,29 @@
     {% endfor %}
     {% endif %}
 
-    <div class="d-flex justify-content-between align-items-center mb-2">
-        <h5 class="mb-0">Plano de ação</h5>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h5 class="mb-0 me-2">Plano de ação</h5>
+            {% if responsaveis_do_plano %}
+            <select class="form-select form-select-sm w-auto" id="filtro-responsavel" aria-label="Filtrar por responsável">
+                <option value="">Todos os responsáveis</option>
+                {% for nome in responsaveis_do_plano %}<option value="{{ nome }}">{{ nome }}</option>{% endfor %}
+            </select>
+            <span class="small text-muted" id="filtro-contagem" role="status"></span>
+            {% endif %}
+        </div>
         {% if pode_editar %}<div class="d-flex gap-2">
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:vincular' %}?registro={{ registro.pk }}"><i class="bi bi-person-check"></i> Vincular responsáveis</a>
             <a class="btn btn-sm btn-outline-primary" href="{% url 'registros:acao' registro.pk %}"><i class="bi bi-plus-lg"></i> Nova ação</a>
         </div>{% endif %}
     </div>
     <div class="table-responsive">
-        <table class="table table-sm align-top small">
+        <table class="table table-sm table-hover align-top small">
             <thead class="table-light"><tr><th>Nº</th><th>Problema</th><th>Ação</th><th>Quem</th><th>Prazo</th><th>Status</th><th>Eficaz?</th></tr></thead>
             <tbody>
                 {% for l in acoes %}
-                <tr>
-                    <td>{% if pode_editar %}<a href="{% url 'registros:acao_editar' registro.pk l.acao.pk %}">{{ l.v.numero }}</a>{% else %}{{ l.v.numero }}{% endif %}</td>
+                <tr class="linha-acao" tabindex="0" role="button" data-url="{% url 'registros:acao_ver' registro.pk l.acao.pk %}" aria-label="Abrir a ação {{ l.v.numero }}" data-pessoas="|{% for p in l.pessoas %}{{ p }}|{% endfor %}">
+                    <td><span class="link-primary">{{ l.v.numero }}</span></td>
                     <td>{{ l.v.problema|truncatechars:120 }}</td>
                     <td style="min-width: 260px;">{{ l.v.descricao|linebreaksbr }}</td>
                     <td>{{ l.v.quem }}{% if l.sem_vinculo %} <span class="badge text-bg-warning" title="Sem colaborador vinculado: não aparece como cobrança para ninguém">sem vínculo</span>{% endif %}</td>
@@ -94,4 +103,28 @@
         </table>
     </div>
 </div>
+{% include "registros/_acao_popup.html" %}
+<script>
+(function () {
+    var filtro = document.getElementById('filtro-responsavel');
+    if (!filtro) return;
+    var linhas = document.querySelectorAll('.linha-acao'), contagem = document.getElementById('filtro-contagem');
+    function aplicar() {
+        var nome = filtro.value, visiveis = 0, url = new URL(location.href);
+        linhas.forEach(function (linha) {
+            var mostra = !nome || linha.dataset.pessoas.indexOf('|' + nome + '|') >= 0;
+            linha.classList.toggle('d-none', !mostra);
+            if (mostra) visiveis++;
+        });
+        contagem.textContent = nome ? visiveis + ' de ' + linhas.length + ' ações' : '';
+        if (nome) url.searchParams.set('responsavel', nome); else url.searchParams.delete('responsavel');
+        history.replaceState(null, '', url);
+    }
+    filtro.addEventListener('change', aplicar);
+    // Mantém o filtro depois de salvar uma ação (a tela é recarregada).
+    var inicial = new URL(location.href).searchParams.get('responsavel');
+    if (inicial && Array.prototype.some.call(filtro.options, function (o) { return o.value === inicial; })) filtro.value = inicial;
+    aplicar();
+})();
+</script>
 {% endblock %}

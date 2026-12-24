@@ -317,7 +317,7 @@ NAV_STRUCTURE = [
                 "funcoes": [
                     {
                         "nome": "Acessar Controle de Registros",
-                        "view_name": ["registros:lista", "registros:detalhe", "registros:metricas"],
+                        "view_name": ["registros:lista", "registros:detalhe", "registros:metricas", "registros:acao_ver"],
                         "perm": "core.nav_registros_lista",
                         "descricao": "Lista, filtra e consulta os registros do FOR.164.",
                     },

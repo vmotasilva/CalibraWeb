@@ -1,0 +1,42 @@
+<style>.linha-acao { cursor: pointer; }</style>
+<div class="modal fade" id="popup-acao" tabindex="-1" aria-labelledby="popup-acao-titulo" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"></div></div>
+</div>
+<script>
+(function () {
+    var popup = document.getElementById('popup-acao'), conteudo = popup.querySelector('.modal-content');
+    var falha = '<div class="modal-body"><div class="alert alert-danger small mb-2">Não foi possível abrir a ação. Recarregue a página.</div>' +
+        '<button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Fechar</button></div>';
+
+    function abrir(linha) {
+        conteudo.innerHTML = '<div class="modal-body text-center py-4"><div class="spinner-border text-primary"></div></div>';
+        bootstrap.Modal.getOrCreateInstance(popup).show();
+        fetch(linha.dataset.url, {headers: {'x-modal': '1'}})
+            .then(function (r) { if (!r.ok || r.redirected) throw 0; return r.text(); })
+            .then(function (html) { conteudo.innerHTML = html; })
+            .catch(function () { conteudo.innerHTML = falha; });
+    }
+    document.querySelectorAll('.linha-acao').forEach(function (linha) {
+        linha.addEventListener('click', function () { abrir(linha); });
+        linha.addEventListener('keydown', function (e) { if (e.key === 'Enter') abrir(linha); });
+    });
+
+    // Salva sem sair da tela; com erro, o formulário volta com as mensagens.
+    conteudo.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var form = e.target, botao = form.querySelector('button:not([type=button])'), alvo = conteudo.querySelector(form.dataset.alvo);
+        botao.disabled = true;
+        fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'x-modal': '1'}})
+            .then(function (r) {
+                if (!r.ok || r.redirected) throw 0;
+                if ((r.headers.get('content-type') || '').indexOf('json') >= 0) { location.reload(); return null; }
+                return r.text();
+            })
+            .then(function (html) { if (html !== null) alvo.innerHTML = html; })
+            .catch(function () {
+                botao.disabled = false;
+                alert('Não foi possível salvar. Tente novamente.');
+            });
+    });
+})();
+</script>

@@ -1,0 +1,7 @@
+<form method="post" action="{% url 'registros:acao_ver' registro.pk acao.pk %}" data-alvo="#aba-atualizar">
+    {% csrf_token %}
+    <div class="row g-3">
+        {% for campo in atualizacao %}<div class="{% if campo.name == 'comentario' %}col-12{% else %}col-md-4{% endif %}">{% include "registros/_campo.html" %}</div>{% endfor %}
+    </div>
+    <div class="d-flex justify-content-end mt-3"><button class="btn btn-sm btn-primary">Atualizar ação</button></div>
+</form>
