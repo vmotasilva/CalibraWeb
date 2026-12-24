@@ -1,4 +1,5 @@
 from django import forms
+from django.db.models import Q
 
 from registros import numeracao
 from registros import formularios, outros, plano
@@ -79,7 +80,9 @@ def _colaboradores():
 
 
 class TratativaForm(forms.ModelForm):
-    """Campos da RNC e as três ferramentas de causa raiz do FOR.071."""
+    """Campos da RNC e as quatro ferramentas da qualidade do FOR.071."""
+
+    LINHAS_PARETO = 15
 
     causa_raiz = forms.CharField(label="Causa raiz", required=False, widget=_area(3))
 
@@ -126,7 +129,14 @@ class TratativaForm(forms.ModelForm):
                               ("ideias", "Ideias (uma por linha)")):
             self.fields[f"bs_{chave}"] = forms.CharField(
                 label=titulo, required=False, widget=_area(), initial=d.brainstorming.get(chave, ""))
+        for i in range(max(self.LINHAS_PARETO, len(d.pareto))):
+            causa, total = d.pareto[i] if i < len(d.pareto) else ("", None)
+            self.fields[f"par_d{i}"] = forms.CharField(label="Causa", required=False, max_length=200, initial=causa)
+            self.fields[f"par_n{i}"] = forms.IntegerField(label="Ocorrências", required=False, min_value=0, initial=total)
         _estilizar(self)
+
+    def linhas_pareto(self):
+        return [(self[f"par_d{i}"], self[f"par_n{i}"]) for i in range(sum(n.startswith("par_d") for n in self.fields))]
 
     def clean(self):
         dados = super().clean()
@@ -149,6 +159,8 @@ class TratativaForm(forms.ModelForm):
                 porques.append(bloco)
         d.porques = porques
         d.brainstorming = {k: v(f"bs_{k}") for k in ("participantes", "problema", "ideias") if v(f"bs_{k}")}
+        d.pareto = [[v(f"par_d{i}"), self.cleaned_data.get(f"par_n{i}") or 0]
+                    for i in range(len(self.linhas_pareto())) if v(f"par_d{i}")]
         d.save()
         d.registro.causa_raiz = v("causa_raiz")
         d.registro.save(update_fields=["causa_raiz", "atualizado_em"])
@@ -180,12 +192,15 @@ class AcaoForm(forms.Form):
     comentarios = forms.CharField(label="Comentários", required=False, widget=_area())
     eficaz = forms.ChoiceField(label="Ação eficaz?", required=False, choices=[("", "---"), *ComplementoAcao.EFICACIAS])
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, vinculados=(), **kwargs):
         super().__init__(*args, **kwargs)
         rotulos = [*plano.SITUACAO_ROTULO.values(), plano.COMPLETA, plano.CANCELADA]
         self.fields["status"].choices = [(r, r) for r in rotulos]
-        self.fields["responsaveis"].queryset = _colaboradores()
-        self.fields["responsaveis"].label_from_instance = lambda c: c.nome_completo
+        # Os ativos e quem já está na ação: um inativo vinculado continua ao salvar.
+        self.fields["responsaveis"].queryset = Colaborador.objects.filter(
+            Q(is_active=True) | Q(pk__in=[c.pk for c in vinculados])
+        ).only("pk", "nome_completo", "matricula", "is_active").order_by("nome_completo")
+        self.fields["responsaveis"].label_from_instance = lambda c: c.nome_completo + ("" if c.is_active else " (inativo)")
         _estilizar(self)
         self.fields["sem_colaborador"].widget.attrs["class"] = "form-check-input"
 

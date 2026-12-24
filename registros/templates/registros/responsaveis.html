@@ -10,7 +10,7 @@
         <a class="btn btn-sm btn-outline-secondary" href="{% if origem %}{% url 'registros:detalhe' origem.pk %}{% else %}{% url 'registros:lista' %}{% endif %}">Voltar</a>
     </div>
     {% include "registros/_do_registro.html" %}
-    <p class="text-muted small">Nomes escritos no "Quem" ou nos responsáveis que ainda não estão ligados ao cadastro. Depois de vinculado, o nome passa a ser reconhecido também nas próximas importações, e as ações em aberto aparecem como cobrança na caixa de entrada da pessoa. Confira as sugestões antes de salvar.</p>
+    <p class="text-muted small">Nomes escritos no "Quem" ou nos responsáveis que ainda não estão ligados ao cadastro (a busca inclui colaboradores inativos). Depois de vinculado, o nome passa a ser reconhecido também nas próximas importações, e as ações em aberto aparecem como cobrança na caixa de entrada da pessoa. Confira as sugestões antes de salvar.</p>
 
     {% if pendentes %}
     <form method="post">

@@ -57,6 +57,7 @@ CAIXAS = {
 BLOCOS_PORQUES = [(4, 7, 13), (None, 16, 22), (None, 25, 31)]  # (linha do problema, 1º porquê, causa)
 PARTICIPANTES = [f"{c}{n}" for c in ("C", "K", "S") for n in range(4, 11)]
 IDEIAS = [f"C{n}" for n in range(14, 44)]
+LINHAS_PARETO = range(6, 13)  # B = causa, C = ocorrências; o % do modelo é fórmula
 # rótulo do formulário -> origem do FOR.164
 ORIGEM_DO_FORM = {"Testes de Qualidade": "Qualidade"}
 
@@ -72,7 +73,7 @@ def rotulo(campo):
 ROTULOS_REG = {
     "unidade": "Unidade", "data_abertura": "Data de abertura", "origem": "Origem", "descricao": "Descrição",
     "causa_raiz": "Causa raiz", "responsaveis_texto": "Responsável", "data_fechamento": "Data de fechamento",
-    "ishikawa": "Ishikawa", "porques": "5 Porquês", "brainstorming": "Brainstorming",
+    "ishikawa": "Ishikawa", "porques": "5 Porquês", "brainstorming": "Brainstorming", "pareto": "Gráfico de Pareto",
 }
 
 
@@ -160,8 +161,20 @@ def _distribuir(refs, texto):
     return {ref: (linhas[i] if i < len(linhas) else "") for i, ref in enumerate(refs)}
 
 
+def _celulas_pareto(itens):
+    """Da maior para a menor; o que não cabe nas linhas do modelo é somado em "Outros"."""
+    ordenados = sorted(itens, key=lambda i: -i[1])
+    if len(ordenados) > len(LINHAS_PARETO):
+        corte = len(LINHAS_PARETO) - 1
+        ordenados = ordenados[:corte] + [["Outros", sum(i[1] for i in ordenados[corte:])]]
+    celulas = {}
+    for posicao, n in enumerate(LINHAS_PARETO):
+        celulas[f"B{n}"], celulas[f"C{n}"] = ordenados[posicao] if posicao < len(ordenados) else ("", "")
+    return celulas
+
+
 def _ler_ferramentas(wb, avisos):
-    out = {"ishikawa": {}, "porques": [], "brainstorming": {}}
+    out = {"ishikawa": {}, "porques": [], "brainstorming": {}, "pareto": []}
     nomes = {norm(w.title): w for w in wb.worksheets}
     ws = nomes.get("diagrama de ishikawa")
     if ws is not None:
@@ -181,6 +194,12 @@ def _ler_ferramentas(wb, avisos):
         dados = {"participantes": _juntar(ws, PARTICIPANTES), "problema": _texto(ws["B12"].value),
                  "ideias": _juntar(ws, IDEIAS)}
         out["brainstorming"] = {k: v for k, v in dados.items() if v}
+    ws = nomes.get("grafico de pareto")
+    if ws is not None:
+        for n in LINHAS_PARETO:
+            causa, total = _texto(ws[f"B{n}"].value), ws[f"C{n}"].value
+            if causa and not re.fullmatch(r"exemplo \d+", norm(causa)):  # as linhas do modelo não são dados
+                out["pareto"].append([causa, int(total) if isinstance(total, (int, float)) else 0])
     return out
 
 
@@ -640,6 +659,8 @@ def gerar(template, registro) -> bytes:
             celulas = {**_distribuir(PARTICIPANTES, b.get("participantes")), **_distribuir(IDEIAS, b.get("ideias")),
                        "B12": b.get("problema", "")}
             _escrever(pl, nomes["brainstorming"], celulas)
+        if "grafico de pareto" in nomes and detalhe.pareto:
+            _escrever(pl, nomes["grafico de pareto"], _celulas_pareto(detalhe.pareto))
     if ws_plano is not None:
         if template.formulario not in outros.CAMPOS:  # nesses, o número do plano é fórmula do relatório
             _escrever(pl, ws_plano.title, {"D5": registro.numero})

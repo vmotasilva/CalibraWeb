@@ -249,7 +249,7 @@ def detalhe(request, pk):
              for a, c in plano.acoes_do_registro(reg)]
     responsaveis_do_plano = sorted({n for l in acoes for n in l["pessoas"]}, key=importacao.norm)
     rnc = getattr(reg, "rnc", None)
-    ferramentas = sum(bool(x) for x in (rnc.ishikawa, rnc.porques, rnc.brainstorming)) if rnc else 0
+    ferramentas = sum(bool(x) for x in (rnc.ishikawa, rnc.porques, rnc.brainstorming, rnc.pareto)) if rnc else 0
     ativos = set(TemplateControle.objects.filter(ativo=True).values_list("formulario", flat=True))
     gerar = []
     if "FOR071" in ativos and reg.tipo == "RNC":
@@ -328,10 +328,15 @@ def tratativa(request, pk):
         messages.success(request, "Tratativa salva.")
         return redirect("registros:detalhe", pk=pk)
     campos = lambda prefixo: [form[n] for n in form.fields if n.startswith(prefixo)]
+    grupo = lambda *nomes: [form[n] for n in nomes if n in form.fields]
     return render(request, "registros/tratativa.html", {
         "registro": reg,
         "form": form,
-        "gerais": [form[n] for n in form.fields if not n.startswith(("ish_", "pq", "bs_"))],
+        "nao_conformidade": grupo("classificacao", "frequencia", "risco", "requisito", "evidencia", "contencao",
+                                  "disposicao"),
+        "verificacao": grupo("evidencia_implementacao", "avaliacao_regulatoria", "eficacia_criterio", "eficacia",
+                             "eficacia_data", "eficacia_responsavel"),
+        "pareto": form.linhas_pareto(),
         "ishikawa": campos("ish_"),
         "porques": [campos(f"pq{b}_") for b in range(3)],
         "brainstorming": campos("bs_"),
@@ -356,7 +361,7 @@ def acao(request, pk, acao_id=None):
                        sem_colaborador=_externo(alvo, comp))
     else:
         inicial = {"numero": plano.proximo_numero(reg)}
-    form = AcaoForm(request.POST or None, initial=inicial)
+    form = AcaoForm(request.POST or None, initial=inicial, vinculados=alvo.responsaveis.all() if alvo else ())
     if request.method == "POST" and form.is_valid():
         d = dict(form.cleaned_data)
         pessoas = d.pop("responsaveis")
@@ -413,7 +418,7 @@ def acao_ver(request, pk, acao_id):
         inicial = {**v, "numero": comp.numero, "prazo": alvo.prazo, "prazo_inicial": comp.prazo_inicial or alvo.prazo,
                    "quem": comp.quem, "responsaveis": list(alvo.responsaveis.all()),
                    "sem_colaborador": _externo(alvo, comp)}
-        form = AcaoForm(initial=inicial)
+        form = AcaoForm(initial=inicial, vinculados=alvo.responsaveis.all())
     detalhes = [(plano.ROTULOS[k], v[k]) for k in ("problema", "descricao", "como", "recursos", "comentarios") if v[k]]
     dados = [(plano.ROTULOS[k], v[k]) for k in ("status", "quem", "classificacao", "prioridade", "entrada", "referencia",
                                                "momento", "lab", "kpi", "eficaz") if v[k]]
@@ -437,7 +442,7 @@ def responsaveis(request):
     """Liga os nomes escritos no "Quem" ao cadastro de colaboradores."""
     if (r := _negado(request, "registros:vincular")):
         return r
-    pessoas = {vinculos.rotulo(c): c for c in Colaborador.objects.filter(is_active=True).order_by("nome_completo")}
+    pessoas = vinculos.pessoas_para_vincular()
     if request.method == "POST":
         if desfazer := request.POST.get("desfazer", ""):
             if vinculo := NomeResponsavel.objects.filter(pk=desfazer if desfazer.isdigit() else 0).first():

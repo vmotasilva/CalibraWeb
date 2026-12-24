@@ -1,0 +1,126 @@
+<script>
+// Liga as ferramentas: cada ideia do brainstorming pode ir ao Ishikawa, ao Pareto e aos 5 Porquês.
+// A ligação é o próprio texto da ideia, por isso continua valendo depois de exportar e importar.
+(function () {
+    var el = function (nome) { return document.getElementById('id_' + nome); };
+    var linhas = function (campo) { return campo.value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean); };
+    var criar = function (tag, classe, texto) {
+        var e = document.createElement(tag);
+        if (classe) e.className = classe;
+        if (texto !== undefined) e.textContent = texto;
+        return e;
+    };
+    var categorias = [['materiais', 'Materiais'], ['metodo', 'Método'], ['mao_de_obra', 'Mão de obra'],
+        ['materia_prima', 'Matéria-prima'], ['meio_ambiente', 'Meio ambiente'], ['medida', 'Medida']];
+    var pareto = Array.prototype.slice.call(document.querySelectorAll('.linha-pareto')).map(function (l) {
+        var campos = l.querySelectorAll('input');
+        return {linha: l, causa: campos[0], total: campos[1]};
+    });
+
+    function categoriaDe(ideia) {
+        var achada = categorias.find(function (c) { return linhas(el('ish_' + c[0])).indexOf(ideia) >= 0; });
+        return achada ? achada[0] : '';
+    }
+    function classificar(ideia, destino) {
+        categorias.forEach(function (c) {
+            var campo = el('ish_' + c[0]), atuais = linhas(campo).filter(function (l) { return l !== ideia; });
+            if (c[0] === destino) atuais.push(ideia);
+            campo.value = atuais.join('\n');
+        });
+    }
+    function paraPareto(ideia) {
+        var livre = pareto.find(function (p) { return !p.causa.value.trim(); });
+        if (!livre) return;
+        livre.causa.value = ideia;
+        livre.linha.classList.remove('d-none');
+        livre.total.focus();
+    }
+    function paraPorques(ideia) {
+        for (var b = 0; b < 3; b++) {
+            var campo = el(b === 0 ? 'pq0_problema' : 'pq' + b + '_p0');
+            if (campo.value.trim() && campo.value.indexOf(ideia) < 0) continue;
+            if (b === 0) { campo.value = ideia; campo = el('pq0_p0'); }
+            if (!campo.value.trim()) campo.value = 'Por que "' + ideia + '"?';
+            campo.closest('details').open = true;
+            el('pq' + b + '_r0').focus();
+            return;
+        }
+        alert('As três análises dos 5 Porquês já estão em uso.');
+    }
+
+    function listarIdeias() {
+        var alvo = document.getElementById('ideias');
+        alvo.textContent = '';
+        linhas(el('bs_ideias')).forEach(function (ideia) {
+            var linha = criar('div', 'd-flex flex-wrap gap-2 align-items-center border-top py-1 ideia');
+            linha.appendChild(criar('span', 'flex-grow-1 small', ideia));
+            var sel = criar('select', 'form-select form-select-sm w-auto');
+            sel.setAttribute('aria-label', 'Categoria no Ishikawa: ' + ideia);
+            [['', 'Ishikawa: sem categoria']].concat(categorias).forEach(function (c) { sel.add(new Option(c[1], c[0])); });
+            sel.value = categoriaDe(ideia);
+            sel.addEventListener('change', function () { classificar(ideia, sel.value); atualizar(); });
+            linha.appendChild(sel);
+            [['→ Pareto', paraPareto], ['→ 5 Porquês', paraPorques]].forEach(function (acao) {
+                var botao = criar('button', 'btn btn-sm btn-outline-primary', acao[0]);
+                botao.type = 'button';
+                botao.addEventListener('click', function () { acao[1](ideia); atualizar(); });
+                linha.appendChild(botao);
+            });
+            alvo.appendChild(linha);
+        });
+    }
+
+    function desenharPareto() {
+        var alvo = document.getElementById('grafico-pareto');
+        alvo.textContent = '';
+        var itens = pareto.map(function (p) { return [p.causa.value.trim(), Number(p.total.value) || 0]; })
+            .filter(function (i) { return i[0] && i[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; });
+        var soma = itens.reduce(function (s, i) { return s + i[1]; }, 0), acumulado = 0;
+        itens.forEach(function (i) {
+            var antes = acumulado / soma;
+            acumulado += i[1];
+            var linha = criar('div', 'row g-2 align-items-center small mb-1');
+            linha.appendChild(criar('div', 'col-4 text-truncate', i[0])).title = i[0];
+            var trilho = linha.appendChild(criar('div', 'col-5')).appendChild(criar('div', 'progress'));
+            var barra = trilho.appendChild(criar('div', 'progress-bar' + (antes < 0.8 ? '' : ' bg-secondary')));
+            barra.style.width = (100 * i[1] / itens[0][1]) + '%';
+            linha.appendChild(criar('div', 'col-3 text-end',
+                i[1] + ' · ' + Math.round(100 * i[1] / soma) + '% · acum. ' + Math.round(100 * acumulado / soma) + '%'));
+            alvo.appendChild(linha);
+        });
+        if (itens.length) alvo.appendChild(criar('div', 'text-muted small', 'Em azul, as causas que somam cerca de 80% das ocorrências.'));
+    }
+
+    function resumir() {
+        var preenchido = function (seletor) {
+            return Array.prototype.some.call(document.querySelectorAll(seletor), function (c) { return c.value.trim(); });
+        };
+        var usadas = [['Brainstorming', preenchido('#id_bs_ideias')], ['Ishikawa', preenchido('[id^="id_ish_"]:not(#id_ish_problema)')],
+            ['Pareto', preenchido('.linha-pareto input[type="text"]')], ['5 Porquês', preenchido('#sec-porques input, #sec-porques textarea')]]
+            .filter(function (f) { return f[1]; }).map(function (f) { return f[0]; });
+        var caixa = document.getElementById('resumo-ferramentas');
+        caixa.className = 'alert small ' + (usadas.length >= 2 ? 'alert-success' : 'alert-warning');
+        document.getElementById('ferramentas-usadas').textContent =
+            'Em uso: ' + (usadas.join(', ') || 'nenhuma') + (usadas.length >= 2 ? '.' : ' (faltam ' + (2 - usadas.length) + ').');
+    }
+
+    function atualizar() { listarIdeias(); desenharPareto(); resumir(); }
+
+    // Mostra as linhas do Pareto preenchidas e mais uma vazia.
+    var ultima = -1;
+    pareto.forEach(function (p, i) { if (p.causa.value.trim()) ultima = i; });
+    pareto.forEach(function (p, i) { p.linha.classList.toggle('d-none', i > Math.max(ultima + 1, 2)); });
+    document.getElementById('mais-pareto').addEventListener('click', function () {
+        var oculta = pareto.find(function (p) { return p.linha.classList.contains('d-none'); });
+        if (oculta) oculta.linha.classList.remove('d-none');
+    });
+    var formulario = document.getElementById('sec-pareto').closest('form');
+    formulario.addEventListener('input', function (e) {
+        if (e.target.tagName === 'SELECT') return;
+        if (e.target.id === 'id_bs_ideias' || e.target.id.indexOf('id_ish_') === 0) listarIdeias();
+        desenharPareto();
+        resumir();
+    });
+    atualizar();
+})();
+</script>
