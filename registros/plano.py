@@ -24,9 +24,20 @@ COMPLETA, CANCELADA = "Completa/Concluído", "Cancelada"
 SITUACAO_ROTULO = dict(ComplementoAcao.SITUACOES)
 
 
-def acoes_do_registro(registro):
-    """Ações vigentes (sem as redirecionadas), na ordem do plano: [(acao, complemento)]."""
-    qs = list(
+def acoes_brutas(registro_ids):
+    """Todas as ações (com complemento e responsáveis) dos registros, de uma vez: {registro_id: [ação, ...]}."""
+    por_registro = {}
+    for a in (A.objects.filter(origem=ORIGEM, ocorrencia_id__in=list(registro_ids))
+              .select_related("complemento").prefetch_related("responsaveis")):
+        por_registro.setdefault(a.ocorrencia_id, []).append(a)
+    return por_registro
+
+
+def acoes_do_registro(registro, acoes=None):
+    """Ações vigentes (sem as redirecionadas), na ordem do plano: [(acao, complemento)].
+
+    `acoes`: as ações brutas do registro já carregadas (acoes_brutas); sem elas a consulta é feita aqui."""
+    qs = list(acoes) if acoes is not None else list(
         A.objects.filter(origem=ORIGEM, ocorrencia_id=registro.pk)
         .select_related("complemento").prefetch_related("responsaveis")
     )

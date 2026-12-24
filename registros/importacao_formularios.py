@@ -98,8 +98,24 @@ def _casar(lidas, existentes):
     return pares
 
 
-def comparar(lido, numero):
-    """Prévia: {registro, novo, mudancas, acoes, erro}."""
+class Contexto:
+    """Dados do banco para comparar vários arquivos de uma vez (a fila): em vez de consultar por arquivo."""
+
+    def __init__(self, registros, acoes, codigos_unidade):
+        self.registros, self.acoes, self.codigos_unidade = registros, acoes, codigos_unidade
+
+
+def carregar_contexto(importacoes):
+    """Registros (com unidade, RNC e ficha), ações e códigos de unidade dos arquivos pendentes, em poucas consultas."""
+    numeros = {numero_sugerido(i.dados) for i in importacoes} - {""}
+    registros = {r.numero: r for r in R.objects.filter(numero__in=numeros).select_related("unidade", "rnc", "ficha")}
+    acoes = plano.acoes_brutas([r.pk for r in registros.values()])
+    codigos = {c.casefold() for c in Unidade.objects.values_list("codigo", flat=True)}
+    return Contexto(registros, acoes, codigos)
+
+
+def comparar(lido, numero, contexto=None):
+    """Prévia: {registro, novo, mudancas, acoes, erro}. Com `contexto` (carregar_contexto) não consulta por arquivo."""
     res = {"numero": numero, "novo": False, "erro": "", "mudancas": [], "acoes": []}
     partes = numeracao.interpretar(numero)
     if not partes:
@@ -114,11 +130,16 @@ def comparar(lido, numero):
         codigo = lido["formulario"].replace("FOR", "FOR.")
         res["erro"] = f"O {codigo} só pode ser importado em um registro de {dict(R.TIPOS)[esperado]}."
         return res
-    reg = R.objects.filter(numero=numero).select_related("unidade").first()
+    if contexto is not None:
+        reg = contexto.registros.get(numero)
+    else:
+        reg = R.objects.filter(numero=numero).select_related("unidade").first()
     campos = lido["campos"]
     if reg is None:
         res["novo"] = True
-        if not (campos.get("unidade") or Unidade.objects.filter(codigo__iexact=partes[1]).exists()):
+        existe_unidade = (partes[1].casefold() in contexto.codigos_unidade if contexto is not None
+                          else Unidade.objects.filter(codigo__iexact=partes[1]).exists())
+        if not (campos.get("unidade") or existe_unidade):
             res["erro"] = "O registro não existe e o arquivo não identifica a unidade. Cadastre-o antes."
             return res
     atual = valores_atuais(reg, lido["formulario"]) if reg else {}
@@ -142,7 +163,12 @@ def comparar(lido, numero):
             "campo": campo, "rotulo": formularios.rotulo(campo), "de": legivel(antigo), "para": legivel(novo),
             "conflito": conflito,
         })
-    existentes = plano.acoes_do_registro(reg) if reg else []
+    if not reg:
+        existentes = []
+    elif contexto is not None:
+        existentes = plano.acoes_do_registro(reg, contexto.acoes.get(reg.pk, []))
+    else:
+        existentes = plano.acoes_do_registro(reg)
     for i, (item, par) in enumerate(zip(lido["acoes"], _casar(lido["acoes"], existentes))):
         linha = {"indice": i, "numero": item["numero"] or item.get("posicao", ""), "descricao": item["descricao"], "mudancas": []}
         if par is None:
