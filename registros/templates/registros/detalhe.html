@@ -36,7 +36,7 @@
     </div>
 
     {% if poucas_ferramentas %}
-    <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle"></i> A RNC pede pelo menos duas ferramentas de causa raiz (Ishikawa, 5 Porquês ou Brainstorming).</div>
+    <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle"></i> Antes do plano de ação, use pelo menos duas ferramentas da qualidade (Brainstorming, Ishikawa, Pareto ou 5 Porquês).{% if pode_editar %} <a class="alert-link" href="{% url 'registros:tratativa' registro.pk %}">Abrir a tratativa</a>{% endif %}</div>
     {% endif %}
     {% if rnc and registro.tipo == "RNC" %}
     <div class="card card-body mb-3 small">

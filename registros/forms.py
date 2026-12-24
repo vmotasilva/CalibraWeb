@@ -80,7 +80,9 @@ def _colaboradores():
 
 
 class TratativaForm(forms.ModelForm):
-    """Campos da RNC e as três ferramentas de causa raiz do FOR.071."""
+    """Campos da RNC e as quatro ferramentas da qualidade do FOR.071."""
+
+    LINHAS_PARETO = 15
 
     causa_raiz = forms.CharField(label="Causa raiz", required=False, widget=_area(3))
 
@@ -127,7 +129,14 @@ class TratativaForm(forms.ModelForm):
                               ("ideias", "Ideias (uma por linha)")):
             self.fields[f"bs_{chave}"] = forms.CharField(
                 label=titulo, required=False, widget=_area(), initial=d.brainstorming.get(chave, ""))
+        for i in range(max(self.LINHAS_PARETO, len(d.pareto))):
+            causa, total = d.pareto[i] if i < len(d.pareto) else ("", None)
+            self.fields[f"par_d{i}"] = forms.CharField(label="Causa", required=False, max_length=200, initial=causa)
+            self.fields[f"par_n{i}"] = forms.IntegerField(label="Ocorrências", required=False, min_value=0, initial=total)
         _estilizar(self)
+
+    def linhas_pareto(self):
+        return [(self[f"par_d{i}"], self[f"par_n{i}"]) for i in range(sum(n.startswith("par_d") for n in self.fields))]
 
     def clean(self):
         dados = super().clean()
@@ -150,6 +159,8 @@ class TratativaForm(forms.ModelForm):
                 porques.append(bloco)
         d.porques = porques
         d.brainstorming = {k: v(f"bs_{k}") for k in ("participantes", "problema", "ideias") if v(f"bs_{k}")}
+        d.pareto = [[v(f"par_d{i}"), self.cleaned_data.get(f"par_n{i}") or 0]
+                    for i in range(len(self.linhas_pareto())) if v(f"par_d{i}")]
         d.save()
         d.registro.causa_raiz = v("causa_raiz")
         d.registro.save(update_fields=["causa_raiz", "atualizado_em"])

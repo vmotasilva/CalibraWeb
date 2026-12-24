@@ -108,6 +108,7 @@ class DetalheRNC(models.Model):
     ishikawa = models.JSONField(default=dict, blank=True)
     porques = models.JSONField(default=list, blank=True)
     brainstorming = models.JSONField(default=dict, blank=True)
+    pareto = models.JSONField(default=list, blank=True)  # [[causa, ocorrências], ...]
     # Exigências da ISO 13485 (8.5.2/8.5.3) que o FOR.071 não tem.
     avaliacao_regulatoria = models.TextField("A ação não afeta requisitos regulatórios, segurança e desempenho?", blank=True)
     eficacia_criterio = models.TextField("Critério de verificação da eficácia", blank=True)

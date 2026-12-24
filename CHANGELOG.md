@@ -17,6 +17,11 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 - Na lista de registros, o filtro de **status** aceita mais de uma opção.
 - **Vincular responsáveis** aceita colaboradores **inativos**, identificados na lista.
 
+### Adicionado (Controle de Registros: ferramentas da qualidade)
+
+- **Gráfico de Pareto** na tratativa da RNC, gravado e lido na aba do FOR.071.
+- Ideias do **Brainstorming** podem ser levadas ao **Ishikawa**, ao **Pareto** e aos **5 Porquês**.
+
 ### ✨ Adicionado (Controle de Registros: responsáveis das ações)
 - Tela **Vincular responsáveis**: liga os nomes escritos no "Quem" ao cadastro de colaboradores, com sugestão. O vínculo vale também para as próximas importações, e as ações em aberto aparecem na caixa de entrada da pessoa.
 - Ação em aberto passa a exigir um colaborador responsável, ou a marcação de que o responsável é externo.

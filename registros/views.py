@@ -249,7 +249,7 @@ def detalhe(request, pk):
              for a, c in plano.acoes_do_registro(reg)]
     responsaveis_do_plano = sorted({n for l in acoes for n in l["pessoas"]}, key=importacao.norm)
     rnc = getattr(reg, "rnc", None)
-    ferramentas = sum(bool(x) for x in (rnc.ishikawa, rnc.porques, rnc.brainstorming)) if rnc else 0
+    ferramentas = sum(bool(x) for x in (rnc.ishikawa, rnc.porques, rnc.brainstorming, rnc.pareto)) if rnc else 0
     ativos = set(TemplateControle.objects.filter(ativo=True).values_list("formulario", flat=True))
     gerar = []
     if "FOR071" in ativos and reg.tipo == "RNC":
@@ -328,10 +328,15 @@ def tratativa(request, pk):
         messages.success(request, "Tratativa salva.")
         return redirect("registros:detalhe", pk=pk)
     campos = lambda prefixo: [form[n] for n in form.fields if n.startswith(prefixo)]
+    grupo = lambda *nomes: [form[n] for n in nomes if n in form.fields]
     return render(request, "registros/tratativa.html", {
         "registro": reg,
         "form": form,
-        "gerais": [form[n] for n in form.fields if not n.startswith(("ish_", "pq", "bs_"))],
+        "nao_conformidade": grupo("classificacao", "frequencia", "risco", "requisito", "evidencia", "contencao",
+                                  "disposicao"),
+        "verificacao": grupo("evidencia_implementacao", "avaliacao_regulatoria", "eficacia_criterio", "eficacia",
+                             "eficacia_data", "eficacia_responsavel"),
+        "pareto": form.linhas_pareto(),
         "ishikawa": campos("ish_"),
         "porques": [campos(f"pq{b}_") for b in range(3)],
         "brainstorming": campos("bs_"),
