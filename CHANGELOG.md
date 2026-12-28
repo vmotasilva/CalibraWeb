@@ -8,6 +8,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 
 ## [Unreleased]
 
+### Alterado (Controle de Registros: FOR.134 só para plano de ação)
+
+- RNC, Gestão de Mudança, Revisão Gerencial, A3 e MOC geram apenas o próprio formulário, que já traz o plano de ação; o FOR.134 sai para registros de Plano de Ação (e 8D, sem formulário próprio).
+- "Marcar todos" em Relatórios marca até o limite de um download.
+
 ### Adicionado (Controle de Registros: Relatórios)
 
 - Tela **Relatórios**: templates carregados por tipo, filtros (tipo, unidade, ano, status e responsável) e download em um ZIP dos formulários preenchidos dos registros marcados, além do FOR.164.

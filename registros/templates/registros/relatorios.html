@@ -70,8 +70,6 @@
         <input type="hidden" name="filtros" value="{{ filtros }}">
         <div class="d-flex flex-wrap align-items-center gap-3 mb-2 small">
             <span><strong id="marcados">0</strong> marcado(s) de {{ total }} (até {{ limite_lote }} por vez)</span>
-            <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="do_tipo" value="1" checked> Formulário do tipo</label>
-            <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="plano" value="1" checked> Plano de ação (FOR.134)</label>
             <button class="btn btn-sm btn-primary" id="baixar" disabled><i class="bi bi-download"></i> Baixar formulários (ZIP)</button>
             {% if tem_controle %}<a class="btn btn-sm btn-success ms-auto" href="{% url 'registros:exportar' %}?{{ filtros }}"><i class="bi bi-file-earmark-excel"></i> FOR.164 dos filtrados</a>{% endif %}
         </div>
@@ -79,7 +77,7 @@
         <div class="table-responsive">
             <table class="table table-sm table-hover align-middle small">
                 <thead class="table-light">
-                    <tr><th><input class="form-check-input" type="checkbox" id="todos" aria-label="Marcar todos"></th><th>Número</th><th>Tipo</th><th>Abertura</th><th>Unidade</th><th>Descrição</th><th>Responsável</th><th>Status</th><th>Formulários</th></tr>
+                    <tr><th><input class="form-check-input" type="checkbox" id="todos" aria-label="Marcar todos"></th><th>Número</th><th>Tipo</th><th>Abertura</th><th>Unidade</th><th>Descrição</th><th>Responsável</th><th>Status</th><th>Formulário</th></tr>
                 </thead>
                 <tbody>
                     {% for r in registros %}
@@ -92,7 +90,7 @@
                         <td style="min-width: 240px;">{{ r.descricao|truncatechars:110 }}</td>
                         <td>{{ r.pessoas|join:", " }}</td>
                         <td><span class="badge {% if r.atrasado %}text-bg-danger{% elif r.situacao == 'CONCLUIDO' %}text-bg-success{% elif r.situacao == 'CANCELADO' %}text-bg-light border{% else %}text-bg-primary{% endif %}">{{ r.status_rotulo }}</span></td>
-                        <td class="text-nowrap">{% for f in r.formularios %}<span class="badge {% if f.tem %}text-bg-light border{% else %}text-bg-warning{% endif %}" {% if not f.tem %}title="Falta enviar o template"{% endif %}>{{ f.nome }}</span> {% empty %}<span class="text-muted">—</span>{% endfor %}</td>
+                        <td class="text-nowrap"><span class="badge {% if r.formulario.tem %}text-bg-light border{% else %}text-bg-warning{% endif %}" {% if not r.formulario.tem %}title="Falta enviar o template"{% endif %}>{{ r.formulario.nome }}</span></td>
                     </tr>
                     {% empty %}
                     <tr><td colspan="9" class="text-center text-muted py-4">Nenhum registro encontrado.</td></tr>
@@ -111,7 +109,7 @@
         document.getElementById("marcados").textContent = n;
         document.getElementById("baixar").disabled = !n;
     };
-    todos.addEventListener("change", () => { marcas.forEach(m => m.checked = todos.checked); contar(); });
+    todos.addEventListener("change", () => { marcas.forEach((m, i) => m.checked = todos.checked && i < {{ limite_lote }}); contar(); });
     marcas.forEach(m => m.addEventListener("change", contar));
     contar();
 })();
