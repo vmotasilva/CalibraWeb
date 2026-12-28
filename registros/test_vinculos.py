@@ -2,6 +2,7 @@
 from unittest.mock import patch
 
 from django.contrib.auth.models import Permission, User
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
@@ -213,3 +214,24 @@ class FiltroDeStatusTests(TestCase):
         resposta = self.client.get(reverse("registros:lista"), {"status": ["atrasado", "CONCLUIDO"]})
         self.assertContains(resposta, "Atrasado, Concluído")
         self.assertContains(resposta, "status=atrasado&amp;status=CONCLUIDO")
+
+
+class CaixaDeEntradaTests(TestCase):
+    def test_acao_do_registro_aparece_como_corretiva_ou_preventiva(self):
+        cache.clear()
+        user = User.objects.create_superuser("ana", "a@a.com", "x")
+        ana = pessoa("Ana Reis", "21", user_django=user)
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        reg = R.objects.create(numero="RNC-LAB-004/2026", tipo="RNC", unidade=unidade, descricao="d")
+        for texto, classe in (("limpar", "Preventiva"), ("calibrar", "")):
+            plano.gravar(reg, None, None, {"descricao": texto, "quem": "Ana Reis", "classificacao": classe},
+                         user, mapa_colaboradores())
+        AcaoOcorrencia.objects.create(origem="pcp", ocorrencia_id=1, descricao="outra", criado_por=user
+                                      ).responsaveis.add(ana)
+        itens = {i.description: i for i in get_user_inbox_items(user) if i.id.startswith("acao_ocorrencia")}
+        self.assertEqual({i.module for i in itens.values()}, {"Ações Corretivas/Preventivas", "Ocorrências"})
+        self.assertEqual(itens["limpar"].title, "Ação preventiva atribuída a você (RNC-LAB-004/2026)")
+        self.assertEqual(itens["calibrar"].title, "Ação corretiva/preventiva atribuída a você (RNC-LAB-004/2026)")
+        self.assertEqual(itens["outra"].module, "Ocorrências")
+        self.client.force_login(user)
+        self.assertContains(self.client.get("/inbox/"), "Ações corretivas/preventivas")
