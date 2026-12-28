@@ -19,7 +19,7 @@ class RelatoriosTests(Base):
 
     def baixar(self, ids, **kw):
         return self.client.post(reverse("registros:gerar_lote"),
-                                {"registro": ids, "do_tipo": "1", "plano": "1", **kw})
+                                {"registro": ids, **kw})
 
     def test_tela_mostra_templates_e_filtra_por_tipo_e_responsavel(self):
         url = reverse("registros:relatorios")
@@ -31,14 +31,23 @@ class RelatoriosTests(Base):
             self.assertContains(resposta, self.reg.numero)
             self.assertNotContains(resposta, self.outro.numero)
 
-    def test_zip_traz_os_formularios_e_avisa_o_que_faltou(self):
+    def test_zip_traz_so_o_formulario_do_tipo_e_avisa_o_que_faltou(self):
         self.template("FOR134", for134(""))
         resposta = self.baixar([self.reg.pk, self.outro.pk])
         self.assertEqual(resposta["Content-Type"], "application/zip")
         with zipfile.ZipFile(io.BytesIO(resposta.content)) as zf:
-            self.assertEqual(sorted(zf.namelist()), [
-                "FOR071 - RNC-TEC-001-2026.xlsx", "FOR134 - RNC-TEC-001-2026.xlsx", "avisos.txt"])
+            self.assertEqual(sorted(zf.namelist()), ["FOR071 - RNC-TEC-001-2026.xlsx", "avisos.txt"])
             self.assertIn("A3-TEC-001/2026: falta enviar o template FOR114", zf.read("avisos.txt").decode())
+        detalhe = self.client.get(reverse("registros:detalhe", args=[self.reg.pk]))
+        self.assertNotContains(detalhe, "Gerar plano de ação (FOR.134)")
+
+    def test_plano_de_acao_puro_sai_no_for134(self):
+        self.template("FOR134", for134(""))
+        pa = R.objects.create(numero="PA-TEC-001/2026", tipo="PLANO_ACAO", unidade=self.unidade, descricao="plano")
+        with zipfile.ZipFile(io.BytesIO(self.baixar([pa.pk]).content)) as zf:
+            self.assertEqual(zf.namelist(), ["FOR134 - PA-TEC-001-2026.xlsx"])
+        detalhe = self.client.get(reverse("registros:detalhe", args=[pa.pk]))
+        self.assertContains(detalhe, "Gerar plano de ação (FOR.134)")
 
     def test_sem_nada_a_gerar_ou_lote_grande_demais_volta_para_a_tela(self):
         destino = reverse("registros:relatorios") + "?tipo=A3"

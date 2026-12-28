@@ -1,4 +1,4 @@
-"""Prévia e gravação dos formulários FOR.071, FOR.134, FOR.135, FOR.137, A3 e MOC.
+"""Prévia e gravação dos formulários FOR.071, FOR.134, FOR.135, FOR.137, A3, MOC e 8D.
 
 Mesmas regras do FOR.164: célula vazia não apaga; o que já está no Calibra e difere do arquivo (sem ter vindo
 da última troca) é conflito e só muda se escolhido; ações do Calibra ausentes no arquivo são mantidas.
@@ -45,6 +45,8 @@ def valores_atuais(registro, formulario="FOR071"):
         for campo in outros.DO_REGISTRO_COMPARADOS.get(formulario, ()):
             valor = getattr(registro, campo)
             out[campo] = (valor.isoformat() if valor else "") if campo.startswith("data_") else valor
+        if formulario == "FOR106":
+            out["d1_declaracao"] = out["d1_declaracao"] or registro.descricao  # é o que sai no formulário
         if formulario == "FOR114":
             detalhe = getattr(registro, "rnc", None) or DetalheRNC()
             out.update({campo: getattr(detalhe, campo) for campo in JSONS})
@@ -187,6 +189,8 @@ def comparar(lido, numero, contexto=None):
                     continue  # "Atrasada" é calculado
                 if campo == "prazo_inicial" and lido["formulario"] == "MOC" and novo == v["prazo"]:
                     continue  # o MOC tem um só "Quando": sai o prazo atual
+                if campo == "classificacao" and lido["formulario"] == "FOR106" and not antigo and novo == "Corretiva":
+                    continue  # ação sem classificação sai no D5; não é uma mudança feita no arquivo
                 ultimo = sinc.get(campo)
                 if ultimo is not None and _texto(novo) == _texto(ultimo):
                     continue
@@ -250,7 +254,7 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
         reg = R(
             numero=numero, tipo=numeracao.PREFIXOS[numeracao.interpretar(numero)[0]], criado_por=user,
             unidade=_unidade_do_registro(numero, campos.get("unidade", "")),
-            descricao=titulo or campos.get("descricao") or campos.get("situacao_projetada") or campos.get("justificativa") or (lido["acoes"][0]["problema"] if lido["acoes"] else "") or lido["area"] or numero,
+            descricao=titulo or campos.get("descricao") or campos.get("d1_declaracao") or campos.get("situacao_projetada") or campos.get("justificativa") or (lido["acoes"][0]["problema"] if lido["acoes"] else "") or lido["area"] or numero,
         )
         if campos.get("data_abertura"):
             reg.data_abertura = date.fromisoformat(campos["data_abertura"])
@@ -260,7 +264,7 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
     mudou_responsavel = mudou_ferramenta = False
     if previa["novo"] and ficha is not None:
         reg.responsaveis_texto = (campos.get("a3_lider") or campos.get("moc_responsavel")
-                                   or campos.get("representante") or "")[:300]
+                                   or campos.get("representante") or campos.get("d2_lider") or "")[:300]
         mudou_responsavel = bool(reg.responsaveis_texto)
     for m in previa["mudancas"]:
         campo = m["campo"]

@@ -154,12 +154,10 @@ def relatorios(request):
         registros = [r for r in registros if nome in r.pessoas]
     total = len(registros)
     registros = registros[:LIMITE_DA_TELA]
-    com_plano = set(AcaoOcorrencia.objects.filter(origem=plano.ORIGEM, ocorrencia_id__in=[r.pk for r in registros])
-                    .exclude(status=AcaoOcorrencia.REDIRECIONADA).values_list("ocorrencia_id", flat=True))
     curto = dict(TemplateControle._meta.get_field("formulario").choices)
     for r in registros:
-        codigos = [c for c in (lote.FORMULARIO_DO_TIPO.get(r.tipo), "FOR134" if r.pk in com_plano else None) if c]
-        r.formularios = [{"nome": curto[c].split(" - ")[0], "tem": c in vigentes} for c in codigos]
+        codigo = lote.formulario_do_registro(r)
+        r.formulario = {"nome": curto[codigo].split(" - ")[0], "tem": codigo in vigentes}
     return render(request, "registros/relatorios.html", {
         "modelos": [{"nome": rotulo, "template": vigentes.get(codigo)} for codigo, rotulo in curto.items()],
         "registros": registros, "total": total, "limite_tela": LIMITE_DA_TELA,
@@ -179,9 +177,8 @@ def gerar_lote(request):
     filtros = request.POST.get("filtros", "")
     voltar = redirect(reverse("registros:relatorios") + (f"?{filtros}" if filtros else ""))
     ids = [i for i in request.POST.getlist("registro") if i.isdigit()]
-    do_tipo, do_plano = bool(request.POST.get("do_tipo")), bool(request.POST.get("plano"))
-    if request.method != "POST" or not ids or not (do_tipo or do_plano):
-        messages.warning(request, "Marque ao menos um registro e o que gerar.")
+    if request.method != "POST" or not ids:
+        messages.warning(request, "Marque ao menos um registro.")
         return voltar
     if len(ids) > lote.LIMITE_REGISTROS:
         messages.warning(request, f"Marque no máximo {lote.LIMITE_REGISTROS} registros por vez.")
@@ -192,7 +189,7 @@ def gerar_lote(request):
     for t in TemplateControle.objects.filter(ativo=True).exclude(formulario="FOR164"):
         vigentes.setdefault(t.formulario, t)
     try:
-        dados, avisos = lote.gerar_zip(registros, vigentes, do_tipo, do_plano)
+        dados, avisos = lote.gerar_zip(registros, vigentes)
     except lote.LoteGrande:
         messages.warning(request, "Os arquivos ficaram grandes demais para um só download. Marque menos registros.")
         return voltar
@@ -345,7 +342,7 @@ def detalhe(request, pk):
     if formulario in ativos:
         codigo = "LATAM-FR-QMS-19" if formulario == "MOC" else formulario.replace("FOR", "FOR.")
         gerar.append((formulario, f"Gerar {reg.get_tipo_display()} ({codigo})"))
-    if "FOR134" in ativos:
+    if "FOR134" in ativos and lote.formulario_do_registro(reg) == "FOR134":
         gerar.append(("FOR134", "Gerar plano de ação (FOR.134)"))
     ficha_linhas = []
     if formulario:
@@ -376,7 +373,7 @@ def detalhe(request, pk):
     })
 
 
-FICHA_DO_TIPO = {"GESTAO_MUDANCA": "FOR137", "REVISAO_GERENCIAL": "FOR135", "A3": "FOR114", "MOC": "MOC"}
+FICHA_DO_TIPO = {"GESTAO_MUDANCA": "FOR137", "REVISAO_GERENCIAL": "FOR135", "A3": "FOR114", "MOC": "MOC", "8D": "FOR106"}
 
 
 @login_required
@@ -446,6 +443,7 @@ def acao(request, pk, acao_id=None):
     else:
         inicial = {"numero": plano.proximo_numero(reg)}
     form = _form_da_acao(request.POST or None, inicial, alvo)
+    _rotulos_do_tipo(form, reg)
     if request.method == "POST" and form.is_valid():
         d = dict(form.cleaned_data)
         if nota := d.pop("novo_comentario").strip():
@@ -489,6 +487,7 @@ def acao_ver(request, pk, acao_id):
     contexto = {"registro": reg, "acao": alvo, "numero": comp.numero}
     if has_view_access(request.user, "registros:acao_editar"):
         contexto["form"] = _form_da_acao(None, _inicial_da_acao(alvo, comp), alvo)
+        _rotulos_do_tipo(contexto["form"], reg)
     else:
         data = lambda d: d.strftime("%d/%m/%Y") if d else ""
         contexto.update(
@@ -498,6 +497,13 @@ def acao_ver(request, pk, acao_id):
             + [(t, data(d)) for t, d in (("1º prazo", comp.prazo_inicial), ("Prazo atual", alvo.prazo)) if d],
             responsaveis=alvo.responsaveis.all())
     return render(request, "registros/_acao_modal.html", contexto)
+
+
+def _rotulos_do_tipo(form, registro):
+    if registro.tipo == "8D":
+        form.fields["referencia"].label = "Etapa do 8D"
+        form.fields["referencia"].help_text = "D3 = contenção. Vazio: preventiva vai para D7; as demais, para D5."
+        form.fields["como"].label = "Como implementar (D6)"
 
 
 def _inicial_da_acao(acao, comp):
