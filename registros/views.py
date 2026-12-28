@@ -373,7 +373,7 @@ def detalhe(request, pk):
     })
 
 
-FICHA_DO_TIPO = {"GESTAO_MUDANCA": "FOR137", "REVISAO_GERENCIAL": "FOR135", "A3": "FOR114", "MOC": "MOC"}
+FICHA_DO_TIPO = {"GESTAO_MUDANCA": "FOR137", "REVISAO_GERENCIAL": "FOR135", "A3": "FOR114", "MOC": "MOC", "8D": "FOR106"}
 
 
 @login_required
@@ -443,6 +443,7 @@ def acao(request, pk, acao_id=None):
     else:
         inicial = {"numero": plano.proximo_numero(reg)}
     form = _form_da_acao(request.POST or None, inicial, alvo)
+    _rotulos_do_tipo(form, reg)
     if request.method == "POST" and form.is_valid():
         d = dict(form.cleaned_data)
         if nota := d.pop("novo_comentario").strip():
@@ -486,6 +487,7 @@ def acao_ver(request, pk, acao_id):
     contexto = {"registro": reg, "acao": alvo, "numero": comp.numero}
     if has_view_access(request.user, "registros:acao_editar"):
         contexto["form"] = _form_da_acao(None, _inicial_da_acao(alvo, comp), alvo)
+        _rotulos_do_tipo(contexto["form"], reg)
     else:
         data = lambda d: d.strftime("%d/%m/%Y") if d else ""
         contexto.update(
@@ -495,6 +497,13 @@ def acao_ver(request, pk, acao_id):
             + [(t, data(d)) for t, d in (("1º prazo", comp.prazo_inicial), ("Prazo atual", alvo.prazo)) if d],
             responsaveis=alvo.responsaveis.all())
     return render(request, "registros/_acao_modal.html", contexto)
+
+
+def _rotulos_do_tipo(form, registro):
+    if registro.tipo == "8D":
+        form.fields["referencia"].label = "Etapa do 8D"
+        form.fields["referencia"].help_text = "D3 = contenção. Vazio: preventiva vai para D7; as demais, para D5."
+        form.fields["como"].label = "Como implementar (D6)"
 
 
 def _inicial_da_acao(acao, comp):

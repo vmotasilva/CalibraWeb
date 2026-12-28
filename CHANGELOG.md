@@ -8,6 +8,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 
 ## [Unreleased]
 
+### Adicionado (Controle de Registros: formulário 8D)
+
+- **FOR.106 (8D)**: envio como template, ficha do 8D no registro, geração do formulário preenchido (também em Relatórios) e importação do 8D preenchido.
+- O plano de ação sai no D3 (ações com etapa "D3"), no D5/D6 (corretivas) e no D7 (preventivas). Registros 8D deixam de gerar o FOR.134.
+
 ### Alterado (Controle de Registros: FOR.134 só para plano de ação)
 
 - RNC, Gestão de Mudança, Revisão Gerencial, A3 e MOC geram apenas o próprio formulário, que já traz o plano de ação; o FOR.134 sai para registros de Plano de Ação (e 8D, sem formulário próprio).

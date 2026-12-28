@@ -7,7 +7,7 @@ from registros import formularios, importacao_formularios
 from registros.importacao import ErroImportacao
 
 FORMULARIO_DO_TIPO = {"RNC": "FOR071", "GESTAO_MUDANCA": "FOR137", "REVISAO_GERENCIAL": "FOR135",
-                      "A3": "FOR114", "MOC": "MOC"}
+                      "A3": "FOR114", "MOC": "MOC", "8D": "FOR106"}
 # A hospedagem recusa respostas acima de 4,5 MB e interrompe pedidos demorados.
 LIMITE_BYTES = 4 * 1024 * 1024
 LIMITE_REGISTROS = 40

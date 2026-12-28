@@ -1,4 +1,5 @@
-"""Leitura e geração dos formulários FOR.071, FOR.134, FOR.135, FOR.137 (outros.py), A3 (a3.py) e MOC (moc.py).
+"""Leitura e geração dos formulários FOR.071, FOR.134, FOR.135, FOR.137 (outros.py), A3 (a3.py), MOC (moc.py)
+e 8D (d8.py).
 
 A leitura usa openpyxl; a geração escreve direto no XML do template (mesma base do FOR.092), preservando
 formatação, imagens, listas e fórmulas. Os campos são localizados pelos rótulos do próprio formulário.
@@ -13,7 +14,7 @@ from openpyxl.styles.numbers import is_date_format
 from openpyxl.utils import get_column_letter
 
 from procedures.services.controle_treinamento_service import ErroPlanilha, Logico, Planilha, col_para_num, serial_data
-from registros import a3, moc, numeracao, outros, plano
+from registros import a3, d8, moc, numeracao, outros, plano
 from registros.campos import _MARCA, marcados as _marcados, marcar
 from registros.importacao import ErroImportacao, _data, _texto, norm
 from registros.models import DetalheRNC, RegistroQualidade as R
@@ -26,7 +27,7 @@ CABECALHOS = [
     ("classificacao", "classificacao"), ("situacao da mudanca", "momento"), ("status", "status"),
     ("priorida", "prioridade"), ("quem", "quem"), ("comentarios", "comentarios"), ("acao eficaz", "eficaz"),
 ]
-TIPO_DO_FORM = {"FOR071": "RNC", "FOR137": "GESTAO_MUDANCA", "FOR135": "REVISAO_GERENCIAL", "FOR114": "A3", "MOC": "MOC"}
+TIPO_DO_FORM = {"FOR071": "RNC", "FOR137": "GESTAO_MUDANCA", "FOR135": "REVISAO_GERENCIAL", "FOR114": "A3", "MOC": "MOC", "FOR106": "8D"}
 # campo -> (início do rótulo, coluna do valor)
 ROTULOS_RNC = {
     "unidade": ("unidade", "C"), "numero": ("no da rnc", "C"), "data_abertura": ("data da abertura", "G"),
@@ -117,6 +118,8 @@ def reconhecer(wb):
         return "FOR114"
     if moc.reconhece(wb):
         return "MOC"
+    if d8.reconhece(wb):
+        return "FOR106"
     formulario, _ = outros.aba_principal(wb)
     if formulario:
         return formulario
@@ -125,7 +128,7 @@ def reconhecer(wb):
         return "FOR071"
     if plano_ws is not None:
         return "FOR134"
-    raise ErroImportacao("Formulário não reconhecido: envie um FOR.071, FOR.134, FOR.135, FOR.137, FOR.114 (A3) ou MOC.")
+    raise ErroImportacao("Formulário não reconhecido: envie um FOR.071, FOR.134, FOR.135, FOR.137, FOR.106 (8D), FOR.114 (A3) ou MOC.")
 
 
 def _celulas_rnc(ws):
@@ -255,6 +258,10 @@ def ler(dados: bytes, nome_arquivo: str):
         campos, numero = a3.ler(wb, avisos)
         numero_interno = numero_do_texto(numero, prefixo)
         acoes = a3.ler_plano(wb, avisos, rotulos_status)
+    elif formulario == "FOR106":
+        campos, numero = d8.ler(wb, avisos)
+        numero_interno = numero_do_texto(numero, prefixo)
+        acoes = d8.ler_plano(wb, avisos, rotulos_status)
     elif formulario == "MOC":
         campos, numero = moc.ler(wb, avisos, outros.chave_pergunta)
         numero_interno = numero_do_texto(numero, prefixo)
@@ -587,6 +594,33 @@ def _ajustar_textos_do_a3(pl, ws):
     _restilizar(pl, ws, ["B8", "F11", "B19", "B32", "F44"], ajustar)
 
 
+def _gerar_8d(pl, wb, registro):
+    acoes = [(a, plano.valores(a, c)) for a, c in plano.acoes_do_registro(registro)]
+    por_aba = d8.preencher(wb, registro, outros.ficha_do(registro).dados, acoes)
+    _escrever_abas(pl, wb, por_aba)
+    for aba, faixas in d8.quadros(wb).items():
+        _mesclar(pl, wb[aba], faixas)
+    for aba, celulas in por_aba.items():
+        if aba.lower().startswith("d8"):
+            continue  # caixas de marcação e rótulos: ficam como estão
+        ws = wb[aba]
+        textos = [ref for ref, v in celulas.items() if isinstance(v, str) and v.strip() not in ("", "Q:  \nA:")]
+        _restilizar(pl, ws, textos, _estilo_com_quebra)
+        # altura das linhas pelo texto mais longo (aproximação: um caractere por unidade de largura)
+        linhas, larguras = {}, {}
+        for ref in textos:
+            col, n = re.match(r"([A-Z]+)(\d+)", ref).groups()
+            if ref in ("A56", "Z18", "Z50"):
+                continue
+            largura = ws.column_dimensions[col].width if col in ws.column_dimensions else None
+            linhas.setdefault(int(n), {})[col] = celulas[ref]
+            larguras[col] = max(int(largura or 10), 8)
+        _altura_das_linhas(pl, ws, linhas, larguras)
+    for aba, colunas in d8.ocultas(wb).items():
+        for coluna in colunas:
+            _coluna_oculta(pl, aba, coluna)
+
+
 def gerar(template, registro) -> bytes:
     dados = base64.b64decode(template.arquivo_base64 or "")
     if not dados:
@@ -594,6 +628,9 @@ def gerar(template, registro) -> bytes:
     wb = _abrir(dados)
     ws_rnc, ws_plano = _abas(wb)
     pl = Planilha(dados)
+    if template.formulario == "FOR106":
+        _gerar_8d(pl, wb, registro)
+        return pl.salvar()
     if template.formulario == "FOR114":
         ferramentas = getattr(registro, "rnc", None) or DetalheRNC(registro=registro)
         _escrever_abas(pl, wb, a3.preencher(wb, registro, outros.ficha_do(registro).dados, ferramentas))
