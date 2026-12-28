@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block title %}Relatórios - Calibra QMS{% endblock %}
+{% block header_title %}Controle de Registros{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="mb-0"><i class="bi bi-file-earmark-zip me-2 text-primary"></i>Relatórios</h4>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:lista' %}">Voltar</a>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="mb-0">Templates carregados</h6>
+        {% if pode_templates %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'registros:templates' %}"><i class="bi bi-upload"></i> Enviar ou atualizar</a>{% endif %}
+    </div>
+    <div class="row g-2 mb-3">
+        {% for m in modelos %}
+        <div class="col-sm-6 col-lg-3">
+            <div class="border rounded p-2 h-100 small bg-white {% if not m.template %}border-warning{% endif %}">
+                <div class="fw-bold">{{ m.nome }}</div>
+                {% if m.template %}<span class="badge text-bg-success">{{ m.template.codigo }}</span> <span class="text-muted">enviado em {{ m.template.enviado_em|date:"d/m/Y" }}</span>
+                {% else %}<span class="badge text-bg-warning">Falta enviar</span>{% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-6 col-md-2">
+            <select class="form-select form-select-sm" name="tipo" aria-label="Tipo">
+                <option value="">Todos os tipos</option>
+                {% for valor, rotulo in tipos %}<option value="{{ valor }}" {% if request.GET.tipo == valor %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <select class="form-select form-select-sm" name="unidade" aria-label="Unidade">
+                <option value="">Todas as unidades</option>
+                {% for u in unidades %}<option value="{{ u.pk }}" {% if request.GET.unidade == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.nome }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-1">
+            <select class="form-select form-select-sm" name="ano" aria-label="Ano">
+                <option value="">Ano</option>
+                {% for a in anos %}<option value="{{ a }}" {% if request.GET.ano == a|stringformat:"s" %}selected{% endif %}>{{ a }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="dropdown">
+                <button type="button" class="form-select form-select-sm text-start" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">Status{% if status_marcados %} ({{ status_marcados|length }}){% endif %}</button>
+                <div class="dropdown-menu w-100 px-3 py-2 small">
+                    {% for valor, rotulo in status_opcoes %}
+                    <div class="form-check"><input class="form-check-input" type="checkbox" name="status" value="{{ valor }}" id="status-{{ valor }}" {% if valor in status_marcados %}checked{% endif %}>
+                        <label class="form-check-label w-100" for="status-{{ valor }}">{{ rotulo }}</label></div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <select class="form-select form-select-sm" name="responsavel" aria-label="Responsável">
+                <option value="">Todos os responsáveis</option>
+                {% for n in responsaveis %}<option value="{{ n }}" {% if request.GET.responsavel == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2"><button class="btn btn-sm btn-outline-primary w-100"><i class="bi bi-funnel"></i> Filtrar</button></div>
+    </form>
+
+    <form method="post" action="{% url 'registros:gerar_lote' %}" id="loteForm">
+        {% csrf_token %}
+        <input type="hidden" name="filtros" value="{{ filtros }}">
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-2 small">
+            <span><strong id="marcados">0</strong> marcado(s) de {{ total }} (até {{ limite_lote }} por vez)</span>
+            <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="do_tipo" value="1" checked> Formulário do tipo</label>
+            <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="plano" value="1" checked> Plano de ação (FOR.134)</label>
+            <button class="btn btn-sm btn-primary" id="baixar" disabled><i class="bi bi-download"></i> Baixar formulários (ZIP)</button>
+            {% if tem_controle %}<a class="btn btn-sm btn-success ms-auto" href="{% url 'registros:exportar' %}?{{ filtros }}"><i class="bi bi-file-earmark-excel"></i> FOR.164 dos filtrados</a>{% endif %}
+        </div>
+        {% if total > limite_tela %}<p class="small text-muted">A tela mostra os primeiros {{ limite_tela }}. Use os filtros para chegar aos demais.</p>{% endif %}
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle small">
+                <thead class="table-light">
+                    <tr><th><input class="form-check-input" type="checkbox" id="todos" aria-label="Marcar todos"></th><th>Número</th><th>Tipo</th><th>Abertura</th><th>Unidade</th><th>Descrição</th><th>Responsável</th><th>Status</th><th>Formulários</th></tr>
+                </thead>
+                <tbody>
+                    {% for r in registros %}
+                    <tr>
+                        <td><input class="form-check-input marca" type="checkbox" name="registro" value="{{ r.pk }}" aria-label="Marcar {{ r.numero }}"></td>
+                        <td class="text-nowrap fw-bold"><a href="{% url 'registros:detalhe' r.pk %}">{{ r.numero }}</a></td>
+                        <td class="text-nowrap">{{ r.get_tipo_display }}</td>
+                        <td>{{ r.data_abertura|date:"d/m/Y" }}</td>
+                        <td>{{ r.unidade.nome }}</td>
+                        <td style="min-width: 240px;">{{ r.descricao|truncatechars:110 }}</td>
+                        <td>{{ r.pessoas|join:", " }}</td>
+                        <td><span class="badge {% if r.atrasado %}text-bg-danger{% elif r.situacao == 'CONCLUIDO' %}text-bg-success{% elif r.situacao == 'CANCELADO' %}text-bg-light border{% else %}text-bg-primary{% endif %}">{{ r.status_rotulo }}</span></td>
+                        <td class="text-nowrap">{% for f in r.formularios %}<span class="badge {% if f.tem %}text-bg-light border{% else %}text-bg-warning{% endif %}" {% if not f.tem %}title="Falta enviar o template"{% endif %}>{{ f.nome }}</span> {% empty %}<span class="text-muted">—</span>{% endfor %}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9" class="text-center text-muted py-4">Nenhum registro encontrado.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </form>
+</div>
+<script>
+(() => {
+    const form = document.getElementById("loteForm"), todos = document.getElementById("todos");
+    const marcas = [...form.querySelectorAll(".marca")];
+    const contar = () => {
+        const n = marcas.filter(m => m.checked).length;
+        document.getElementById("marcados").textContent = n;
+        document.getElementById("baixar").disabled = !n;
+    };
+    todos.addEventListener("change", () => { marcas.forEach(m => m.checked = todos.checked); contar(); });
+    marcas.forEach(m => m.addEventListener("change", contar));
+    contar();
+})();
+</script>
+{% endblock %}

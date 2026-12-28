@@ -8,6 +8,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 
 ## [Unreleased]
 
+### Adicionado (Controle de Registros: Relatórios)
+
+- Tela **Relatórios**: templates carregados por tipo, filtros (tipo, unidade, ano, status e responsável) e download em um ZIP dos formulários preenchidos dos registros marcados, além do FOR.164.
+
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
