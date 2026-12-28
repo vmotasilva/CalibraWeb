@@ -13,6 +13,7 @@ from registros.models import NomeResponsavel, RegistroQualidade as R
 from rh.models import Colaborador
 from shared.inbox import get_user_inbox_items
 from shared.models import AcaoOcorrencia
+from shared.ocorrencias import listar_ocorrencias
 
 
 def pessoa(nome, matricula, **kw):
@@ -235,3 +236,19 @@ class CaixaDeEntradaTests(TestCase):
         self.assertEqual(itens["outra"].module, "Ocorrências")
         self.client.force_login(user)
         self.assertContains(self.client.get("/inbox/"), "Ações corretivas/preventivas")
+
+
+class ResponsaveisNaCentralTests(TestCase):
+    def test_nomes_do_formulario_aparecem_um_a_um_pelo_cadastro(self):
+        cache.clear()
+        user = User.objects.create_superuser("ana", "a@a.com", "x")
+        ana = pessoa("Ana Reis Lima", "31", user_django=user)
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        reg = R.objects.create(numero="RNC-LAB-005/2026", tipo="RNC", unidade=unidade, descricao="d",
+                               responsaveis_texto="Ana Lima / Carlos Souza")
+        reg.responsaveis.add(ana)
+        outro = R.objects.create(numero="RNC-LAB-006/2026", tipo="RNC", unidade=unidade, descricao="e",
+                                 responsaveis_texto="Ana Reis e Carlos Souza")
+        outro.responsaveis.add(ana)
+        itens = [i for i in listar_ocorrencias(user, "abertas", "registro")]
+        self.assertEqual([sorted(i.responsaveis) for i in itens], [["Ana Reis Lima", "Carlos Souza"]] * 2)

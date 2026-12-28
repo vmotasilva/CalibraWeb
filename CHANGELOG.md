@@ -17,6 +17,10 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 - Na lista de registros, o filtro de **status** aceita mais de uma opção.
 - **Vincular responsáveis** aceita colaboradores **inativos**, identificados na lista.
 
+### Corrigido (Central de Ocorrências: responsáveis dos registros)
+
+- O filtro e os cartões listam cada responsável em separado, pelo nome do cadastro, e não o texto do formulário importado.
+
 ### Alterado (Central de Ocorrências)
 
 - A origem "Registros da Qualidade" passa a se chamar **Ações Corretivas e Preventivas**.
