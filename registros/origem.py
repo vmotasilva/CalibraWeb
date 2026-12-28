@@ -8,7 +8,7 @@ from shared.permissions import has_view_access
 
 
 class OrigemRegistro(_Origem):
-    key, nome, icon = "registro", "Registros da Qualidade", "bi-journal-check"
+    key, nome, icon = "registro", "Ações Corretivas e Preventivas", "bi-journal-check"
     FILTROS = (("tipo", "Tipo"),)
 
     def base_qs(self, user):
