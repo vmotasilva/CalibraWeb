@@ -52,6 +52,23 @@ class VinculoTests(TestCase):
         self.client.post(reverse("registros:vincular"), {"desfazer": NomeResponsavel.objects.get(chave="bruno").pk})
         self.assertEqual(list(self.acao.responsaveis.all()), [])
 
+    def test_colaborador_inativo_pode_ser_vinculado_e_continua_na_acao(self):
+        saiu = pessoa("Eduardo Reis", "12", is_active=False)
+        plano.gravar(self.reg, None, None, {"descricao": "antiga", "quem": "Eduardo"}, self.user, mapa_colaboradores())
+        sugestao = {p["chave"]: p["sugestao"] for p in vinculos.pendentes()}["eduardo"]
+        self.assertEqual(sugestao, "Eduardo Reis (12) - inativo")
+        self.client.post(reverse("registros:vincular"),
+                         {"linha": "1", "chave_1": "eduardo", "nome_1": "Eduardo", "pessoa_1": sugestao})
+        acao = AcaoOcorrencia.objects.get(descricao="antiga")
+        self.assertEqual(list(acao.responsaveis.all()), [saiu])
+        url = reverse("registros:acao_editar", args=[self.reg.pk, acao.pk])
+        self.assertContains(self.client.get(url), "Eduardo Reis (inativo)")
+        self.client.post(url, {"numero": 2, "descricao": "antiga", "status": "Planeada/Planejada",
+                               "responsaveis": [saiu.pk]})
+        self.assertEqual(list(acao.responsaveis.all()), [saiu])
+        # Em outra ação, o inativo não é oferecido.
+        self.assertNotContains(self.client.get(reverse("registros:acao", args=[self.reg.pk])), "Eduardo Reis")
+
     def test_acao_aberta_exige_colaborador_ou_marca_de_externo(self):
         url = reverse("registros:acao", args=[self.reg.pk])
         dados = {"numero": 2, "descricao": "nova", "status": "Planeada/Planejada"}

@@ -15,7 +15,7 @@ from registros.importacao import ErroImportacao, mapa_colaboradores, norm, vincu
 from registros.models import DetalheRNC, ImportacaoRegistro, RegistroQualidade as R
 from shared.ocorrencias import invalidar_counts
 
-JSONS = ("ishikawa", "porques", "brainstorming")
+JSONS = ("ishikawa", "porques", "brainstorming", "pareto")
 
 
 def _texto(valor):
@@ -30,6 +30,8 @@ def legivel(valor):
         return f"{len(valor)} resposta(s)"
     if isinstance(valor, dict):
         return "; ".join(f"{v}" for v in valor.values() if v)
+    if isinstance(valor, list) and valor and isinstance(valor[0], list):  # Pareto
+        return "; ".join(f"{causa} ({total})" for causa, total in valor)
     if isinstance(valor, list):
         return "; ".join(b.get("causa") or b.get("problema") or "análise" for b in valor)
     return valor or ""
