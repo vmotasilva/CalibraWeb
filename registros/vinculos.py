@@ -26,9 +26,13 @@ def rotulo(colaborador):
     return f"{colaborador.nome_completo} ({colaborador.matricula}){inativo}"
 
 
+_COLUNAS_PESSOA = ("id", "nome_completo", "matricula", "is_active", "user_django")
+
+
 def pessoas_para_vincular():
     """{rótulo: colaborador}. Inclui os inativos: os registros antigos citam quem já saiu."""
-    return {rotulo(c): c for c in Colaborador.objects.order_by("-is_active", "nome_completo")}
+    # só o que o rótulo e o vínculo usam: a tabela de colaboradores tem dezenas de colunas (CPF, salário...)
+    return {rotulo(c): c for c in Colaborador.objects.only(*_COLUNAS_PESSOA).order_by("-is_active", "nome_completo")}
 
 
 def pendentes():
@@ -44,14 +48,16 @@ def pendentes():
             item["acoes" if eh_acao else "registros"] += 1
             item["abertas"] += bool(eh_acao and aberta)
 
-    for a, comp in _acoes():
-        if comp is not None:
-            somar(comp.quem, a.status == A.ABERTA, True)
+    # só o "Quem" e a situação de cada ação (antes lia a ação inteira, o complemento e os responsáveis de todas)
+    acoes_quem = (A.objects.filter(origem=plano.ORIGEM, complemento__isnull=False).exclude(status=A.REDIRECIONADA)
+                  .values_list("complemento__quem", "status"))
+    for quem, status in acoes_quem:
+        somar(quem, status == A.ABERTA, True)
     for texto in R.objects.exclude(responsaveis_texto="").values_list("responsaveis_texto", flat=True):
         somar(texto, False, False)
 
     cadastro = [(c, set(norm(f"{c.nome_completo} {c.nome_abreviado_manual}").split()))
-                for c in Colaborador.objects.all()]
+                for c in Colaborador.objects.only("id", "nome_completo", "nome_abreviado_manual", "matricula", "is_active")]
     for item in saida.values():
         palavras = set(item["chave"].split())
         candidatos = [c for c, partes in cadastro if palavras <= partes]

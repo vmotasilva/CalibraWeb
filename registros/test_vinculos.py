@@ -288,3 +288,23 @@ class ResponsaveisNaCentralTests(TestCase):
         self.assertEqual(vinculos.pendentes(), [])
         self.client.post(url, {"excluir_externo": ResponsavelExterno.objects.get().pk})
         self.assertEqual([p["nome"] for p in vinculos.pendentes()], ["Metalab"])
+
+
+class ResponsaveisColunasTests(VinculoTests):
+    """A tela de vínculos não lê colunas que não usa (complemento inteiro, CPF e demais dados do colaborador)."""
+
+    def test_tela_nao_le_colunas_desnecessarias(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        with CaptureQueriesContext(connection) as ctx:
+            resposta = self.client.get(reverse("registros:vincular"))
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "Bruno Alves Lima (10)")  # a lista de pessoas continua completa
+        for q in ctx.captured_queries:
+            if " LIMIT " in q["sql"]:
+                continue  # buscas de uma linha (ex.: colaborador do usuário logado, pelo layout); só as listas contam
+            self.assertNotIn('"cpf"', q["sql"])
+            self.assertNotIn('"registros_complementoacao"."como"', q["sql"])
+            self.assertNotIn('"registros_complementoacao"."recursos"', q["sql"])
+        self.assertIn("bruno", {p["chave"] for p in vinculos.pendentes()})

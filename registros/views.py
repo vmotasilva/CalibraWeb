@@ -5,7 +5,7 @@ from datetime import date
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Prefetch, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -570,7 +570,9 @@ def responsaveis(request):
     pendentes = vinculos.pendentes()
     return render(request, "registros/responsaveis.html", {
         "pendentes": pendentes[:150], "restantes": max(len(pendentes) - 150, 0), "pessoas": pessoas,
-        "vinculos": NomeResponsavel.objects.prefetch_related("colaboradores", "externos"), "origem": _de_onde_veio(request),
+        "vinculos": NomeResponsavel.objects.prefetch_related(
+            Prefetch("colaboradores", queryset=Colaborador.objects.only("id", "nome_completo")), "externos"),
+        "origem": _de_onde_veio(request),
         "externos": externos,
     })
 
