@@ -245,10 +245,12 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
     reg = R.objects.filter(numero=numero).select_related("unidade").first()
     colaboradores = mapa_colaboradores()
     if reg is None:
+        revisao = lido["formulario"] == "FOR135"  # a descrição não é o problema da primeira ação do plano
+        titulo = " - ".join(filter(None, ["Revisão Gerencial", campos.get("periodo")])) if revisao else ""
         reg = R(
             numero=numero, tipo=numeracao.PREFIXOS[numeracao.interpretar(numero)[0]], criado_por=user,
             unidade=_unidade_do_registro(numero, campos.get("unidade", "")),
-            descricao=campos.get("descricao") or campos.get("situacao_projetada") or campos.get("justificativa") or (lido["acoes"][0]["problema"] if lido["acoes"] else "") or lido["area"] or numero,
+            descricao=titulo or campos.get("descricao") or campos.get("situacao_projetada") or campos.get("justificativa") or (lido["acoes"][0]["problema"] if lido["acoes"] else "") or lido["area"] or numero,
         )
         if campos.get("data_abertura"):
             reg.data_abertura = date.fromisoformat(campos["data_abertura"])
@@ -257,7 +259,8 @@ def aplicar(importacao, numero, user, conflitos=(), todos_do_arquivo=False, como
     ficha = outros.ficha_do(reg) if lido["formulario"] in outros.FICHAS else None
     mudou_responsavel = mudou_ferramenta = False
     if previa["novo"] and ficha is not None:
-        reg.responsaveis_texto = (campos.get("a3_lider") or campos.get("moc_responsavel") or "")[:300]
+        reg.responsaveis_texto = (campos.get("a3_lider") or campos.get("moc_responsavel")
+                                   or campos.get("representante") or "")[:300]
         mudou_responsavel = bool(reg.responsaveis_texto)
     for m in previa["mudancas"]:
         campo = m["campo"]
