@@ -11,7 +11,20 @@ from registros.models import DetalheFormulario, DetalheRNC, RegistroQualidade as
 from registros.test_formularios import Base, _bytes
 
 
-def for114(valores=None):
+CHECK = "Check List (Folha de Verificaçã"
+FERRAMENTAS_A3 = {
+    ("Gráfico de Pareto", "B6"): "Setup", ("Gráfico de Pareto", "C6"): 9,
+    ("Gráfico de Pareto", "B7"): "Quebra", ("Gráfico de Pareto", "C7"): 4,
+    **{("Gráfico de Pareto", f"B{n}"): None for n in range(8, 13)},
+    (CHECK, "D4"): "Bancada", (CHECK, "I4"): datetime(2026, 4, 3), (CHECK, "C7"): "Gabarito", (CHECK, "F7"): True,
+    (CHECK, "G7"): "Gasto", (CHECK, "C8"): "Limpeza", (CHECK, "E8"): True,
+    ("Gráfico Geral", "B5"): "Título: Defeitos", ("Gráfico Geral", "B7"): "Risco", ("Gráfico Geral", "C7"): 12,
+    ("Carta de Tendência", "B7"): "Peças", ("Carta de Tendência", "C7"): 5, ("Carta de Tendência", "E7"): 7.5,
+    ("Antes x Depois", "B6"): "Bancada", ("Antes x Depois", "J6"): "Sem padrão", ("Antes x Depois", "R6"): "Padronizada",
+}
+
+
+def for114(valores=None, ferramentas=None):
     wb = Workbook()
     ws = wb.active
     ws.title = "A3"
@@ -31,6 +44,17 @@ def for114(valores=None):
     pq["C7"], pq["C19"] = "1° Por quê?", "1° Por quê?"
     bs = wb.create_sheet("Brainstorming")
     bs["B4"], bs["B12"], bs["B16"] = "PARTICIPANTES", "PROBLEMA ", "IDEIAS"
+    for nome in ("Gráfico de Pareto", "Check List (Folha de Verificaçã", "Gráfico Geral", "Carta de Tendência",
+                 "Antes x Depois"):
+        wb.create_sheet(nome)
+    for n in range(6, 13):
+        wb["Gráfico de Pareto"][f"B{n}"], wb["Gráfico de Pareto"][f"C{n}"] = f"Exemplo {n - 5}", 20 - n
+    wb["Gráfico Geral"]["B5"], wb["Gráfico Geral"]["B7"], wb["Gráfico Geral"]["C7"] = "Título: XXXX", "Exemplo 1", 35
+    wb["Carta de Tendência"]["B7"], wb["Carta de Tendência"]["C7"] = "Exemplo 1", 50
+    for n in range(7, 28):
+        wb["Check List (Folha de Verificaçã"][f"E{n}"] = wb["Check List (Folha de Verificaçã"][f"F{n}"] = False
+    for (aba, ref), texto in (ferramentas or {}).items():
+        wb[aba][ref] = texto
     return _bytes(wb)
 
 
@@ -116,6 +140,28 @@ class A3Tests(_Base):
         self.client.post(reverse("registros:ficha", args=[reg.pk]), {"a3_lider": "Ana", "a3_ferramentas": ["Check List"]})
         self.assertEqual(DetalheFormulario.objects.get().dados, {"a3_lider": "Ana", "a3_ferramentas": "Check List"})
         self.assertContains(self.client.get(reverse("registros:detalhe", args=[reg.pk])), "Ferramentas de causa raiz")
+
+
+class FerramentasA3Tests(_Base):
+    def test_modelo_em_branco_nao_vira_dado(self):
+        campos = formularios.ler(for114(A3), "a.xlsx")["campos"]
+        self.assertEqual(campos["pareto"], [])
+        self.assertEqual([c for c, v in campos.items() if v and c.startswith(("a3_check", "a3_geral", "a3_carta", "a3_antes"))], [])
+
+    def test_importa_as_tabelas_e_reexporta_sem_mudar(self):
+        reg = self.importar(for114(A3, FERRAMENTAS_A3), "sem numero.xlsx")
+        d = reg.ficha.dados
+        self.assertEqual(reg.rnc.pareto, [["Setup", 9], ["Quebra", 4]])
+        self.assertEqual((d["a3_check_descricao"], d["a3_check_data"], d["a3_check_itens"]),
+                         ("Bancada", "2026-04-03", "Gabarito | Não | Gasto\nLimpeza | Sim"))
+        self.assertEqual((d["a3_geral_titulo"], d["a3_geral_itens"]), ("Defeitos", "Risco | 12"))
+        self.assertEqual((d["a3_carta_status"], d["a3_carta_valores"]), ("Peças", "6=5; 8=7.5"))
+        self.assertEqual(d["a3_antes_depois"], "Bancada | Sem padrão | Padronizada")
+        wb = self.ida_e_volta(reg, "FOR114", for114(), "A3-TEC-001-2026.xlsx")
+        self.assertEqual((wb[CHECK]["F7"].value, wb[CHECK]["E8"].value, wb[CHECK]["E7"].value), (True, True, False))
+        self.assertEqual((wb["Gráfico de Pareto"]["B6"].value, wb["Gráfico Geral"]["C7"].value,
+                          wb["Carta de Tendência"]["E7"].value, wb["Antes x Depois"]["R6"].value),
+                         ("Setup", 12, 7.5, "Padronizada"))
 
 
 class MocTests(_Base):

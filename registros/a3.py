@@ -1,10 +1,12 @@
 """FOR.114 (A3 - Método para Solução de Problemas).
 
 A aba "A3" tem células fixas; o plano de ação fica na própria aba (15 linhas, sem número de ação) e as
-ferramentas de causa raiz em abas próprias. Gráficos, Pareto, check list e fotos não são importados.
+ferramentas da qualidade em abas próprias. Fotos e o desenho do fluxograma não são importados.
 """
+import re
 from datetime import date
 
+from procedures.services.controle_treinamento_service import ErroPlanilha
 from registros.campos import Campo
 from registros.importacao import _data, _texto, norm
 
@@ -26,8 +28,26 @@ _CELULAS = [
     _C("a3_medir", "B32", "M. Medir (estado atual)"),
     _C("a3_controle", "F44", "C. Controle (resultados)"),
 ]
-CAMPOS = [c for c, _ in _CELULAS]
-JSONS = ("ishikawa", "porques", "brainstorming")
+_F = lambda chave, titulo, tipo="area": Campo(chave, (), titulo, tipo, grupo="A3 · Ferramentas da qualidade")
+_CAMPOS_FERRAMENTAS = [
+    _F("a3_check_descricao", "Check list: descrição", "texto"),
+    _F("a3_check_data", "Check list: data", "data"),
+    _F("a3_check_itens", "Check list (um item por linha: inspeção | Sim ou Não | observações)"),
+    _F("a3_geral_titulo", "Gráfico geral: título", "texto"),
+    _F("a3_geral_itens", "Gráfico geral (um por linha: item | quantidade)"),
+    _F("a3_carta_status", "Carta de tendência: indicador", "texto"),
+    _F("a3_carta_valores", "Carta de tendência (hora=valor, de 6 a 23; ex.: 6=50; 7=88)"),
+    _F("a3_antes_depois", "Antes x depois (um por linha: item | antes | depois)"),
+]
+CAMPOS = [c for c, _ in _CELULAS] + _CAMPOS_FERRAMENTAS
+JSONS = ("ishikawa", "porques", "brainstorming", "pareto")
+
+# linhas das tabelas das abas de ferramentas
+PARETO = range(6, 13)
+CHECK = range(7, 28)
+GERAL = range(7, 16)
+ANTES = range(6, 67, 10)  # um quadro a cada 10 linhas
+HORAS = dict(zip(range(6, 24), "CDEFGHIJKLMNOPQRST"))  # linha 7 da carta de tendência
 
 # plano de ação: linhas e colunas fixas; "eficaz" ocupa três caixas de seleção
 PRIMEIRA, ULTIMA = 28, 42
@@ -119,6 +139,111 @@ def _ler_ferramentas(wb):
     return out
 
 
+def _exemplo(texto):
+    """As linhas "Exemplo N" do formulário em branco não são dados."""
+    return bool(re.fullmatch(r"exemplo \d+", norm(texto)))
+
+
+def _valor(ws, ref):
+    """Texto de uma célula numa linha só (os campos usam uma linha por item)."""
+    bruto = ws[ref].value
+    if isinstance(bruto, float) and bruto.is_integer():
+        bruto = int(bruto)
+    return " / ".join(l.strip() for l in _texto(bruto).split("\n") if l.strip())
+
+
+def _linha(*partes):
+    partes = list(partes)
+    while partes and not partes[-1]:
+        partes.pop()
+    return " | ".join(partes)
+
+
+def _numero(texto):
+    """Número de verdade na célula, para o gráfico do formulário funcionar."""
+    limpo = texto.strip().replace(",", ".")
+    if re.fullmatch(r"-?\d+", limpo):
+        return int(limpo)
+    return float(limpo) if re.fullmatch(r"-?\d+\.\d+", limpo) else texto.strip()
+
+
+def _ler_tabelas(wb, avisos):
+    """(campos da ficha, pareto) das abas de ferramentas."""
+    campos, pareto = {}, []
+    if (ws := _aba(wb, "grafico de pareto")) is not None:
+        for n in PARETO:
+            causa, total = _valor(ws, f"B{n}"), ws[f"C{n}"].value
+            if causa and not _exemplo(causa):
+                pareto.append([causa, int(total) if isinstance(total, (int, float)) else 0])
+    if (ws := _aba(wb, "check list")) is not None:
+        campos["a3_check_descricao"] = _valor(ws, "D4")
+        campos["a3_check_data"], aviso = _data(ws["I4"].value)
+        if aviso and not campos["a3_check_data"]:
+            avisos.append(f"Data do check list: {aviso}")
+        marcado = lambda ref: ws[ref].value is True or norm(ws[ref].value) == "x"
+        linhas = []
+        for n in CHECK:
+            sim, nao, item, obs = marcado(f"E{n}"), marcado(f"F{n}"), _valor(ws, f"C{n}"), _valor(ws, f"G{n}")
+            if item or obs:
+                if sim and nao:
+                    avisos.append(f"Check list, linha {n}: Sim e Não marcados.")
+                linhas.append(_linha(item, "" if sim == nao else "Sim" if sim else "Não", obs))
+        campos["a3_check_itens"] = "\n".join(linhas)
+    if (ws := _aba(wb, "grafico geral")) is not None:
+        titulo = _valor(ws, "B5").partition(":")[2].strip()
+        campos["a3_geral_titulo"] = "" if norm(titulo) == "xxxx" else titulo
+        linhas = [_linha(_valor(ws, f"B{n}"), _valor(ws, f"C{n}")) for n in GERAL if not _exemplo(ws[f"B{n}"].value)]
+        campos["a3_geral_itens"] = "\n".join(l for l in linhas if l)
+    if (ws := _aba(wb, "carta de tendencia")) is not None and not _exemplo(ws["B7"].value):
+        campos["a3_carta_status"] = _valor(ws, "B7")
+        campos["a3_carta_valores"] = "; ".join(f"{h}={v}" for h, c in HORAS.items() if (v := _valor(ws, f"{c}7")))
+    if (ws := _aba(wb, "antes x depois")) is not None:
+        linhas = [_linha(*(_valor(ws, f"{c}{n}") for c in "BJR")) for n in ANTES]
+        campos["a3_antes_depois"] = "\n".join(l for l in linhas if l)
+    return campos, pareto
+
+
+def _partes(dados, chave, vagas, colunas, nome):
+    """As linhas "a | b | c" de um campo, completadas até `vagas` linhas."""
+    linhas = [l for l in dados.get(chave, "").split("\n") if l.strip()]
+    if len(linhas) > vagas:
+        raise ErroPlanilha(f"O A3 tem {vagas} linhas em {nome} e a ficha tem {len(linhas)}.")
+    linhas += [""] * (vagas - len(linhas))
+    return [([p.strip() for p in l.split("|", colunas - 1)] + [""] * colunas)[:colunas] for l in linhas]
+
+
+def _preencher_tabelas(wb, dados, logico):
+    """{aba: {célula: valor}} das tabelas preenchidas na ficha; sem dados, a aba fica como no modelo."""
+    saida = {}
+    if (ws := _aba(wb, "check list")) is not None and any(dados.get(f"a3_check_{c}") for c in ("descricao", "data", "itens")):
+        data = dados.get("a3_check_data")
+        celulas = {"D4": dados.get("a3_check_descricao", ""), "I4": date.fromisoformat(data) if data else ""}
+        if dados.get("a3_check_itens"):
+            for n, (item, resposta, obs) in zip(CHECK, _partes(dados, "a3_check_itens", len(CHECK), 3, "Check List")):
+                celulas.update({f"C{n}": item, f"E{n}": logico(norm(resposta) == "sim"),
+                                f"F{n}": logico(norm(resposta) == "nao"), f"G{n}": obs})
+        saida[ws.title] = celulas
+    if (ws := _aba(wb, "grafico geral")) is not None and (dados.get("a3_geral_itens") or dados.get("a3_geral_titulo")):
+        celulas = {"B5": f"Título: {dados.get('a3_geral_titulo', '')}".rstrip()}
+        if dados.get("a3_geral_itens"):
+            for n, (item, total) in zip(GERAL, _partes(dados, "a3_geral_itens", len(GERAL), 2, "Gráfico Geral")):
+                celulas[f"B{n}"], celulas[f"C{n}"] = item, _numero(total)
+        saida[ws.title] = celulas
+    if (ws := _aba(wb, "carta de tendencia")) is not None and (
+            dados.get("a3_carta_status") or dados.get("a3_carta_valores")):
+        valores = dict(re.findall(r"(\d+)\s*h?\s*=\s*([^;\n]+)", dados.get("a3_carta_valores", "")))
+        if fora := [h for h in valores if int(h) not in HORAS]:
+            raise ErroPlanilha(f"A carta de tendência vai das 6 às 23 horas; a ficha tem a hora {fora[0]}.")
+        saida[ws.title] = {"B7": dados.get("a3_carta_status", ""),
+                           **{f"{c}7": _numero(valores.get(str(h), "")) for h, c in HORAS.items()}}
+    if (ws := _aba(wb, "antes x depois")) is not None and dados.get("a3_antes_depois"):
+        saida[ws.title] = {
+            f"{c}{n}": v
+            for n, partes in zip(ANTES, _partes(dados, "a3_antes_depois", len(ANTES), 3, "Antes x Depois"))
+            for c, v in zip("BJR", partes)}
+    return saida
+
+
 def ler(wb, avisos):
     ws = wb[ABA]
     campos = {"unidade": _texto(ws["E4"].value), "descricao": _texto(ws["D2"].value)}
@@ -130,6 +255,8 @@ def ler(wb, avisos):
             campos[campo.chave] = _texto(ws[ref].value)
     campos["a3_ferramentas"] = " / ".join(n for n, ref in FERRAMENTAS.items() if norm(ws[ref].value) == "x")
     campos.update(_ler_ferramentas(wb))
+    tabelas, campos["pareto"] = _ler_tabelas(wb, avisos)
+    campos.update(tabelas)
     numero = numero_do_a3(ws["C4"].value)
     if not numero and _texto(ws["C4"].value):
         avisos.append("Nº do A3 fora do padrão SIGLA-A3-NNN-AAAA.")
@@ -164,7 +291,7 @@ def ler_plano(wb, avisos, rotulos_status):
     return acoes
 
 
-def preencher(wb, registro, dados, ferramentas):
+def preencher(wb, registro, dados, ferramentas, logico):
     """{aba: {célula: valor}} e as células de data. `ferramentas` é o DetalheRNC do registro."""
     celulas = {"C4": numero_para_o_formulario(registro.numero), "E4": registro.unidade.nome,
                "D2": registro.descricao, "C5": registro.data_abertura}
@@ -173,7 +300,7 @@ def preencher(wb, registro, dados, ferramentas):
             celulas[ref] = dados.get(campo.chave, "")
     usadas = dados.get("a3_ferramentas", "").split(" / ")
     celulas.update({ref: "X" if nome in usadas else "" for nome, ref in FERRAMENTAS.items()})
-    saida = {ABA: celulas}
+    saida = {ABA: celulas, **_preencher_tabelas(wb, dados, logico)}
     if (ws := _aba(wb, "diagrama de ishikawa")) is not None:
         saida[ws.title] = {}
         for chave, refs in _caixas_ishikawa(ws).items():
