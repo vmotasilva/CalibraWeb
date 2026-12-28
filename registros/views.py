@@ -14,9 +14,13 @@ from django.utils import timezone
 from organization.models import Unidade
 from procedures.services.controle_treinamento_service import ErroPlanilha
 from registros import exportacao, formularios, importacao, importacao_formularios as imp_form, numeracao, outros, plano, servicos, vinculos
-from registros.forms import AcaoForm, AtualizacaoForm, FichaForm, RegistroForm, TemplateForm, TratativaForm
-from registros.models import DetalheRNC, ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R, TemplateControle
+from registros.forms import AcaoForm, FichaForm, RegistroForm, TemplateForm, TratativaForm
+from registros import relatorios as lote
+from registros.origem import OrigemRegistro
+from registros.models import (DetalheRNC, ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R, ResponsavelExterno,
+                              TemplateControle)
 from rh.models import Colaborador
+from shared.models import AcaoOcorrencia
 from shared.ocorrencias import invalidar_counts
 from shared.permissions import has_view_access
 
@@ -32,6 +36,9 @@ def _negado(request, view_name):
 
 STATUS_DO_FILTRO = (("EM_ANDAMENTO", "Em andamento"), ("atrasado", "Atrasado"),
                     ("CONCLUIDO", "Concluído"), ("CANCELADO", "Cancelado"))
+
+
+LIMITE_DA_TELA = 300
 
 
 def _status_marcados(params):
@@ -120,6 +127,83 @@ def editar(request, pk):
     return _formulario(request, get_object_or_404(R, pk=pk))
 
 
+def _nomes_dos_responsaveis(registros):
+    """Anota em cada registro os responsáveis um a um, como a Central de Ocorrências os mostra."""
+    OrigemRegistro().facetas_lote(registros)
+    return registros
+
+
+def _do_responsavel(registros, nome):
+    return [r for r in _nomes_dos_responsaveis(registros) if nome in r.pessoas] if nome else registros
+
+
+@login_required
+def relatorios(request):
+    """Templates carregados e extração dos formulários, por tipo de registro e filtros."""
+    if (r := _negado(request, "registros:relatorios")):
+        return r
+    vigentes = {}
+    for t in TemplateControle.objects.filter(ativo=True).defer("arquivo_base64"):
+        vigentes.setdefault(t.formulario, t)
+    registros = list(_filtrar(request.GET).select_related("unidade").prefetch_related("responsaveis")
+                     .defer("sincronia", "sincronia_formulario")
+                     .order_by(F("ordem").asc(nulls_last=True), "data_abertura", "numero"))
+    _nomes_dos_responsaveis(registros)
+    responsaveis = sorted({n for r in registros for n in r.pessoas}, key=importacao.norm)
+    if nome := request.GET.get("responsavel", ""):
+        registros = [r for r in registros if nome in r.pessoas]
+    total = len(registros)
+    registros = registros[:LIMITE_DA_TELA]
+    com_plano = set(AcaoOcorrencia.objects.filter(origem=plano.ORIGEM, ocorrencia_id__in=[r.pk for r in registros])
+                    .exclude(status=AcaoOcorrencia.REDIRECIONADA).values_list("ocorrencia_id", flat=True))
+    curto = dict(TemplateControle._meta.get_field("formulario").choices)
+    for r in registros:
+        codigos = [c for c in (lote.FORMULARIO_DO_TIPO.get(r.tipo), "FOR134" if r.pk in com_plano else None) if c]
+        r.formularios = [{"nome": curto[c].split(" - ")[0], "tem": c in vigentes} for c in codigos]
+    return render(request, "registros/relatorios.html", {
+        "modelos": [{"nome": rotulo, "template": vigentes.get(codigo)} for codigo, rotulo in curto.items()],
+        "registros": registros, "total": total, "limite_tela": LIMITE_DA_TELA,
+        "limite_lote": lote.LIMITE_REGISTROS, "tem_controle": "FOR164" in vigentes,
+        "filtros": request.GET.urlencode(), "responsaveis": responsaveis,
+        "unidades": Unidade.objects.filter(registros_qualidade__isnull=False).distinct(),
+        "anos": [d.year for d in R.objects.dates("data_abertura", "year", order="DESC")],
+        "tipos": R.TIPOS, "status_opcoes": STATUS_DO_FILTRO, "status_marcados": _status_marcados(request.GET),
+        "pode_templates": has_view_access(request.user, "registros:templates"),
+    })
+
+
+@login_required
+def gerar_lote(request):
+    if (r := _negado(request, "registros:relatorios")):
+        return r
+    filtros = request.POST.get("filtros", "")
+    voltar = redirect(reverse("registros:relatorios") + (f"?{filtros}" if filtros else ""))
+    ids = [i for i in request.POST.getlist("registro") if i.isdigit()]
+    do_tipo, do_plano = bool(request.POST.get("do_tipo")), bool(request.POST.get("plano"))
+    if request.method != "POST" or not ids or not (do_tipo or do_plano):
+        messages.warning(request, "Marque ao menos um registro e o que gerar.")
+        return voltar
+    if len(ids) > lote.LIMITE_REGISTROS:
+        messages.warning(request, f"Marque no máximo {lote.LIMITE_REGISTROS} registros por vez.")
+        return voltar
+    registros = list(R.objects.filter(pk__in=ids).select_related("unidade")
+                     .order_by(F("ordem").asc(nulls_last=True), "data_abertura", "numero"))
+    vigentes = {}
+    for t in TemplateControle.objects.filter(ativo=True).exclude(formulario="FOR164"):
+        vigentes.setdefault(t.formulario, t)
+    try:
+        dados, avisos = lote.gerar_zip(registros, vigentes, do_tipo, do_plano)
+    except lote.LoteGrande:
+        messages.warning(request, "Os arquivos ficaram grandes demais para um só download. Marque menos registros.")
+        return voltar
+    if dados is None:
+        messages.error(request, "Nada foi gerado. " + " ".join(avisos[:5]))
+        return voltar
+    resposta = HttpResponse(dados, content_type="application/zip")
+    resposta["Content-Disposition"] = f'attachment; filename="Relatorios {timezone.localdate():%Y-%m-%d}.zip"'
+    return resposta
+
+
 @login_required
 def exportar(request):
     if (r := _negado(request, "registros:exportar")):
@@ -131,6 +215,7 @@ def exportar(request):
     registros = list(
         _filtrar(request.GET).select_related("unidade").prefetch_related("responsaveis").order_by(F("ordem").asc(nulls_last=True), "data_abertura", "numero")
     )
+    registros = _do_responsavel(registros, request.GET.get("responsavel", ""))
     try:
         dados = exportacao.gerar(template, registros)
     except (ErroPlanilha, importacao.ErroImportacao) as e:
@@ -242,8 +327,10 @@ def detalhe(request, pk):
     sem_vinculo = lambda a, v: a.aberta and not a.responsaveis.all() and not (
         v["quem"] and all(mapa.get(importacao.norm(n)) == () for n in importacao.nomes_de(v["quem"])))
     # Para o filtro: os colaboradores vinculados e os nomes que não ligam a ninguém do cadastro.
-    pessoas = lambda a, v: sorted({c.nome_completo for c in a.responsaveis.all()} |
-                                  {n for n in importacao.nomes_de(v["quem"]) if not mapa.get(importacao.norm(n))})
+    externos = importacao.mapa_externos()
+    pessoas = lambda a, v: sorted({c.nome_completo for c in a.responsaveis.all()} | {
+        p for n in importacao.nomes_de(v["quem"])
+        for p in externos.get(importacao.norm(n), [] if mapa.get(importacao.norm(n)) else [n])})
     acoes = [{"acao": a, "v": (v := plano.valores(a, c)), "prazo": a.prazo, "sem_vinculo": sem_vinculo(a, v),
               "pessoas": pessoas(a, v)}
              for a, c in plano.acoes_do_registro(reg)]
@@ -355,15 +442,17 @@ def acao(request, pk, acao_id=None):
         if par is None:
             raise Http404
         alvo, comp = par
-        inicial = plano.valores(alvo, comp)
-        inicial.update(numero=comp.numero, prazo=alvo.prazo, prazo_inicial=comp.prazo_inicial or alvo.prazo,
-                       quem=comp.quem, responsaveis=list(alvo.responsaveis.all()),
-                       sem_colaborador=_externo(alvo, comp))
+        inicial = _inicial_da_acao(alvo, comp)
     else:
         inicial = {"numero": plano.proximo_numero(reg)}
-    form = AcaoForm(request.POST or None, initial=inicial, vinculados=alvo.responsaveis.all() if alvo else ())
+    form = _form_da_acao(request.POST or None, inicial, alvo)
     if request.method == "POST" and form.is_valid():
         d = dict(form.cleaned_data)
+        if nota := d.pop("novo_comentario").strip():
+            autor = getattr(getattr(request.user, "colaborador", None), "nome_completo", "") or request.user.get_username()
+            d["comentarios"] = f"{d['comentarios']}\n{timezone.localdate():%d/%m/%Y} - {autor}: {nota}".strip()
+        if alvo and d["status"] == inicial["status"]:
+            del d["status"]  # "Atrasada" é calculada: não gravar o que não foi mudado
         pessoas = d.pop("responsaveis")
         d.pop("sem_colaborador")
         for campo in ("prazo", "prazo_inicial"):
@@ -381,12 +470,14 @@ def acao(request, pk, acao_id=None):
         messages.success(request, "Ação salva.")
         return JsonResponse({"ok": True}) if modal else redirect("registros:detalhe", pk=pk)
     contexto = {"registro": reg, "form": form, "nova": acao_id is None, "acao": alvo}
-    return render(request, "registros/_acao_editar.html" if modal else "registros/acao.html", contexto)
+    if modal:
+        return render(request, "registros/_acao_form.html", contexto)
+    return render(request, "registros/acao.html", contexto)
 
 
 @login_required
 def acao_ver(request, pk, acao_id):
-    """Pop-up da ação: mostra, atualiza o andamento e edita."""
+    """Pop-up da ação: o formulário para quem pode editar; só leitura para os demais."""
     if (r := _negado(request, "registros:acao_ver")):
         return r
     reg = get_object_or_404(R, pk=pk)
@@ -394,84 +485,93 @@ def acao_ver(request, pk, acao_id):
     if par is None:
         raise Http404
     alvo, comp = par
-    pode_editar = has_view_access(request.user, "registros:acao_editar")
     v = plano.valores(alvo, comp)
-    atualizacao = AtualizacaoForm(
-        request.POST or None, prefix="rapida",
-        initial={"status": v["status"], "prazo": alvo.prazo, "eficaz": comp.eficaz})
-    if request.method == "POST":
-        if not pode_editar:
-            return HttpResponse(status=403)
-        if atualizacao.is_valid():
-            d = atualizacao.cleaned_data
-            novos = {"status": d["status"], "eficaz": d["eficaz"], "prazo": d["prazo"].isoformat() if d["prazo"] else ""}
-            if texto := d["comentario"].strip():
-                autor = getattr(getattr(request.user, "colaborador", None), "nome_completo", "") or request.user.get_username()
-                nota = f"{timezone.localdate():%d/%m/%Y} - {autor}: {texto}"
-                novos["comentarios"] = f"{comp.comentarios}\n{nota}".strip()
-            plano.gravar(reg, alvo, comp, novos, request.user, {})
-            invalidar_counts(request.user)
-            messages.success(request, "Ação atualizada.")
-            return JsonResponse({"ok": True})
-    form = None
-    if pode_editar:
-        inicial = {**v, "numero": comp.numero, "prazo": alvo.prazo, "prazo_inicial": comp.prazo_inicial or alvo.prazo,
-                   "quem": comp.quem, "responsaveis": list(alvo.responsaveis.all()),
-                   "sem_colaborador": _externo(alvo, comp)}
-        form = AcaoForm(initial=inicial, vinculados=alvo.responsaveis.all())
-    detalhes = [(plano.ROTULOS[k], v[k]) for k in ("problema", "descricao", "como", "recursos", "comentarios") if v[k]]
-    dados = [(plano.ROTULOS[k], v[k]) for k in ("status", "quem", "classificacao", "prioridade", "entrada", "referencia",
-                                               "momento", "lab", "kpi", "eficaz") if v[k]]
-    data = lambda d: d.strftime("%d/%m/%Y") if d else ""
-    dados += [(t, data(d)) for t, d in (("1º prazo", comp.prazo_inicial), ("Prazo atual", alvo.prazo)) if d]
-    return render(request, "registros/_acao_modal.html", {
-        "registro": reg, "acao": alvo, "numero": comp.numero, "detalhes": detalhes, "dados": dados,
-        "responsaveis": alvo.responsaveis.all(), "atualizacao": atualizacao, "form": form,
-        "somente_atualizacao": request.method == "POST",
-    })
+    contexto = {"registro": reg, "acao": alvo, "numero": comp.numero}
+    if has_view_access(request.user, "registros:acao_editar"):
+        contexto["form"] = _form_da_acao(None, _inicial_da_acao(alvo, comp), alvo)
+    else:
+        data = lambda d: d.strftime("%d/%m/%Y") if d else ""
+        contexto.update(
+            detalhes=[(plano.ROTULOS[k], v[k]) for k in ("problema", "descricao", "como", "recursos", "comentarios") if v[k]],
+            dados=[(plano.ROTULOS[k], v[k]) for k in ("status", "quem", "classificacao", "prioridade", "entrada",
+                                                      "referencia", "momento", "lab", "kpi", "eficaz") if v[k]]
+            + [(t, data(d)) for t, d in (("1º prazo", comp.prazo_inicial), ("Prazo atual", alvo.prazo)) if d],
+            responsaveis=alvo.responsaveis.all())
+    return render(request, "registros/_acao_modal.html", contexto)
+
+
+def _inicial_da_acao(acao, comp):
+    return {**plano.valores(acao, comp), "numero": comp.numero, "prazo": acao.prazo,
+            "prazo_inicial": comp.prazo_inicial or acao.prazo, "quem": comp.quem,
+            "responsaveis": list(acao.responsaveis.all()), "sem_colaborador": _externo(acao, comp)}
+
+
+def _form_da_acao(dados, inicial, acao):
+    pessoas = acao.responsaveis.all() if acao else ()
+    return AcaoForm(dados, initial=inicial, vinculados=pessoas,
+                    sem_vinculo=bool(acao and not pessoas and inicial.get("quem")))
 
 
 def _externo(acao, comp):
     """A ação está marcada como de um responsável que não é colaborador."""
-    return bool(comp.quem) and not acao.responsaveis.all() and NomeResponsavel.objects.filter(
-        colaborador=None, chave=importacao.norm(comp.quem)).exists()
+    nomes = importacao.nomes_de(comp.quem)
+    if not nomes or acao.responsaveis.all():
+        return False
+    mapa = importacao.mapa_colaboradores()
+    return all(mapa.get(importacao.norm(n)) == () for n in nomes)
 
 
 @login_required
 def responsaveis(request):
-    """Liga os nomes escritos no "Quem" ao cadastro de colaboradores."""
+    """Liga os nomes escritos no "Quem" a colaboradores, pessoas externas e empresas."""
     if (r := _negado(request, "registros:vincular")):
         return r
     pessoas = vinculos.pessoas_para_vincular()
+    externos = vinculos.externos_para_vincular()
     if request.method == "POST":
         if desfazer := request.POST.get("desfazer", ""):
             if vinculo := NomeResponsavel.objects.filter(pk=desfazer if desfazer.isdigit() else 0).first():
                 vinculos.desfazer(vinculo, request.user)
                 messages.success(request, "Vínculo desfeito.")
             return _voltar_para("registros:vincular", _de_onde_veio(request))
+        if excluir := request.POST.get("excluir_externo", ""):
+            if externo := ResponsavelExterno.objects.filter(pk=excluir if excluir.isdigit() else 0).first():
+                vinculos.excluir_externo(externo, request.user)
+                messages.success(request, "Cadastro excluído.")
+            return _voltar_para("registros:vincular", _de_onde_veio(request))
+        if "cadastrar_externo" in request.POST:
+            if vinculos.cadastrar_externo(request.POST.get("externo_nome"), request.POST.get("externo_tipo")):
+                messages.success(request, "Cadastro salvo.")
+            else:
+                messages.warning(request, "Informe o nome da pessoa externa ou da empresa.")
+            return _voltar_para("registros:vincular", _de_onde_veio(request))
         nomes = acoes = 0
         desconhecidos = []
         for i in request.POST.getlist("linha"):
             chave, nome = request.POST.get(f"chave_{i}", ""), request.POST.get(f"nome_{i}", "")
-            texto = request.POST.get(f"pessoa_{i}", "").strip()
-            externo = bool(request.POST.get(f"externo_{i}"))
-            if not chave or not (texto or externo):
+            textos = [t.strip() for t in request.POST.getlist(f"pessoa_{i}") if t.strip()]
+            novos = [n.partition(":") for n in request.POST.getlist(f"novo_{i}")]
+            nenhum = bool(request.POST.get(f"externo_{i}"))
+            if not chave or not (textos or novos or nenhum):
                 continue
-            if not externo and texto not in pessoas:
+            if any(t not in pessoas and t not in externos for t in textos):
                 desconhecidos.append(nome)
                 continue
-            acoes += vinculos.vincular(chave, nome, None if externo else pessoas[texto], request.user)
+            de_fora = [externos[t] for t in textos if t in externos]
+            de_fora += [e for tipo, _, novo in novos if (e := vinculos.cadastrar_externo(novo, tipo))]
+            acoes += vinculos.vincular(chave, nome, [pessoas[t] for t in textos if t in pessoas], request.user, de_fora)
             nomes += 1
         if nomes:
             invalidar_counts(request.user)
             messages.success(request, f"{nomes} nome(s) vinculado(s); {acoes} ação(ões) atualizada(s).")
         if desconhecidos:
-            messages.warning(request, f"Escolha um colaborador da lista para: {', '.join(desconhecidos)}.")
+            messages.warning(request, f"Escolha nomes da lista, ou cadastre como externo ou empresa, para: {', '.join(desconhecidos)}.")
         return _voltar_para("registros:vincular", _de_onde_veio(request))
     pendentes = vinculos.pendentes()
     return render(request, "registros/responsaveis.html", {
         "pendentes": pendentes[:150], "restantes": max(len(pendentes) - 150, 0), "pessoas": pessoas,
-        "vinculos": NomeResponsavel.objects.select_related("colaborador"), "origem": _de_onde_veio(request),
+        "vinculos": NomeResponsavel.objects.prefetch_related("colaboradores", "externos"), "origem": _de_onde_veio(request),
+        "externos": externos,
     })
 
 

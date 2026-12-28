@@ -44,8 +44,8 @@ def invalidar_cache_inbox(user: Optional[Any] = None) -> None:
             cache.delete(f"inbox_items:v10:user:{user_id}:global:True")
             cache.delete(f"inbox_items:v11:user:{user_id}:global:False")
             cache.delete(f"inbox_items:v11:user:{user_id}:global:True")
-            cache.delete(f"inbox_items:v12:user:{user_id}:global:False")
-            cache.delete(f"inbox_items:v12:user:{user_id}:global:True")
+            cache.delete(f"inbox_items:v13:user:{user_id}:global:False")
+            cache.delete(f"inbox_items:v13:user:{user_id}:global:True")
         if hasattr(cache, "delete_pattern"):
             cache.delete_pattern("inbox_items:*")
     except Exception:
@@ -57,7 +57,7 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
     if not getattr(user, "is_authenticated", False):
         return []
         
-    cache_key = f"inbox_items:v12:user:{getattr(user, 'pk', 'anon')}:global:{is_global}"
+    cache_key = f"inbox_items:v13:user:{getattr(user, 'pk', 'anon')}:global:{is_global}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -363,18 +363,35 @@ def get_user_inbox_items(user: Any, is_global: bool = False) -> list[InboxItem]:
         from shared.models import AcaoOcorrencia
 
         nomes_origem = {"auditoria": "Auditoria", "laboratorio": "Laboratório", "pcp": "PCP",
-                        "metrologia": "Metrologia", "kpi": "KPI",
-                        "registro": "Registros da Qualidade"}
-        for a in AcaoOcorrencia.objects.filter(responsaveis__user_django=user, status="ABERTA").order_by("prazo", "criado_em")[:50]:
+                        "metrologia": "Metrologia", "kpi": "KPI"}
+        acoes = list(AcaoOcorrencia.objects.filter(responsaveis__user_django=user, status="ABERTA")
+                     .order_by("prazo", "criado_em")[:50])
+        # As ações dos registros da qualidade são corretivas/preventivas, com aba própria na caixa de entrada.
+        do_registro = [a for a in acoes if a.origem == "registro"]
+        numeros, classes = {}, {}
+        if do_registro:
+            from registros.models import ComplementoAcao, RegistroQualidade
+
+            numeros = dict(RegistroQualidade.objects.filter(pk__in=[a.ocorrencia_id for a in do_registro])
+                           .values_list("pk", "numero"))
+            classes = dict(ComplementoAcao.objects.filter(acao__in=do_registro).values_list("acao_id", "classificacao"))
+        for a in acoes:
+            if a.origem == "registro":
+                modulo, icone = "Ações Corretivas/Preventivas", "bi-journal-check"
+                tipo = (classes.get(a.id) or "corretiva/preventiva").lower()
+                titulo = f"Ação {tipo} atribuída a você ({numeros.get(a.ocorrencia_id, 'registro')})"
+            else:
+                modulo, icone = "Ocorrências", "bi-exclamation-triangle"
+                titulo = f"Ação de ocorrência atribuída a você ({nomes_origem.get(a.origem, a.origem)})"
             vencida = bool(a.prazo and a.prazo < hoje)
             prazo_txt = f" · prazo {a.prazo:%d/%m/%Y}" if a.prazo else ""
             items.append(
                 InboxItem(
                     id=f"acao_ocorrencia_{a.id}",
-                    title=f"Ação de ocorrência atribuída a você ({nomes_origem.get(a.origem, a.origem)})",
+                    title=titulo,
                     description=f"{a.descricao[:140]}{prazo_txt}",
-                    module="Ocorrências",
-                    icon="bi-exclamation-triangle",
+                    module=modulo,
+                    icon=icone,
                     url=reverse("ocorrencias_central") + f"?aba=minhas&origem={a.origem}",
                     action_text="Tratar",
                     date=a.prazo or a.criado_em.date(),

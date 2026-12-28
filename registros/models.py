@@ -162,20 +162,39 @@ class ComplementoAcao(models.Model):
     sincronia = models.JSONField(default=dict, blank=True)
 
 
-class NomeResponsavel(models.Model):
-    """Como um nome escrito nos formulários se liga ao cadastro. Sem colaborador: não é uma pessoa cadastrada."""
+class ResponsavelExterno(models.Model):
+    """Responsável que não está no quadro de colaboradores: uma pessoa externa ou uma empresa."""
 
+    PESSOA, EMPRESA = "PESSOA", "EMPRESA"
+    TIPOS = [(PESSOA, "Pessoa externa"), (EMPRESA, "Empresa")]
+
+    nome = models.CharField("Nome", max_length=200)
     chave = models.CharField("Nome normalizado", max_length=200, unique=True)
-    nome = models.CharField("Nome no formulário", max_length=200)
-    colaborador = models.ForeignKey(
-        "rh.Colaborador", null=True, blank=True, on_delete=models.CASCADE, related_name="nomes_em_registros",
-    )
+    tipo = models.CharField("Tipo", max_length=10, choices=TIPOS, default=PESSOA)
 
     class Meta:
         ordering = ["nome"]
 
     def __str__(self):
-        return f"{self.nome} → {self.colaborador or 'não é colaborador'}"
+        return self.nome
+
+
+class NomeResponsavel(models.Model):
+    """Como um nome escrito nos formulários se liga ao cadastro: a colaboradores e/ou externos.
+
+    Sem nenhum dos dois: não é uma pessoa (área, setor) e o nome fica como está escrito.
+    """
+
+    chave = models.CharField("Nome normalizado", max_length=200, unique=True)
+    nome = models.CharField("Nome no formulário", max_length=200)
+    colaboradores = models.ManyToManyField("rh.Colaborador", blank=True, related_name="vinculos_de_nome")
+    externos = models.ManyToManyField(ResponsavelExterno, blank=True, related_name="vinculos_de_nome")
+
+    class Meta:
+        ordering = ["nome"]
+
+    def __str__(self):
+        return self.nome
 
 
 class TemplateControle(models.Model):

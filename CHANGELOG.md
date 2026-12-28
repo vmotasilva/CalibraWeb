@@ -8,6 +8,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 
 ## [Unreleased]
 
+### Adicionado (Controle de Registros: Relatórios)
+
+- Tela **Relatórios**: templates carregados por tipo, filtros (tipo, unidade, ano, status e responsável) e download em um ZIP dos formulários preenchidos dos registros marcados, além do FOR.164.
+
 ### 🔄 Em Desenvolvimento
 Alterações que ainda não foram lançadas em uma versão oficial.
 
@@ -16,6 +20,31 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 - Filtro por **responsável** no plano de ação do registro.
 - Na lista de registros, o filtro de **status** aceita mais de uma opção.
 - **Vincular responsáveis** aceita colaboradores **inativos**, identificados na lista.
+
+### Adicionado (Controle de Registros: vínculo de responsáveis)
+
+- Cada nome dos formulários pode ser ligado a um ou mais responsáveis.
+- Cadastro de **pessoas externas e empresas**, na tela de vínculo, para quem não está no quadro de colaboradores.
+
+### Corrigido (Central de Ocorrências: responsáveis dos registros)
+
+- O filtro e os cartões listam cada responsável em separado, pelo nome do cadastro, e não o texto do formulário importado.
+
+### Alterado (Central de Ocorrências)
+
+- A origem "Registros da Qualidade" passa a se chamar **Ações Corretivas e Preventivas**.
+
+### Alterado (Caixa de Entrada: ações corretivas e preventivas)
+
+- As ações dos planos de ação aparecem na aba **Ações corretivas/preventivas**, com o número do registro; a aba **Ocorrências** segue com as demais.
+
+### Alterado (Controle de Registros: pop-up da ação)
+
+- O pop-up da ação é uma tela só, sem abas, com um botão **Salvar**; os campos menos usados ficam em "Mais detalhes".
+
+### Corrigido (Controle de Registros: Revisão Gerencial)
+
+- Registro criado pela importação do FOR.135 recebe o período na descrição e o Representante da Direção como responsável.
 
 ### Adicionado (Controle de Registros: ferramentas da qualidade)
 

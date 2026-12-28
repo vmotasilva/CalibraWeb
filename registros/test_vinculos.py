@@ -2,16 +2,18 @@
 from unittest.mock import patch
 
 from django.contrib.auth.models import Permission, User
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
 from organization.models import Unidade
 from registros import outros, plano, vinculos
 from registros.importacao import mapa_colaboradores
-from registros.models import NomeResponsavel, RegistroQualidade as R
+from registros.models import NomeResponsavel, RegistroQualidade as R, ResponsavelExterno
 from rh.models import Colaborador
 from shared.inbox import get_user_inbox_items
 from shared.models import AcaoOcorrencia
+from shared.ocorrencias import listar_ocorrencias
 
 
 def pessoa(nome, matricula, **kw):
@@ -133,11 +135,18 @@ class PopupDaAcaoTests(TestCase):
                                     self.user, mapa_colaboradores())
         self.url = reverse("registros:acao_ver", args=[self.reg.pk, self.acao.pk])
 
-    def test_detalhe_abre_o_popup_com_ver_atualizar_e_editar(self):
+    def salvar(self, acao=None, **dados):
+        url = reverse("registros:acao_editar", args=[self.reg.pk, (acao or self.acao).pk])
+        base = {"numero": 1, "descricao": "Validar software", "status": "Planeada/Planejada",
+                "responsaveis": [self.carla.pk]}
+        return self.client.post(url, {**base, **dados}, headers={"x-modal": "1"})
+
+    def test_detalhe_abre_o_popup_em_uma_tela_so(self):
         self.assertContains(self.client.get(reverse("registros:detalhe", args=[self.reg.pk])), f'data-url="{self.url}"')
         resposta = self.client.get(self.url)
-        for texto in ("Validar software", "PA-LAB-001/2026", "Carla Dias", "aba-atualizar", "aba-editar"):
+        for texto in ("Validar software", "PA-LAB-001/2026", "Carla Dias", "Mais detalhes", "Salvar"):
             self.assertContains(resposta, texto)
+        self.assertNotContains(resposta, "nav-tabs")
 
     def test_filtro_por_responsavel_no_plano(self):
         plano.gravar(self.reg, None, None, {"descricao": "outra", "quem": "Zé/Carla Dias"}, self.user, mapa_colaboradores())
@@ -145,22 +154,32 @@ class PopupDaAcaoTests(TestCase):
         self.assertEqual(resposta.context["responsaveis_do_plano"], ["Carla Dias", "Zé"])
         self.assertContains(resposta, 'data-pessoas="|Carla Dias|Zé|"')
 
-    def test_atualizar_muda_status_e_acrescenta_comentario(self):
-        resposta = self.client.post(self.url, {"rapida-status": plano.COMPLETA, "rapida-eficaz": "Eficaz",
-                                               "rapida-prazo": "2026-05-10", "rapida-comentario": "Validado"})
+    def test_salvar_muda_status_e_acrescenta_comentario(self):
+        resposta = self.salvar(status=plano.COMPLETA, eficaz="Eficaz", prazo="2026-05-10",
+                               comentarios="antes", novo_comentario="Validado")
         self.assertEqual(resposta.json(), {"ok": True})
         acao, comp = plano.acoes_do_registro(self.reg)[0]
         self.assertEqual((acao.status, comp.eficaz, str(acao.prazo)), ("CONCLUIDA", "Eficaz", "2026-05-10"))
+        self.assertTrue(comp.comentarios.startswith("antes\n"))
         self.assertIn("adm: Validado", comp.comentarios)
         self.assertEqual(list(acao.responsaveis.all()), [self.carla])
 
-    def test_editar_pelo_popup(self):
-        url = reverse("registros:acao_editar", args=[self.reg.pk, self.acao.pk])
-        dados = {"numero": 1, "descricao": "Nova descrição", "status": "Planeada/Planejada"}
-        resposta = self.client.post(url, dados, headers={"x-modal": "1"})
+    def test_adiar_o_prazo_tira_o_atraso(self):
+        self.salvar(prazo="2020-01-01", prazo_inicial="2020-01-01")
+        self.salvar(status="Retardo/Atrasada", prazo="2099-01-01", prazo_inicial="2020-01-01")
+        acao, comp = plano.acoes_do_registro(self.reg)[0]
+        self.assertEqual(plano.valores(acao, comp)["status"], "Planeada/Planejada")
+
+    def test_erro_volta_o_formulario_sem_a_pagina(self):
+        resposta = self.salvar(responsaveis=[])
         self.assertContains(resposta, "Selecione o colaborador responsável")
         self.assertNotContains(resposta, "<html")
-        resposta = self.client.post(url, {**dados, "responsaveis": [self.carla.pk]}, headers={"x-modal": "1"})
+
+    def test_acao_antiga_sem_vinculo_pode_ser_atualizada(self):
+        antiga, _ = plano.gravar(self.reg, None, None, {"descricao": "antiga", "quem": "Fulano"},
+                                 self.user, mapa_colaboradores())
+        resposta = self.salvar(antiga, numero=2, descricao="antiga", quem="Fulano", responsaveis=[],
+                               status=plano.COMPLETA)
         self.assertEqual(resposta.json(), {"ok": True})
 
     def test_quem_so_consulta_ve_sem_formulario(self):
@@ -168,9 +187,8 @@ class PopupDaAcaoTests(TestCase):
         self.client.force_login(leitor)
         with patch("registros.views.has_view_access", lambda u, v: v == "registros:acao_ver"):
             resposta = self.client.get(self.url)
-            self.assertContains(resposta, "Validar software")
-            self.assertNotContains(resposta, "aba-editar")
-            self.assertEqual(self.client.post(self.url, {"rapida-status": plano.CANCELADA}).status_code, 403)
+        self.assertContains(resposta, "Validar software")
+        self.assertNotContains(resposta, "<form")
 
 
 class FiltroDeStatusTests(TestCase):
@@ -197,3 +215,76 @@ class FiltroDeStatusTests(TestCase):
         resposta = self.client.get(reverse("registros:lista"), {"status": ["atrasado", "CONCLUIDO"]})
         self.assertContains(resposta, "Atrasado, Concluído")
         self.assertContains(resposta, "status=atrasado&amp;status=CONCLUIDO")
+
+
+class CaixaDeEntradaTests(TestCase):
+    def test_acao_do_registro_aparece_como_corretiva_ou_preventiva(self):
+        cache.clear()
+        user = User.objects.create_superuser("ana", "a@a.com", "x")
+        ana = pessoa("Ana Reis", "21", user_django=user)
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        reg = R.objects.create(numero="RNC-LAB-004/2026", tipo="RNC", unidade=unidade, descricao="d")
+        for texto, classe in (("limpar", "Preventiva"), ("calibrar", "")):
+            plano.gravar(reg, None, None, {"descricao": texto, "quem": "Ana Reis", "classificacao": classe},
+                         user, mapa_colaboradores())
+        AcaoOcorrencia.objects.create(origem="pcp", ocorrencia_id=1, descricao="outra", criado_por=user
+                                      ).responsaveis.add(ana)
+        itens = {i.description: i for i in get_user_inbox_items(user) if i.id.startswith("acao_ocorrencia")}
+        self.assertEqual({i.module for i in itens.values()}, {"Ações Corretivas/Preventivas", "Ocorrências"})
+        self.assertEqual(itens["limpar"].title, "Ação preventiva atribuída a você (RNC-LAB-004/2026)")
+        self.assertEqual(itens["calibrar"].title, "Ação corretiva/preventiva atribuída a você (RNC-LAB-004/2026)")
+        self.assertEqual(itens["outra"].module, "Ocorrências")
+        self.client.force_login(user)
+        self.assertContains(self.client.get("/inbox/"), "Ações corretivas/preventivas")
+
+
+class ResponsaveisNaCentralTests(TestCase):
+    def test_nomes_do_formulario_aparecem_um_a_um_pelo_cadastro(self):
+        cache.clear()
+        user = User.objects.create_superuser("ana", "a@a.com", "x")
+        ana = pessoa("Ana Reis Lima", "31", user_django=user)
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        reg = R.objects.create(numero="RNC-LAB-005/2026", tipo="RNC", unidade=unidade, descricao="d",
+                               responsaveis_texto="Ana Lima / Carlos Souza")
+        reg.responsaveis.add(ana)
+        outro = R.objects.create(numero="RNC-LAB-006/2026", tipo="RNC", unidade=unidade, descricao="e",
+                                 responsaveis_texto="Ana Reis e Carlos Souza")
+        outro.responsaveis.add(ana)
+        itens = [i for i in listar_ocorrencias(user, "abertas", "registro")]
+        self.assertEqual([sorted(i.responsaveis) for i in itens], [["Ana Reis Lima", "Carlos Souza"]] * 2)
+
+    def test_nome_ligado_a_varias_pessoas_externos_e_empresas(self):
+        cache.clear()
+        user = User.objects.create_superuser("ana", "a@a.com", "x")
+        ana, bia = pessoa("Ana Reis", "41"), pessoa("Bia Luz", "42")
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        reg = R.objects.create(numero="RNC-LAB-007/2026", tipo="RNC", unidade=unidade, descricao="d",
+                               responsaveis_texto="Qualidade")
+        acao, _ = plano.gravar(reg, None, None, {"descricao": "a", "quem": "Qualidade"}, user, mapa_colaboradores())
+        self.client.force_login(user)
+        url = reverse("registros:vincular")
+        self.client.post(url, {
+            "linha": ["1"], "chave_1": "qualidade", "nome_1": "Qualidade",
+            "pessoa_1": [vinculos.rotulo(ana), vinculos.rotulo(bia), ""],
+            "novo_1": ["EMPRESA:Metalab Ltda", "PESSOA:João Consultor"],
+        })
+        self.assertEqual(set(acao.responsaveis.all()), {ana, bia})
+        self.assertEqual(set(ResponsavelExterno.objects.values_list("nome", "tipo")),
+                         {("Metalab Ltda", "EMPRESA"), ("João Consultor", "PESSOA")})
+        item = listar_ocorrencias(user, "abertas", "registro")[0]
+        self.assertEqual(sorted(item.responsaveis), ["Ana Reis", "Bia Luz", "João Consultor", "Metalab Ltda"])
+        self.assertContains(self.client.get(url), "Metalab Ltda")
+        self.client.post(url, {"desfazer": NomeResponsavel.objects.get(chave="qualidade").pk})
+        self.assertEqual(list(acao.responsaveis.all()), [])
+
+    def test_externo_cadastrado_nao_fica_pendente_e_pode_ser_excluido(self):
+        user = User.objects.create_superuser("ana", "a@a.com", "x")
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        R.objects.create(numero="RNC-LAB-008/2026", tipo="RNC", unidade=unidade, descricao="d",
+                         responsaveis_texto="Metalab")
+        self.client.force_login(user)
+        url = reverse("registros:vincular")
+        self.client.post(url, {"cadastrar_externo": "1", "externo_nome": "Metalab", "externo_tipo": "EMPRESA"})
+        self.assertEqual(vinculos.pendentes(), [])
+        self.client.post(url, {"excluir_externo": ResponsavelExterno.objects.get().pk})
+        self.assertEqual([p["nome"] for p in vinculos.pendentes()], ["Metalab"])

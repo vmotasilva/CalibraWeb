@@ -16,7 +16,7 @@ from openpyxl import load_workbook
 
 from organization.models import Unidade
 from registros import numeracao
-from registros.models import ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R
+from registros.models import ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R, ResponsavelExterno
 from rh.models import Colaborador
 
 ABA = "Controle Anual"
@@ -245,8 +245,22 @@ def mapa_colaboradores():
                 repetidos.add(chave)
             mapa[chave] = (pk,)
     mapa = {k: v for k, v in mapa.items() if k not in repetidos}
-    for chave, pk in NomeResponsavel.objects.values_list("chave", "colaborador_id"):
-        mapa[chave] = (pk,) if pk else ()  # vazio: não é um colaborador
+    vinculos = {}
+    for chave, pk in NomeResponsavel.objects.values_list("chave", "colaboradores"):
+        vinculos.setdefault(chave, []).extend([pk] if pk else [])
+    mapa.update({chave: tuple(ids) for chave, ids in vinculos.items()})  # vazio: não é um colaborador
+    for chave in ResponsavelExterno.objects.values_list("chave", flat=True):
+        mapa.setdefault(chave, ())
+    return mapa
+
+
+def mapa_externos():
+    """nome normalizado -> nomes das pessoas externas e empresas a que ele se refere."""
+    mapa = {}
+    for chave, nome in NomeResponsavel.objects.exclude(externos=None).values_list("chave", "externos__nome"):
+        mapa.setdefault(chave, []).append(nome)
+    for chave, nome in ResponsavelExterno.objects.values_list("chave", "nome"):
+        mapa.setdefault(chave, [nome])
     return mapa
 
 
