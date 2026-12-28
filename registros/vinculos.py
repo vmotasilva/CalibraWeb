@@ -4,7 +4,7 @@ from django.utils import timezone
 
 from registros import plano
 from registros.importacao import ids_dos_nomes, mapa_colaboradores, nomes_de, norm
-from registros.models import NomeResponsavel, RegistroQualidade as R
+from registros.models import NomeResponsavel, RegistroQualidade as R, ResponsavelExterno
 from rh.models import Colaborador
 from shared.models import AcaoOcorrencia as A
 from shared.ocorrencias import _invalidar_usuarios
@@ -69,36 +69,68 @@ def _com_o_nome(chave):
     return acoes, registros
 
 
+def rotulo_externo(externo):
+    return f"{externo.nome} ({'empresa' if externo.tipo == externo.EMPRESA else 'externo'})"
+
+
+def externos_para_vincular():
+    return {rotulo_externo(e): e for e in ResponsavelExterno.objects.all()}
+
+
+def cadastrar_externo(nome, tipo):
+    """A pessoa externa ou empresa com esse nome, criada se ainda não existe. None: nome ou tipo inválido."""
+    nome = " ".join(str(nome or "").split())[:200]
+    chave = norm(nome)[:200]
+    if not chave or tipo not in dict(ResponsavelExterno.TIPOS):
+        return None
+    return ResponsavelExterno.objects.get_or_create(chave=chave, defaults={"nome": nome, "tipo": tipo})[0]
+
+
 @transaction.atomic
-def vincular(chave, nome, colaborador, user):
-    """Grava o vínculo e o aplica em tudo o que já tem o nome. `colaborador` None: não é uma pessoa cadastrada."""
-    NomeResponsavel.objects.update_or_create(chave=chave, defaults={"nome": nome, "colaborador": colaborador})
-    if colaborador is None:
+def excluir_externo(externo, user):
+    """O nome que só apontava para ele volta a ficar pendente."""
+    so_dele = [v.pk for v in externo.vinculos_de_nome.all()
+               if not v.colaboradores.exists() and v.externos.count() == 1]
+    NomeResponsavel.objects.filter(pk__in=so_dele).delete()
+    externo.delete()
+    _invalidar_usuarios(user)
+
+
+@transaction.atomic
+def vincular(chave, nome, colaboradores, user, externos=()):
+    """Grava o vínculo e o aplica em tudo o que já tem o nome. Sem ninguém: não é uma pessoa cadastrada."""
+    colaboradores = list(colaboradores or ())
+    vinculo, _ = NomeResponsavel.objects.update_or_create(chave=chave, defaults={"nome": nome})
+    vinculo.colaboradores.set(colaboradores)
+    vinculo.externos.set(externos)
+    if not colaboradores:
         return 0
     acoes, registros = _com_o_nome(chave)
     for objeto in [*acoes, *registros]:
-        objeto.responsaveis.add(colaborador)
-    if colaborador.user_django_id:
-        _invalidar_usuarios(user, colaborador.user_django)
+        objeto.responsaveis.add(*colaboradores)
+    users = [c.user_django for c in colaboradores if c.user_django_id]
+    if users:
+        _invalidar_usuarios(user, *users)
     return len(acoes)
 
 
 @transaction.atomic
 def desfazer(vinculo, user):
-    pessoa = vinculo.colaborador
+    pessoas = list(vinculo.colaboradores.all())
     chave = vinculo.chave
     vinculo.delete()
-    if pessoa is None:
+    if not pessoas:
         return
     mapa = mapa_colaboradores()
     acoes, registros = _com_o_nome(chave)
     for objeto in [*acoes, *registros]:
         comp = getattr(objeto, "complemento", None) if isinstance(objeto, A) else None
         texto = comp.quem if comp is not None else objeto.responsaveis_texto
-        if pessoa.pk not in ids_dos_nomes(texto, mapa):  # outro nome do mesmo texto ainda pode ligar à pessoa
-            objeto.responsaveis.remove(pessoa)
-    if pessoa.user_django_id:
-        _invalidar_usuarios(user, pessoa.user_django)
+        ainda = ids_dos_nomes(texto, mapa)  # outro nome do mesmo texto ainda pode ligar à pessoa
+        objeto.responsaveis.remove(*[p for p in pessoas if p.pk not in ainda])
+    users = [p.user_django for p in pessoas if p.user_django_id]
+    if users:
+        _invalidar_usuarios(user, *users)
 
 
 def por_colaborador(registros):

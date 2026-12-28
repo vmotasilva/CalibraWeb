@@ -17,6 +17,11 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 - Na lista de registros, o filtro de **status** aceita mais de uma opção.
 - **Vincular responsáveis** aceita colaboradores **inativos**, identificados na lista.
 
+### Adicionado (Controle de Registros: vínculo de responsáveis)
+
+- Cada nome dos formulários pode ser ligado a um ou mais responsáveis.
+- Cadastro de **pessoas externas e empresas**, na tela de vínculo, para quem não está no quadro de colaboradores.
+
 ### Corrigido (Central de Ocorrências: responsáveis dos registros)
 
 - O filtro e os cartões listam cada responsável em separado, pelo nome do cadastro, e não o texto do formulário importado.

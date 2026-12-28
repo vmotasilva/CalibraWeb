@@ -15,7 +15,8 @@ from organization.models import Unidade
 from procedures.services.controle_treinamento_service import ErroPlanilha
 from registros import exportacao, formularios, importacao, importacao_formularios as imp_form, numeracao, outros, plano, servicos, vinculos
 from registros.forms import AcaoForm, FichaForm, RegistroForm, TemplateForm, TratativaForm
-from registros.models import DetalheRNC, ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R, TemplateControle
+from registros.models import (DetalheRNC, ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R, ResponsavelExterno,
+                              TemplateControle)
 from rh.models import Colaborador
 from shared.ocorrencias import invalidar_counts
 from shared.permissions import has_view_access
@@ -242,8 +243,10 @@ def detalhe(request, pk):
     sem_vinculo = lambda a, v: a.aberta and not a.responsaveis.all() and not (
         v["quem"] and all(mapa.get(importacao.norm(n)) == () for n in importacao.nomes_de(v["quem"])))
     # Para o filtro: os colaboradores vinculados e os nomes que não ligam a ninguém do cadastro.
-    pessoas = lambda a, v: sorted({c.nome_completo for c in a.responsaveis.all()} |
-                                  {n for n in importacao.nomes_de(v["quem"]) if not mapa.get(importacao.norm(n))})
+    externos = importacao.mapa_externos()
+    pessoas = lambda a, v: sorted({c.nome_completo for c in a.responsaveis.all()} | {
+        p for n in importacao.nomes_de(v["quem"])
+        for p in externos.get(importacao.norm(n), [] if mapa.get(importacao.norm(n)) else [n])})
     acoes = [{"acao": a, "v": (v := plano.valores(a, c)), "prazo": a.prazo, "sem_vinculo": sem_vinculo(a, v),
               "pessoas": pessoas(a, v)}
              for a, c in plano.acoes_do_registro(reg)]
@@ -427,45 +430,64 @@ def _form_da_acao(dados, inicial, acao):
 
 def _externo(acao, comp):
     """A ação está marcada como de um responsável que não é colaborador."""
-    return bool(comp.quem) and not acao.responsaveis.all() and NomeResponsavel.objects.filter(
-        colaborador=None, chave=importacao.norm(comp.quem)).exists()
+    nomes = importacao.nomes_de(comp.quem)
+    if not nomes or acao.responsaveis.all():
+        return False
+    mapa = importacao.mapa_colaboradores()
+    return all(mapa.get(importacao.norm(n)) == () for n in nomes)
 
 
 @login_required
 def responsaveis(request):
-    """Liga os nomes escritos no "Quem" ao cadastro de colaboradores."""
+    """Liga os nomes escritos no "Quem" a colaboradores, pessoas externas e empresas."""
     if (r := _negado(request, "registros:vincular")):
         return r
     pessoas = vinculos.pessoas_para_vincular()
+    externos = vinculos.externos_para_vincular()
     if request.method == "POST":
         if desfazer := request.POST.get("desfazer", ""):
             if vinculo := NomeResponsavel.objects.filter(pk=desfazer if desfazer.isdigit() else 0).first():
                 vinculos.desfazer(vinculo, request.user)
                 messages.success(request, "Vínculo desfeito.")
             return _voltar_para("registros:vincular", _de_onde_veio(request))
+        if excluir := request.POST.get("excluir_externo", ""):
+            if externo := ResponsavelExterno.objects.filter(pk=excluir if excluir.isdigit() else 0).first():
+                vinculos.excluir_externo(externo, request.user)
+                messages.success(request, "Cadastro excluído.")
+            return _voltar_para("registros:vincular", _de_onde_veio(request))
+        if "cadastrar_externo" in request.POST:
+            if vinculos.cadastrar_externo(request.POST.get("externo_nome"), request.POST.get("externo_tipo")):
+                messages.success(request, "Cadastro salvo.")
+            else:
+                messages.warning(request, "Informe o nome da pessoa externa ou da empresa.")
+            return _voltar_para("registros:vincular", _de_onde_veio(request))
         nomes = acoes = 0
         desconhecidos = []
         for i in request.POST.getlist("linha"):
             chave, nome = request.POST.get(f"chave_{i}", ""), request.POST.get(f"nome_{i}", "")
-            texto = request.POST.get(f"pessoa_{i}", "").strip()
-            externo = bool(request.POST.get(f"externo_{i}"))
-            if not chave or not (texto or externo):
+            textos = [t.strip() for t in request.POST.getlist(f"pessoa_{i}") if t.strip()]
+            novos = [n.partition(":") for n in request.POST.getlist(f"novo_{i}")]
+            nenhum = bool(request.POST.get(f"externo_{i}"))
+            if not chave or not (textos or novos or nenhum):
                 continue
-            if not externo and texto not in pessoas:
+            if any(t not in pessoas and t not in externos for t in textos):
                 desconhecidos.append(nome)
                 continue
-            acoes += vinculos.vincular(chave, nome, None if externo else pessoas[texto], request.user)
+            de_fora = [externos[t] for t in textos if t in externos]
+            de_fora += [e for tipo, _, novo in novos if (e := vinculos.cadastrar_externo(novo, tipo))]
+            acoes += vinculos.vincular(chave, nome, [pessoas[t] for t in textos if t in pessoas], request.user, de_fora)
             nomes += 1
         if nomes:
             invalidar_counts(request.user)
             messages.success(request, f"{nomes} nome(s) vinculado(s); {acoes} ação(ões) atualizada(s).")
         if desconhecidos:
-            messages.warning(request, f"Escolha um colaborador da lista para: {', '.join(desconhecidos)}.")
+            messages.warning(request, f"Escolha nomes da lista, ou cadastre como externo ou empresa, para: {', '.join(desconhecidos)}.")
         return _voltar_para("registros:vincular", _de_onde_veio(request))
     pendentes = vinculos.pendentes()
     return render(request, "registros/responsaveis.html", {
         "pendentes": pendentes[:150], "restantes": max(len(pendentes) - 150, 0), "pessoas": pessoas,
-        "vinculos": NomeResponsavel.objects.select_related("colaborador"), "origem": _de_onde_veio(request),
+        "vinculos": NomeResponsavel.objects.prefetch_related("colaboradores", "externos"), "origem": _de_onde_veio(request),
+        "externos": externos,
     })
 
 
