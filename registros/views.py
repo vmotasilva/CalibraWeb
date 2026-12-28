@@ -14,7 +14,7 @@ from django.utils import timezone
 from organization.models import Unidade
 from procedures.services.controle_treinamento_service import ErroPlanilha
 from registros import exportacao, formularios, importacao, importacao_formularios as imp_form, numeracao, outros, plano, servicos, vinculos
-from registros.forms import AcaoForm, AtualizacaoForm, FichaForm, RegistroForm, TemplateForm, TratativaForm
+from registros.forms import AcaoForm, FichaForm, RegistroForm, TemplateForm, TratativaForm
 from registros.models import DetalheRNC, ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R, TemplateControle
 from rh.models import Colaborador
 from shared.ocorrencias import invalidar_counts
@@ -355,15 +355,17 @@ def acao(request, pk, acao_id=None):
         if par is None:
             raise Http404
         alvo, comp = par
-        inicial = plano.valores(alvo, comp)
-        inicial.update(numero=comp.numero, prazo=alvo.prazo, prazo_inicial=comp.prazo_inicial or alvo.prazo,
-                       quem=comp.quem, responsaveis=list(alvo.responsaveis.all()),
-                       sem_colaborador=_externo(alvo, comp))
+        inicial = _inicial_da_acao(alvo, comp)
     else:
         inicial = {"numero": plano.proximo_numero(reg)}
-    form = AcaoForm(request.POST or None, initial=inicial, vinculados=alvo.responsaveis.all() if alvo else ())
+    form = _form_da_acao(request.POST or None, inicial, alvo)
     if request.method == "POST" and form.is_valid():
         d = dict(form.cleaned_data)
+        if nota := d.pop("novo_comentario").strip():
+            autor = getattr(getattr(request.user, "colaborador", None), "nome_completo", "") or request.user.get_username()
+            d["comentarios"] = f"{d['comentarios']}\n{timezone.localdate():%d/%m/%Y} - {autor}: {nota}".strip()
+        if alvo and d["status"] == inicial["status"]:
+            del d["status"]  # "Atrasada" é calculada: não gravar o que não foi mudado
         pessoas = d.pop("responsaveis")
         d.pop("sem_colaborador")
         for campo in ("prazo", "prazo_inicial"):
@@ -381,12 +383,14 @@ def acao(request, pk, acao_id=None):
         messages.success(request, "Ação salva.")
         return JsonResponse({"ok": True}) if modal else redirect("registros:detalhe", pk=pk)
     contexto = {"registro": reg, "form": form, "nova": acao_id is None, "acao": alvo}
-    return render(request, "registros/_acao_editar.html" if modal else "registros/acao.html", contexto)
+    if modal:
+        return render(request, "registros/_acao_form.html", contexto)
+    return render(request, "registros/acao.html", contexto)
 
 
 @login_required
 def acao_ver(request, pk, acao_id):
-    """Pop-up da ação: mostra, atualiza o andamento e edita."""
+    """Pop-up da ação: o formulário para quem pode editar; só leitura para os demais."""
     if (r := _negado(request, "registros:acao_ver")):
         return r
     reg = get_object_or_404(R, pk=pk)
@@ -394,41 +398,31 @@ def acao_ver(request, pk, acao_id):
     if par is None:
         raise Http404
     alvo, comp = par
-    pode_editar = has_view_access(request.user, "registros:acao_editar")
     v = plano.valores(alvo, comp)
-    atualizacao = AtualizacaoForm(
-        request.POST or None, prefix="rapida",
-        initial={"status": v["status"], "prazo": alvo.prazo, "eficaz": comp.eficaz})
-    if request.method == "POST":
-        if not pode_editar:
-            return HttpResponse(status=403)
-        if atualizacao.is_valid():
-            d = atualizacao.cleaned_data
-            novos = {"status": d["status"], "eficaz": d["eficaz"], "prazo": d["prazo"].isoformat() if d["prazo"] else ""}
-            if texto := d["comentario"].strip():
-                autor = getattr(getattr(request.user, "colaborador", None), "nome_completo", "") or request.user.get_username()
-                nota = f"{timezone.localdate():%d/%m/%Y} - {autor}: {texto}"
-                novos["comentarios"] = f"{comp.comentarios}\n{nota}".strip()
-            plano.gravar(reg, alvo, comp, novos, request.user, {})
-            invalidar_counts(request.user)
-            messages.success(request, "Ação atualizada.")
-            return JsonResponse({"ok": True})
-    form = None
-    if pode_editar:
-        inicial = {**v, "numero": comp.numero, "prazo": alvo.prazo, "prazo_inicial": comp.prazo_inicial or alvo.prazo,
-                   "quem": comp.quem, "responsaveis": list(alvo.responsaveis.all()),
-                   "sem_colaborador": _externo(alvo, comp)}
-        form = AcaoForm(initial=inicial, vinculados=alvo.responsaveis.all())
-    detalhes = [(plano.ROTULOS[k], v[k]) for k in ("problema", "descricao", "como", "recursos", "comentarios") if v[k]]
-    dados = [(plano.ROTULOS[k], v[k]) for k in ("status", "quem", "classificacao", "prioridade", "entrada", "referencia",
-                                               "momento", "lab", "kpi", "eficaz") if v[k]]
-    data = lambda d: d.strftime("%d/%m/%Y") if d else ""
-    dados += [(t, data(d)) for t, d in (("1º prazo", comp.prazo_inicial), ("Prazo atual", alvo.prazo)) if d]
-    return render(request, "registros/_acao_modal.html", {
-        "registro": reg, "acao": alvo, "numero": comp.numero, "detalhes": detalhes, "dados": dados,
-        "responsaveis": alvo.responsaveis.all(), "atualizacao": atualizacao, "form": form,
-        "somente_atualizacao": request.method == "POST",
-    })
+    contexto = {"registro": reg, "acao": alvo, "numero": comp.numero}
+    if has_view_access(request.user, "registros:acao_editar"):
+        contexto["form"] = _form_da_acao(None, _inicial_da_acao(alvo, comp), alvo)
+    else:
+        data = lambda d: d.strftime("%d/%m/%Y") if d else ""
+        contexto.update(
+            detalhes=[(plano.ROTULOS[k], v[k]) for k in ("problema", "descricao", "como", "recursos", "comentarios") if v[k]],
+            dados=[(plano.ROTULOS[k], v[k]) for k in ("status", "quem", "classificacao", "prioridade", "entrada",
+                                                      "referencia", "momento", "lab", "kpi", "eficaz") if v[k]]
+            + [(t, data(d)) for t, d in (("1º prazo", comp.prazo_inicial), ("Prazo atual", alvo.prazo)) if d],
+            responsaveis=alvo.responsaveis.all())
+    return render(request, "registros/_acao_modal.html", contexto)
+
+
+def _inicial_da_acao(acao, comp):
+    return {**plano.valores(acao, comp), "numero": comp.numero, "prazo": acao.prazo,
+            "prazo_inicial": comp.prazo_inicial or acao.prazo, "quem": comp.quem,
+            "responsaveis": list(acao.responsaveis.all()), "sem_colaborador": _externo(acao, comp)}
+
+
+def _form_da_acao(dados, inicial, acao):
+    pessoas = acao.responsaveis.all() if acao else ()
+    return AcaoForm(dados, initial=inicial, vinculados=pessoas,
+                    sem_vinculo=bool(acao and not pessoas and inicial.get("quem")))
 
 
 def _externo(acao, comp):
