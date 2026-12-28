@@ -9,8 +9,10 @@ As ações reaproveitam os mesmos campos/regras das views de origem.
 """
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from functools import wraps
 from typing import Any, Optional
 
 from django.core.cache import cache
@@ -145,14 +147,47 @@ class OcorrenciaItem:
         return timezone.now()
 
 
+_NOMES_COLABORADOR: ContextVar = ContextVar("nomes_colaborador_por_usuario", default=None)
+
+
+def _com_cache_de_nomes(func):
+    """Durante a chamada, `_nome_user` usa um mapa {usuário: nome do colaborador} carregado uma só vez.
+
+    Sem isso, cada usuário citado (responsável, autor, comentarista) fazia uma consulta ao colaborador, por linha."""
+    @wraps(func)
+    def interno(*args, **kwargs):
+        if _NOMES_COLABORADOR.get() is not None:  # chamada aninhada: reaproveita o mapa
+            return func(*args, **kwargs)
+        marca = _NOMES_COLABORADOR.set({})
+        try:
+            return func(*args, **kwargs)
+        finally:
+            _NOMES_COLABORADOR.reset(marca)
+    return interno
+
+
+def _nomes_por_usuario() -> dict:
+    mapa = _NOMES_COLABORADOR.get()
+    if mapa is not None and not mapa:
+        from rh.models import Colaborador
+
+        mapa.update(Colaborador.objects.filter(user_django__isnull=False).values_list("user_django_id", "nome_completo"))
+        mapa.setdefault(None, "")  # marca como carregado mesmo sem colaboradores
+    return mapa
+
+
 def _nome_user(u) -> str:
     """Nome de exibição: o do colaborador vinculado ao usuário; senão o nome completo ou o login."""
     if not u:
         return ""
-    try:
-        nome = u.colaborador.nome_completo
-    except Exception:
-        nome = ""
+    mapa = _nomes_por_usuario()
+    if mapa is not None:
+        nome = mapa.get(u.pk) or ""
+    else:
+        try:
+            nome = u.colaborador.nome_completo
+        except Exception:
+            nome = ""
     return (nome or u.get_full_name() or u.get_username()).strip()
 
 
@@ -956,6 +991,7 @@ def _executar_plano(user, key: str, obj, acao: str, dados: dict) -> ResultadoAca
     return ResultadoAcao(False, "Ação inválida.")
 
 
+@_com_cache_de_nomes
 def plano_json(user, key: str, pk: int) -> Optional[dict]:
     """Plano da ocorrência em formato JSON (widget das telas de origem); None sem acesso à ocorrência."""
     from shared.models import AcaoOcorrencia as A
@@ -1048,6 +1084,7 @@ def contar_ocorrencias(user: Any) -> dict[str, int]:
     return dados
 
 
+@_com_cache_de_nomes
 def listar_ocorrencias(user: Any, status: str = "abertas", origem: str = "") -> list[OcorrenciaItem]:
     """Ocorrências visíveis ao usuário, as que o envolvem primeiro (depois vencidas, depois as mais antigas)."""
     from shared.models import AcaoOcorrencia
