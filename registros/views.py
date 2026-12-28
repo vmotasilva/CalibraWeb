@@ -15,9 +15,12 @@ from organization.models import Unidade
 from procedures.services.controle_treinamento_service import ErroPlanilha
 from registros import exportacao, formularios, importacao, importacao_formularios as imp_form, numeracao, outros, plano, servicos, vinculos
 from registros.forms import AcaoForm, FichaForm, RegistroForm, TemplateForm, TratativaForm
+from registros import relatorios as lote
+from registros.origem import OrigemRegistro
 from registros.models import (DetalheRNC, ImportacaoRegistro, NomeResponsavel, RegistroQualidade as R, ResponsavelExterno,
                               TemplateControle)
 from rh.models import Colaborador
+from shared.models import AcaoOcorrencia
 from shared.ocorrencias import invalidar_counts
 from shared.permissions import has_view_access
 
@@ -33,6 +36,9 @@ def _negado(request, view_name):
 
 STATUS_DO_FILTRO = (("EM_ANDAMENTO", "Em andamento"), ("atrasado", "Atrasado"),
                     ("CONCLUIDO", "Concluído"), ("CANCELADO", "Cancelado"))
+
+
+LIMITE_DA_TELA = 300
 
 
 def _status_marcados(params):
@@ -121,6 +127,83 @@ def editar(request, pk):
     return _formulario(request, get_object_or_404(R, pk=pk))
 
 
+def _nomes_dos_responsaveis(registros):
+    """Anota em cada registro os responsáveis um a um, como a Central de Ocorrências os mostra."""
+    OrigemRegistro().facetas_lote(registros)
+    return registros
+
+
+def _do_responsavel(registros, nome):
+    return [r for r in _nomes_dos_responsaveis(registros) if nome in r.pessoas] if nome else registros
+
+
+@login_required
+def relatorios(request):
+    """Templates carregados e extração dos formulários, por tipo de registro e filtros."""
+    if (r := _negado(request, "registros:relatorios")):
+        return r
+    vigentes = {}
+    for t in TemplateControle.objects.filter(ativo=True).defer("arquivo_base64"):
+        vigentes.setdefault(t.formulario, t)
+    registros = list(_filtrar(request.GET).select_related("unidade").prefetch_related("responsaveis")
+                     .defer("sincronia", "sincronia_formulario")
+                     .order_by(F("ordem").asc(nulls_last=True), "data_abertura", "numero"))
+    _nomes_dos_responsaveis(registros)
+    responsaveis = sorted({n for r in registros for n in r.pessoas}, key=importacao.norm)
+    if nome := request.GET.get("responsavel", ""):
+        registros = [r for r in registros if nome in r.pessoas]
+    total = len(registros)
+    registros = registros[:LIMITE_DA_TELA]
+    com_plano = set(AcaoOcorrencia.objects.filter(origem=plano.ORIGEM, ocorrencia_id__in=[r.pk for r in registros])
+                    .exclude(status=AcaoOcorrencia.REDIRECIONADA).values_list("ocorrencia_id", flat=True))
+    curto = dict(TemplateControle._meta.get_field("formulario").choices)
+    for r in registros:
+        codigos = [c for c in (lote.FORMULARIO_DO_TIPO.get(r.tipo), "FOR134" if r.pk in com_plano else None) if c]
+        r.formularios = [{"nome": curto[c].split(" - ")[0], "tem": c in vigentes} for c in codigos]
+    return render(request, "registros/relatorios.html", {
+        "modelos": [{"nome": rotulo, "template": vigentes.get(codigo)} for codigo, rotulo in curto.items()],
+        "registros": registros, "total": total, "limite_tela": LIMITE_DA_TELA,
+        "limite_lote": lote.LIMITE_REGISTROS, "tem_controle": "FOR164" in vigentes,
+        "filtros": request.GET.urlencode(), "responsaveis": responsaveis,
+        "unidades": Unidade.objects.filter(registros_qualidade__isnull=False).distinct(),
+        "anos": [d.year for d in R.objects.dates("data_abertura", "year", order="DESC")],
+        "tipos": R.TIPOS, "status_opcoes": STATUS_DO_FILTRO, "status_marcados": _status_marcados(request.GET),
+        "pode_templates": has_view_access(request.user, "registros:templates"),
+    })
+
+
+@login_required
+def gerar_lote(request):
+    if (r := _negado(request, "registros:relatorios")):
+        return r
+    filtros = request.POST.get("filtros", "")
+    voltar = redirect(reverse("registros:relatorios") + (f"?{filtros}" if filtros else ""))
+    ids = [i for i in request.POST.getlist("registro") if i.isdigit()]
+    do_tipo, do_plano = bool(request.POST.get("do_tipo")), bool(request.POST.get("plano"))
+    if request.method != "POST" or not ids or not (do_tipo or do_plano):
+        messages.warning(request, "Marque ao menos um registro e o que gerar.")
+        return voltar
+    if len(ids) > lote.LIMITE_REGISTROS:
+        messages.warning(request, f"Marque no máximo {lote.LIMITE_REGISTROS} registros por vez.")
+        return voltar
+    registros = list(R.objects.filter(pk__in=ids).select_related("unidade")
+                     .order_by(F("ordem").asc(nulls_last=True), "data_abertura", "numero"))
+    vigentes = {}
+    for t in TemplateControle.objects.filter(ativo=True).exclude(formulario="FOR164"):
+        vigentes.setdefault(t.formulario, t)
+    try:
+        dados, avisos = lote.gerar_zip(registros, vigentes, do_tipo, do_plano)
+    except lote.LoteGrande:
+        messages.warning(request, "Os arquivos ficaram grandes demais para um só download. Marque menos registros.")
+        return voltar
+    if dados is None:
+        messages.error(request, "Nada foi gerado. " + " ".join(avisos[:5]))
+        return voltar
+    resposta = HttpResponse(dados, content_type="application/zip")
+    resposta["Content-Disposition"] = f'attachment; filename="Relatorios {timezone.localdate():%Y-%m-%d}.zip"'
+    return resposta
+
+
 @login_required
 def exportar(request):
     if (r := _negado(request, "registros:exportar")):
@@ -132,6 +215,7 @@ def exportar(request):
     registros = list(
         _filtrar(request.GET).select_related("unidade").prefetch_related("responsaveis").order_by(F("ordem").asc(nulls_last=True), "data_abertura", "numero")
     )
+    registros = _do_responsavel(registros, request.GET.get("responsavel", ""))
     try:
         dados = exportacao.gerar(template, registros)
     except (ErroPlanilha, importacao.ErroImportacao) as e:

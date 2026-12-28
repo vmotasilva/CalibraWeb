@@ -335,9 +335,9 @@ NAV_STRUCTURE = [
                     },
                     {
                         "nome": "Gerar FOR.164",
-                        "view_name": ["registros:exportar", "registros:gerar"],
+                        "view_name": ["registros:relatorios", "registros:gerar_lote", "registros:exportar", "registros:gerar"],
                         "perm": "core.nav_registros_exportar",
-                        "descricao": "Baixa o controle atualizado no template vigente.",
+                        "descricao": "Baixa o controle e os formulários dos registros nos templates vigentes (tela Relatórios).",
                     },
                     {
                         "nome": "Importar FOR.164",
