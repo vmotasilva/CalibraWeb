@@ -81,6 +81,7 @@ FORMULARIOS = [
     ("FOR134", "FOR.134 - Plano de Ação"),
     ("FOR137", "FOR.137 - Relatório de Gestão de Mudança"),
     ("FOR135", "FOR.135 - Relatório de Revisão Gerencial"),
+    ("FOR106", "FOR.106 - 8D (Método para Solução de Problemas)"),
     ("FOR114", "FOR.114 - A3 (Método para Solução de Problemas)"),
     ("MOC", "LATAM-FR-QMS-19 - MOC (Gestão de Mudança)"),
 ]
@@ -124,7 +125,7 @@ class DetalheRNC(models.Model):
 
 
 class DetalheFormulario(models.Model):
-    """Campos do FOR.137, FOR.135, FOR.114 (A3) ou MOC, pelas chaves de registros.outros."""
+    """Campos do FOR.137, FOR.135, FOR.114 (A3), MOC ou FOR.106 (8D), pelas chaves de registros.outros."""
 
     registro = models.OneToOneField(RegistroQualidade, on_delete=models.CASCADE, related_name="ficha")
     dados = models.JSONField(default=dict, blank=True)

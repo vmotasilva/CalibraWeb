@@ -31,9 +31,9 @@
                 <div class="col-md-4">{% with campo=form.kpi %}{% include "registros/_campo.html" %}{% endwith %}</div>
                 <div class="col-md-4">{% with campo=form.lab %}{% include "registros/_campo.html" %}{% endwith %}</div>
                 {# Campos do MOC e da Gestão de Mudança: só aparecem nesses tipos, ou se já tiverem valor. #}
-                <div class="col-md-4{% if registro.tipo != 'MOC' and registro.tipo != 'GESTAO_MUDANCA' and not form.referencia.value %} d-none{% endif %}">{% with campo=form.referencia %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-4{% if registro.tipo != 'MOC' and registro.tipo != 'GESTAO_MUDANCA' and registro.tipo != '8D' and not form.referencia.value %} d-none{% endif %}">{% with campo=form.referencia %}{% include "registros/_campo.html" %}{% endwith %}</div>
                 <div class="col-md-4{% if registro.tipo != 'MOC' and registro.tipo != 'GESTAO_MUDANCA' and not form.momento.value %} d-none{% endif %}">{% with campo=form.momento %}{% include "registros/_campo.html" %}{% endwith %}</div>
-                <div class="col-md-6{% if registro.tipo != 'MOC' and not form.como.value %} d-none{% endif %}">{% with campo=form.como %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-6{% if registro.tipo != 'MOC' and registro.tipo != '8D' and not form.como.value %} d-none{% endif %}">{% with campo=form.como %}{% include "registros/_campo.html" %}{% endwith %}</div>
                 <div class="col-md-6{% if registro.tipo != 'MOC' and not form.recursos.value %} d-none{% endif %}">{% with campo=form.recursos %}{% include "registros/_campo.html" %}{% endwith %}</div>
                 <div class="col-12">{% with campo=form.comentarios %}{% include "registros/_campo.html" %}{% endwith %}</div>
             </div>

@@ -7,7 +7,7 @@ import hashlib
 import re
 from datetime import date, datetime
 
-from registros import a3, moc
+from registros import a3, d8, moc
 from registros.campos import Campo
 from registros.importacao import _data, _texto, norm
 from registros.models import ComplementoAcao, DetalheFormulario
@@ -93,17 +93,17 @@ CAMPOS_ITEM = [
 ]
 LINHA_DATA = {"ehs_nome": "ehs_data", "projeto_nome": "projeto_data", "unidade_nome": "unidade_data"}
 ROTULOS = {c.chave: c.titulo for lista in (*CAMPOS.values(), CAMPOS_ITEM) for c in lista}
-ROTULOS.update({c.chave: c.titulo for c in (*a3.CAMPOS, *moc.CAMPOS)})
+ROTULOS.update({c.chave: c.titulo for c in (*a3.CAMPOS, *moc.CAMPOS, *d8.CAMPOS)})
 ROTULOS.update({"ehs_data": "EHS / TST: data", "projeto_data": "Responsável pelo projeto: data",
                 "unidade_data": "Responsável pela unidade: data", "checklist": "Checklists das áreas"})
-EXTRAS = {"FOR114": a3, "MOC": moc}
-DO_REGISTRO_COMPARADOS = {"FOR114": ("descricao",), "MOC": ("descricao", "data_fechamento")}
+EXTRAS = {"FOR114": a3, "MOC": moc, "FOR106": d8}
+DO_REGISTRO_COMPARADOS = {"FOR114": ("descricao",), "MOC": ("descricao", "data_fechamento"), "FOR106": ("data_fechamento",)}
 COM_CHECKLIST = ("FOR137", "MOC")
 FICHAS = (*CAMPOS, *EXTRAS)
 RESPOSTAS = (("S", "E", "Sim"), ("N", "F", "Não"), ("NA", "G", "N/A"))
 
 
-# Seções da tela do FOR.137 e do FOR.135: (título, primeiro campo). O A3 e o MOC já trazem a seção em cada campo.
+# Seções da tela do FOR.137 e do FOR.135: (título, primeiro campo). O A3, o MOC e o 8D já trazem a seção em cada campo.
 SECOES = {
     "FOR137": (("Identificação", "solicitante"), ("Descrição da mudança", "situacao_antes"),
                ("Impacto e riscos", "processos"), ("Análise e decisão", "implantada"),
