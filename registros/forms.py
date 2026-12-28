@@ -191,9 +191,12 @@ class AcaoForm(forms.Form):
     prazo = forms.DateField(label="Prazo atual", required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
     comentarios = forms.CharField(label="Comentários", required=False, widget=_area())
     eficaz = forms.ChoiceField(label="Ação eficaz?", required=False, choices=[("", "---"), *ComplementoAcao.EFICACIAS])
+    novo_comentario = forms.CharField(label="Novo comentário", required=False, widget=_area(),
+                                      help_text="Entra nos comentários do plano com a data e o seu nome.")
 
-    def __init__(self, *args, vinculados=(), **kwargs):
+    def __init__(self, *args, vinculados=(), sem_vinculo=False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.sem_vinculo = sem_vinculo  # ação antiga, com nome no "Quem" ainda não ligado ao cadastro
         rotulos = [*plano.SITUACAO_ROTULO.values(), plano.COMPLETA, plano.CANCELADA]
         self.fields["status"].choices = [(r, r) for r in rotulos]
         # Os ativos e quem já está na ação: um inativo vinculado continua ao salvar.
@@ -207,28 +210,13 @@ class AcaoForm(forms.Form):
     def clean(self):
         d = super().clean()
         aberta = d.get("status") not in (plano.COMPLETA, plano.CANCELADA)
-        if aberta and not d.get("responsaveis"):
+        ja_estava_assim = self.sem_vinculo and d.get("quem") == self.initial.get("quem")
+        if aberta and not d.get("responsaveis") and not ja_estava_assim:
             if not d.get("sem_colaborador"):
                 self.add_error("responsaveis", "Selecione o colaborador responsável, ou marque que não é um colaborador.")
             elif not d.get("quem"):
                 self.add_error("quem", "Informe quem é o responsável.")
         return d
-
-
-class AtualizacaoForm(forms.Form):
-    """Andamento de uma ação, sem abrir o formulário inteiro."""
-
-    status = forms.ChoiceField(label="Status")
-    prazo = forms.DateField(label="Prazo atual", required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
-    eficaz = forms.ChoiceField(label="Ação eficaz?", required=False, choices=[("", "---"), *ComplementoAcao.EFICACIAS])
-    comentario = forms.CharField(label="Novo comentário", required=False, widget=_area(3),
-                                 help_text="É acrescentado aos comentários do plano, com a data e o seu nome.")
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        rotulos = [*plano.SITUACAO_ROTULO.values(), plano.COMPLETA, plano.CANCELADA]
-        self.fields["status"].choices = [(r, r) for r in rotulos]
-        _estilizar(self)
 
 
 class FichaForm(forms.Form):

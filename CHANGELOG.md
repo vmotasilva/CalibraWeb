@@ -17,6 +17,10 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 - Na lista de registros, o filtro de **status** aceita mais de uma opção.
 - **Vincular responsáveis** aceita colaboradores **inativos**, identificados na lista.
 
+### Alterado (Controle de Registros: pop-up da ação)
+
+- O pop-up da ação é uma tela só, sem abas, com um botão **Salvar**; os campos menos usados ficam em "Mais detalhes".
+
 ### Corrigido (Controle de Registros: Revisão Gerencial)
 
 - Registro criado pela importação do FOR.135 recebe o período na descrição e o Representante da Direção como responsável.

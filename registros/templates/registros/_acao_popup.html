@@ -1,6 +1,6 @@
 <style>.linha-acao { cursor: pointer; }</style>
 <div class="modal fade" id="popup-acao" tabindex="-1" aria-labelledby="popup-acao-titulo" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"></div></div>
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down"><div class="modal-content"></div></div>
 </div>
 <script>
 (function () {
@@ -8,12 +8,55 @@
     var falha = '<div class="modal-body"><div class="alert alert-danger small mb-2">Não foi possível abrir a ação. Recarregue a página.</div>' +
         '<button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Fechar</button></div>';
 
+    // Responsáveis: os escolhidos viram etiquetas e a busca acrescenta. A lista original continua sendo o que é enviado.
+    function preparar() {
+        var lista = conteudo.querySelector('#id_responsaveis');
+        if (!lista) return;
+        var semColaborador = conteudo.querySelector('.sem-colaborador'), quem = conteudo.querySelector('#id_quem');
+        var criar = function (tag, classe, texto) {
+            var e = document.createElement(tag);
+            e.className = classe;
+            if (texto) e.textContent = texto;
+            return e;
+        };
+        var etiquetas = criar('div', 'd-flex flex-wrap gap-1 mb-1'), busca = criar('input', 'form-control form-control-sm');
+        var opcoes = criar('datalist', '');
+        opcoes.id = 'opcoes-responsaveis';
+        busca.setAttribute('list', opcoes.id);
+        busca.placeholder = 'Adicionar colaborador: digite o nome';
+        busca.setAttribute('aria-label', 'Adicionar responsável');
+        lista.classList.add('d-none');
+        lista.after(etiquetas, busca, opcoes);
+
+        function desenhar() {
+            etiquetas.textContent = opcoes.textContent = '';
+            Array.prototype.forEach.call(lista.options, function (o) {
+                if (!o.selected) return opcoes.appendChild(new Option('', o.text));
+                var etiqueta = criar('span', 'badge text-bg-light border d-flex align-items-center gap-1', o.text);
+                var tirar = etiqueta.appendChild(criar('button', 'btn-close'));
+                tirar.type = 'button';
+                tirar.setAttribute('aria-label', 'Remover ' + o.text);
+                tirar.addEventListener('click', function () { o.selected = false; mudou(); });
+                etiquetas.appendChild(etiqueta);
+            });
+            semColaborador.classList.toggle('d-none', lista.selectedOptions.length > 0);
+        }
+        // Trocou as pessoas: o texto do "Quem" passa a vir dos nomes escolhidos.
+        function mudou() { quem.value = ''; desenhar(); }
+        busca.addEventListener('input', function () {
+            var achado = Array.prototype.find.call(lista.options, function (o) { return o.text === busca.value; });
+            if (achado) { achado.selected = true; busca.value = ''; mudou(); }
+        });
+        busca.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+        desenhar();
+    }
+
     function abrir(linha) {
         conteudo.innerHTML = '<div class="modal-body text-center py-4"><div class="spinner-border text-primary"></div></div>';
         bootstrap.Modal.getOrCreateInstance(popup).show();
         fetch(linha.dataset.url, {headers: {'x-modal': '1'}})
             .then(function (r) { if (!r.ok || r.redirected) throw 0; return r.text(); })
-            .then(function (html) { conteudo.innerHTML = html; })
+            .then(function (html) { conteudo.innerHTML = html; preparar(); })
             .catch(function () { conteudo.innerHTML = falha; });
     }
     document.querySelectorAll('.linha-acao').forEach(function (linha) {
@@ -24,7 +67,7 @@
     // Salva sem sair da tela; com erro, o formulário volta com as mensagens.
     conteudo.addEventListener('submit', function (e) {
         e.preventDefault();
-        var form = e.target, botao = form.querySelector('button:not([type=button])'), alvo = conteudo.querySelector(form.dataset.alvo);
+        var form = e.target, botao = form.querySelector('button:not([type=button])');
         botao.disabled = true;
         fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'x-modal': '1'}})
             .then(function (r) {
@@ -32,7 +75,7 @@
                 if ((r.headers.get('content-type') || '').indexOf('json') >= 0) { location.reload(); return null; }
                 return r.text();
             })
-            .then(function (html) { if (html !== null) alvo.innerHTML = html; })
+            .then(function (html) { if (html !== null) { form.outerHTML = html; preparar(); } })
             .catch(function () {
                 botao.disabled = false;
                 alert('Não foi possível salvar. Tente novamente.');

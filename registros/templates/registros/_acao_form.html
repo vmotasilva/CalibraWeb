@@ -1,0 +1,46 @@
+{# Uma tela só: o que muda no dia a dia à vista; o restante em "Mais detalhes". Todos os campos são enviados. #}
+<form method="post" action="{% url 'registros:acao_editar' registro.pk acao.pk %}" class="d-flex flex-column overflow-hidden acao-form">
+    {% csrf_token %}
+    <div class="modal-body">
+        {% if form.errors %}<div class="alert alert-danger small py-2">Confira os campos destacados.</div>{% endif %}
+        <div class="row g-2">
+            <div class="col-12">{% with campo=form.descricao %}{% include "registros/_campo.html" %}{% endwith %}</div>
+            <div class="col-12">{% with campo=form.problema %}{% include "registros/_campo.html" %}{% endwith %}</div>
+            <div class="col-md-4">{% with campo=form.status %}{% include "registros/_campo.html" %}{% endwith %}</div>
+            <div class="col-md-4">{% with campo=form.prazo %}{% include "registros/_campo.html" %}{% endwith %}</div>
+            <div class="col-md-4">{% with campo=form.eficaz %}{% include "registros/_campo.html" %}{% endwith %}</div>
+            <div class="col-12">{% with campo=form.responsaveis %}{% include "registros/_campo.html" %}{% endwith %}</div>
+            <div class="col-12 sem-colaborador">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-6">{% with campo=form.quem %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                    <div class="col-md-6"><div class="form-check">{{ form.sem_colaborador }}
+                        <label class="form-check-label small" for="{{ form.sem_colaborador.id_for_label }}">{{ form.sem_colaborador.label }}</label>
+                    </div></div>
+                </div>
+            </div>
+            <div class="col-12">{% with campo=form.novo_comentario %}{% include "registros/_campo.html" %}{% endwith %}</div>
+        </div>
+        <details class="mt-3 mais-detalhes"{% if form.numero.errors or form.comentarios.errors %} open{% endif %}>
+            <summary class="small fw-bold text-primary">Mais detalhes</summary>
+            <div class="row g-2 mt-1">
+                <div class="col-md-4">{% with campo=form.numero %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-4">{% with campo=form.prazo_inicial %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-4">{% with campo=form.prioridade %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-4">{% with campo=form.classificacao %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-4">{% with campo=form.entrada %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-4">{% with campo=form.kpi %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-4">{% with campo=form.lab %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                {# Campos do MOC e da Gestão de Mudança: só aparecem nesses tipos, ou se já tiverem valor. #}
+                <div class="col-md-4{% if registro.tipo != 'MOC' and registro.tipo != 'GESTAO_MUDANCA' and not form.referencia.value %} d-none{% endif %}">{% with campo=form.referencia %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-4{% if registro.tipo != 'MOC' and registro.tipo != 'GESTAO_MUDANCA' and not form.momento.value %} d-none{% endif %}">{% with campo=form.momento %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-6{% if registro.tipo != 'MOC' and not form.como.value %} d-none{% endif %}">{% with campo=form.como %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-md-6{% if registro.tipo != 'MOC' and not form.recursos.value %} d-none{% endif %}">{% with campo=form.recursos %}{% include "registros/_campo.html" %}{% endwith %}</div>
+                <div class="col-12">{% with campo=form.comentarios %}{% include "registros/_campo.html" %}{% endwith %}</div>
+            </div>
+        </details>
+    </div>
+    <div class="modal-footer py-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button class="btn btn-sm btn-primary">Salvar</button>
+    </div>
+</form>
