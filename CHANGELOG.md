@@ -17,6 +17,10 @@ Alterações que ainda não foram lançadas em uma versão oficial.
 - Na lista de registros, o filtro de **status** aceita mais de uma opção.
 - **Vincular responsáveis** aceita colaboradores **inativos**, identificados na lista.
 
+### Alterado (Central de Ocorrências)
+
+- A origem "Registros da Qualidade" passa a se chamar **Ações Corretivas e Preventivas**.
+
 ### Alterado (Caixa de Entrada: ações corretivas e preventivas)
 
 - As ações dos planos de ação aparecem na aba **Ações corretivas/preventivas**, com o número do registro; a aba **Ocorrências** segue com as demais.
