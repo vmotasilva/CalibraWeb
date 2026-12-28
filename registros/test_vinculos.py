@@ -9,10 +9,11 @@ from django.urls import reverse
 from organization.models import Unidade
 from registros import outros, plano, vinculos
 from registros.importacao import mapa_colaboradores
-from registros.models import NomeResponsavel, RegistroQualidade as R
+from registros.models import NomeResponsavel, RegistroQualidade as R, ResponsavelExterno
 from rh.models import Colaborador
 from shared.inbox import get_user_inbox_items
 from shared.models import AcaoOcorrencia
+from shared.ocorrencias import listar_ocorrencias
 
 
 def pessoa(nome, matricula, **kw):
@@ -235,3 +236,55 @@ class CaixaDeEntradaTests(TestCase):
         self.assertEqual(itens["outra"].module, "Ocorrências")
         self.client.force_login(user)
         self.assertContains(self.client.get("/inbox/"), "Ações corretivas/preventivas")
+
+
+class ResponsaveisNaCentralTests(TestCase):
+    def test_nomes_do_formulario_aparecem_um_a_um_pelo_cadastro(self):
+        cache.clear()
+        user = User.objects.create_superuser("ana", "a@a.com", "x")
+        ana = pessoa("Ana Reis Lima", "31", user_django=user)
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        reg = R.objects.create(numero="RNC-LAB-005/2026", tipo="RNC", unidade=unidade, descricao="d",
+                               responsaveis_texto="Ana Lima / Carlos Souza")
+        reg.responsaveis.add(ana)
+        outro = R.objects.create(numero="RNC-LAB-006/2026", tipo="RNC", unidade=unidade, descricao="e",
+                                 responsaveis_texto="Ana Reis e Carlos Souza")
+        outro.responsaveis.add(ana)
+        itens = [i for i in listar_ocorrencias(user, "abertas", "registro")]
+        self.assertEqual([sorted(i.responsaveis) for i in itens], [["Ana Reis Lima", "Carlos Souza"]] * 2)
+
+    def test_nome_ligado_a_varias_pessoas_externos_e_empresas(self):
+        cache.clear()
+        user = User.objects.create_superuser("ana", "a@a.com", "x")
+        ana, bia = pessoa("Ana Reis", "41"), pessoa("Bia Luz", "42")
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        reg = R.objects.create(numero="RNC-LAB-007/2026", tipo="RNC", unidade=unidade, descricao="d",
+                               responsaveis_texto="Qualidade")
+        acao, _ = plano.gravar(reg, None, None, {"descricao": "a", "quem": "Qualidade"}, user, mapa_colaboradores())
+        self.client.force_login(user)
+        url = reverse("registros:vincular")
+        self.client.post(url, {
+            "linha": ["1"], "chave_1": "qualidade", "nome_1": "Qualidade",
+            "pessoa_1": [vinculos.rotulo(ana), vinculos.rotulo(bia), ""],
+            "novo_1": ["EMPRESA:Metalab Ltda", "PESSOA:João Consultor"],
+        })
+        self.assertEqual(set(acao.responsaveis.all()), {ana, bia})
+        self.assertEqual(set(ResponsavelExterno.objects.values_list("nome", "tipo")),
+                         {("Metalab Ltda", "EMPRESA"), ("João Consultor", "PESSOA")})
+        item = listar_ocorrencias(user, "abertas", "registro")[0]
+        self.assertEqual(sorted(item.responsaveis), ["Ana Reis", "Bia Luz", "João Consultor", "Metalab Ltda"])
+        self.assertContains(self.client.get(url), "Metalab Ltda")
+        self.client.post(url, {"desfazer": NomeResponsavel.objects.get(chave="qualidade").pk})
+        self.assertEqual(list(acao.responsaveis.all()), [])
+
+    def test_externo_cadastrado_nao_fica_pendente_e_pode_ser_excluido(self):
+        user = User.objects.create_superuser("ana", "a@a.com", "x")
+        unidade = Unidade.objects.create(nome="Lab", codigo="LAB")
+        R.objects.create(numero="RNC-LAB-008/2026", tipo="RNC", unidade=unidade, descricao="d",
+                         responsaveis_texto="Metalab")
+        self.client.force_login(user)
+        url = reverse("registros:vincular")
+        self.client.post(url, {"cadastrar_externo": "1", "externo_nome": "Metalab", "externo_tipo": "EMPRESA"})
+        self.assertEqual(vinculos.pendentes(), [])
+        self.client.post(url, {"excluir_externo": ResponsavelExterno.objects.get().pk})
+        self.assertEqual([p["nome"] for p in vinculos.pendentes()], ["Metalab"])

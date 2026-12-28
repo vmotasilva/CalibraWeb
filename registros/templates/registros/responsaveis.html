@@ -10,15 +10,15 @@
         <a class="btn btn-sm btn-outline-secondary" href="{% if origem %}{% url 'registros:detalhe' origem.pk %}{% else %}{% url 'registros:lista' %}{% endif %}">Voltar</a>
     </div>
     {% include "registros/_do_registro.html" %}
-    <p class="text-muted small">Nomes escritos no "Quem" ou nos responsáveis que ainda não estão ligados ao cadastro (a busca inclui colaboradores inativos). Depois de vinculado, o nome passa a ser reconhecido também nas próximas importações, e as ações em aberto aparecem como cobrança na caixa de entrada da pessoa. Confira as sugestões antes de salvar.</p>
+    <p class="text-muted small">Nomes escritos no "Quem" ou nos responsáveis que ainda não estão ligados ao cadastro. Ligue cada um a uma ou mais pessoas: colaboradores (inclusive inativos), pessoas externas ou empresas. Para quem não está na lista, digite o nome e cadastre ali mesmo. Depois de vinculado, o nome passa a ser reconhecido também nas próximas importações, e as ações em aberto aparecem como cobrança na caixa de entrada da pessoa. Confira as sugestões antes de salvar.</p>
 
     {% if pendentes %}
-    <form method="post">
+    <form method="post" id="vincularForm">
         {% csrf_token %}
-        <datalist id="pessoas">{% for nome in pessoas %}<option value="{{ nome }}"></option>{% endfor %}</datalist>
+        <datalist id="pessoas">{% for nome in pessoas %}<option value="{{ nome }}"></option>{% endfor %}{% for nome in externos %}<option value="{{ nome }}"></option>{% endfor %}</datalist>
         <div class="table-responsive">
             <table class="table table-sm align-middle small">
-                <thead class="table-light"><tr><th>Nome no formulário</th><th>Ações</th><th>Em aberto</th><th style="min-width: 320px;">Colaborador</th><th>Não é colaborador</th></tr></thead>
+                <thead class="table-light"><tr><th>Nome no formulário</th><th>Ações</th><th>Em aberto</th><th style="min-width: 360px;">Responsáveis</th><th>Nenhum (área, setor)</th></tr></thead>
                 <tbody>
                     {% for p in pendentes %}
                     <tr>
@@ -28,7 +28,13 @@
                             <input type="hidden" name="nome_{{ forloop.counter }}" value="{{ p.nome }}"></td>
                         <td>{{ p.acoes }}</td>
                         <td>{{ p.abertas }}</td>
-                        <td><input class="form-control form-control-sm" list="pessoas" name="pessoa_{{ forloop.counter }}" value="{{ p.sugestao }}" placeholder="Digite para buscar" autocomplete="off">
+                        <td class="vinculo" data-linha="{{ forloop.counter }}">
+                            <div class="d-flex flex-wrap gap-1 mb-1 chips">{% if p.sugestao %}<span class="badge text-bg-light border d-inline-flex align-items-center gap-1">{{ p.sugestao }}<input type="hidden" name="pessoa_{{ forloop.counter }}" value="{{ p.sugestao }}"><button type="button" class="btn-close" style="font-size:.55rem" aria-label="Remover"></button></span>{% endif %}</div>
+                            <input class="form-control form-control-sm busca" list="pessoas" name="pessoa_{{ forloop.counter }}" placeholder="Digite para buscar ou cadastrar" autocomplete="off">
+                            <div class="d-none gap-1 mt-1 novo">
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-tipo="PESSOA">+ Pessoa externa</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-tipo="EMPRESA">+ Empresa</button>
+                            </div>
                             {% if p.sugestao %}<span class="text-muted">Sugestão: confira</span>{% endif %}</td>
                         <td class="text-center"><input class="form-check-input" type="checkbox" name="externo_{{ forloop.counter }}" value="1"></td>
                     </tr>
@@ -50,12 +56,78 @@
         <table class="table table-sm align-middle small">
             <tbody>
                 {% for v in vinculos %}
-                <tr><td>{{ v.nome }}</td><td>{{ v.colaborador.nome_completo|default:"Não é colaborador" }}</td>
+                <tr><td>{{ v.nome }}</td><td>{% for c in v.colaboradores.all %}{{ c.nome_completo }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if v.colaboradores.all and v.externos.all %}, {% endif %}{% for e in v.externos.all %}{{ e.nome }} <span class="text-muted">({{ e.get_tipo_display|lower }})</span>{% if not forloop.last %}, {% endif %}{% endfor %}{% if not v.colaboradores.all and not v.externos.all %}Nenhum (área, setor){% endif %}</td>
                     <td class="text-end"><button class="btn btn-sm btn-outline-danger py-0" name="desfazer" value="{{ v.pk }}">Desfazer</button></td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </form>
     {% endif %}
+
+    <h5 class="mt-4">Pessoas externas e empresas</h5>
+    <form method="post" class="row g-2 mb-2">
+        {% csrf_token %}
+        <div class="col-md-6"><input class="form-control form-control-sm" name="externo_nome" maxlength="200" placeholder="Nome da pessoa ou empresa" required></div>
+        <div class="col-md-3"><select class="form-select form-select-sm" name="externo_tipo"><option value="PESSOA">Pessoa externa</option><option value="EMPRESA">Empresa</option></select></div>
+        <div class="col-md-3"><button class="btn btn-sm btn-outline-primary w-100" name="cadastrar_externo" value="1">Cadastrar</button></div>
+    </form>
+    {% if externos %}
+    <form method="post">
+        {% csrf_token %}
+        <table class="table table-sm align-middle small">
+            <tbody>
+                {% for rotulo, e in externos.items %}
+                <tr><td>{{ e.nome }}</td><td>{{ e.get_tipo_display }}</td>
+                    <td class="text-end"><button class="btn btn-sm btn-outline-danger py-0" name="excluir_externo" value="{{ e.pk }}">Excluir</button></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </form>
+    {% endif %}
 </div>
+<script>
+(() => {
+    const form = document.getElementById("vincularForm");
+    if (!form) return;
+    const opcoes = new Set([...document.querySelectorAll("#pessoas option")].map(o => o.value));
+    const chip = (celula, nome, valor, rotulo) => {
+        const caixa = celula.querySelector(".chips");
+        if ([...caixa.querySelectorAll("input")].some(i => i.value === valor)) return;
+        const el = document.createElement("span");
+        el.className = "badge text-bg-light border d-inline-flex align-items-center gap-1";
+        el.append(rotulo);
+        const oculto = document.createElement("input");
+        oculto.type = "hidden"; oculto.name = nome; oculto.value = valor;
+        const x = document.createElement("button");
+        x.type = "button"; x.className = "btn-close"; x.style.fontSize = ".55rem"; x.setAttribute("aria-label", "Remover");
+        el.append(oculto, x);
+        caixa.append(el);
+    };
+    const limpar = celula => {
+        celula.querySelector(".busca").value = "";
+        celula.querySelector(".novo").classList.replace("d-flex", "d-none");
+    };
+    form.addEventListener("input", e => {
+        if (!e.target.matches(".busca")) return;
+        const celula = e.target.closest(".vinculo"), texto = e.target.value;
+        if (opcoes.has(texto)) {
+            chip(celula, "pessoa_" + celula.dataset.linha, texto, texto);
+            limpar(celula);
+        } else {
+            const novo = celula.querySelector(".novo");
+            novo.classList.toggle("d-flex", !!texto.trim());
+            novo.classList.toggle("d-none", !texto.trim());
+        }
+    });
+    form.addEventListener("click", e => {
+        if (e.target.matches(".btn-close")) return e.target.parentElement.remove();
+        const tipo = e.target.dataset.tipo;
+        if (!tipo) return;
+        const celula = e.target.closest(".vinculo"), nome = celula.querySelector(".busca").value.trim();
+        chip(celula, "novo_" + celula.dataset.linha, tipo + ":" + nome, nome + (tipo === "EMPRESA" ? " (empresa)" : " (externo)"));
+        limpar(celula);
+    });
+    form.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches(".busca")) e.preventDefault(); });
+})();
+</script>
 {% endblock %}
