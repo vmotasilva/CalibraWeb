@@ -1,0 +1,61 @@
+<style>
+    table[data-ordenar] th button { all: unset; cursor: pointer; white-space: nowrap; }
+    table[data-ordenar] th button:hover { color: var(--bs-primary); }
+    table[data-ordenar] th button:focus-visible { outline: 2px solid var(--bs-primary); }
+</style>
+<script>
+    // Ordena a tabela ao clicar no cabeçalho e lembra a escolha neste navegador.
+    // Linhas com data-fixa (totais, "nenhuma ação") ficam no fim.
+    document.querySelectorAll('table[data-ordenar]').forEach(function (tabela) {
+        var corpo = tabela.tBodies[0];
+        var linhas = Array.from(corpo.rows).filter(function (l) { return !l.hasAttribute('data-fixa'); });
+        var fixas = Array.from(corpo.rows).filter(function (l) { return l.hasAttribute('data-fixa'); });
+        var titulos = Array.from(tabela.tHead.rows[0].cells);
+        var chave = 'ordem:' + tabela.dataset.ordenar;
+        var atual = null;
+
+        function valor(linha, coluna) {
+            var celula = linha.cells[coluna];
+            return (celula.dataset.valor !== undefined ? celula.dataset.valor : celula.textContent).trim();
+        }
+
+        function ordenar(coluna, sentido) {
+            var numero = titulos[coluna].dataset.tipo === 'numero';
+            linhas.slice().sort(function (a, b) {
+                var x = valor(a, coluna), y = valor(b, coluna);
+                if (!x || !y) return !x - !y;  // vazio sempre no fim
+                var dif = numero ? parseFloat(x) - parseFloat(y) : x.localeCompare(y, 'pt-BR', { numeric: true });
+                return dif * sentido;
+            }).concat(fixas).forEach(function (l) { corpo.appendChild(l); });
+            atual = { coluna: coluna, sentido: sentido };
+            titulos.forEach(function (th, i) {
+                th.querySelector('i').className = 'bi ms-1 ' + (i !== coluna ? 'bi-arrow-down-up opacity-25'
+                    : sentido > 0 ? 'bi-arrow-up' : 'bi-arrow-down');
+                if (i === coluna) th.setAttribute('aria-sort', sentido > 0 ? 'ascending' : 'descending');
+                else th.removeAttribute('aria-sort');
+            });
+        }
+
+        titulos.forEach(function (th, coluna) {
+            var botao = document.createElement('button');
+            botao.type = 'button';
+            botao.title = 'Ordenar por esta coluna';
+            var icone = document.createElement('i');
+            icone.setAttribute('aria-hidden', 'true');
+            botao.append(th.textContent.trim(), icone);
+            botao.lastChild.className = 'bi ms-1 bi-arrow-down-up opacity-25';
+            th.replaceChildren(botao);
+            botao.addEventListener('click', function () {
+                // números começam do maior; texto, de A a Z
+                var inicial = th.dataset.tipo === 'numero' ? -1 : 1;
+                ordenar(coluna, atual && atual.coluna === coluna ? -atual.sentido : inicial);
+                try { localStorage.setItem(chave, JSON.stringify(atual)); } catch (e) {}
+            });
+        });
+
+        try {
+            var salvo = JSON.parse(localStorage.getItem(chave));
+            if (salvo && titulos[salvo.coluna]) ordenar(salvo.coluna, salvo.sentido);
+        } catch (e) {}
+    });
+</script>

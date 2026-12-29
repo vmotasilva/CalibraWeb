@@ -597,7 +597,17 @@ def colaboradores(request):
         pessoa = Colaborador.objects.filter(pk=int(escolhido)).first()
     filtros = request.GET.copy()
     filtros.pop("colaborador", None)
+    resumo = None
+    if detalhe is not None:
+        resumo = [("Ações", len(detalhe)), ("Em aberto", sum(l["acao"].status == AcaoOcorrencia.ABERTA for l in detalhe)),
+                  ("Atrasadas", sum(l["atrasada"] for l in detalhe)),
+                  ("Concluídas", sum(l["acao"].status == AcaoOcorrencia.CONCLUIDA for l in detalhe))]
+    sem_ano = filtros.copy()
+    sem_ano["ano"] = ""
+    sem_ano["colaborador"] = escolhido
     return render(request, "registros/colaboradores.html", {
+        "resumo": resumo, "escolhido": escolhido, "todos_os_anos": sem_ano.urlencode(),
+        "pode_abrir": has_view_access(request.user, "registros:acao_ver"),
         "linhas": linhas, "sem_vinculo": sem_vinculo, "detalhe": detalhe, "pessoa": pessoa,
         "filtros": filtros.urlencode(), "tipos": R.TIPOS,
         "unidades": Unidade.objects.filter(registros_qualidade__isnull=False).distinct(),

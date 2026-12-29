@@ -97,6 +97,11 @@ class VinculoTests(TestCase):
         url = reverse("registros:metricas")
         self.assertContains(self.client.get(url, {"colaborador": self.carla.pk}), "a1")
         self.assertContains(self.client.get(url, {"colaborador": 0}), "Zé")
+        tela = self.client.get(url, {"colaborador": self.carla.pk, "ano": "2026"})
+        self.assertContains(tela, f"Ações de {self.carla.nome_completo}")
+        self.assertContains(tela, reverse("registros:acao_ver", args=[self.reg.pk, self.acao.pk]))
+        self.assertContains(tela, "Ver de todos os anos")
+        self.assertNotContains(tela, "% concluídas")  # sem a tabela de todos os colaboradores
 
     def test_telas_abertas_de_um_registro_mostram_o_codigo(self):
         for nome in ("registros:formularios", "registros:vincular"):
