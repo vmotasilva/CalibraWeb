@@ -517,7 +517,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                <button type="submit" class="btn btn-primary">Salvar</button>
+                <button type="submit" class="btn btn-primary" id="kpiMotSalvar">Salvar</button>
             </div>
         </form>
     </div>
@@ -527,7 +527,6 @@
 {% block extra_js %}
 {{ block.super }}
 {{ charts|json_script:"kpi-charts" }}
-{{ motivos_js|json_script:"kpi-motivos" }}
 {{ campos_js|json_script:"kpi-campos" }}
 {{ analises_js|json_script:"kpi-analises" }}
 <script src="{% static 'shared/plano_acao.js' %}"></script>
@@ -537,8 +536,7 @@
 (function () {
     var CHARTS = JSON.parse(document.getElementById('kpi-charts').textContent);
     var URL_MED = "{% url 'kpi:medicao_salvar' 0 %}", URL_MED_DEL = "{% url 'kpi:medicao_excluir' 0 %}";
-    var URL_MOT = "{% url 'kpi:motivo_salvar' 0 %}";
-    var MOTIVOS = JSON.parse(document.getElementById('kpi-motivos').textContent);
+    var URL_MOT = "{% url 'kpi:motivo_salvar' 0 %}", URL_MOT_PERIODO = "{% url 'kpi:motivos_periodo' 0 %}";
     var CAMPOS = JSON.parse(document.getElementById('kpi-campos').textContent);
     var TITULOS = {mensal: 'mês', semanal: 'semana', diaria: 'dia'};
     var AJUDAS = {
@@ -694,18 +692,37 @@
         el('kpiMotLinhas').innerHTML = '';
         el('kpiMotDataLabel').textContent = {diaria: 'Dia', semanal: 'Semana de referência', mensal: 'Mês de referência'}[gran];
         el('kpiMotAjuda').textContent = AJUDAS[gran];
-        var existentes = [];
-        if (iso) {
-            var k = chaveDe(gran, iso);
-            existentes = (MOTIVOS[motPk] || []).filter(function (m) { return m.g === gran && chaveDe(gran, m.d) === k; });
+        var salvar = el('kpiMotSalvar'), meu = ++pedidoMotivos;
+        if (!iso) {
+            linhaMotivo(); ordenarMotivos();
+            el('kpiMotEstado').textContent = '';
+            salvar.disabled = false;
+            return;
         }
-        existentes.forEach(function (m) { linhaMotivo(m.desc, m.qtd); });
-        if (!existentes.length) linhaMotivo();
-        ordenarMotivos();
-        el('kpiMotEstado').textContent = !iso ? '' : existentes.length
-            ? 'Editando ' + existentes.length + ' motivo(s) já registrado(s) neste ' + TITULOS[gran] + '. Remova uma linha para excluí-la.'
-            : 'Novo registro para este ' + TITULOS[gran] + '. Use "Adicionar motivo" para incluir quantos precisar.';
+        // Os motivos do período vêm do servidor (o painel não carrega o histórico). Salvar substitui o período
+        // inteiro, então o botão só libera depois de carregar o que já existe.
+        salvar.disabled = true;
+        el('kpiMotEstado').textContent = 'Carregando os motivos deste ' + TITULOS[gran] + '…';
+        var consulta = new URLSearchParams({granularidade: gran, data: iso, setor: (CAMPOS[motPk] || {}).setor || ''});
+        fetch(setUrl(URL_MOT_PERIODO, motPk) + '?' + consulta.toString(), {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
+            .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+            .then(function (dados) {
+                if (meu !== pedidoMotivos) return;  // o período mudou enquanto carregava
+                var existentes = dados.motivos || [];
+                existentes.forEach(function (m) { linhaMotivo(m.desc, m.qtd); });
+                if (!existentes.length) linhaMotivo();
+                ordenarMotivos();
+                el('kpiMotEstado').textContent = existentes.length
+                    ? 'Editando ' + existentes.length + ' motivo(s) já registrado(s) neste ' + TITULOS[gran] + '. Remova uma linha para excluí-la.'
+                    : 'Novo registro para este ' + TITULOS[gran] + '. Use "Adicionar motivo" para incluir quantos precisar.';
+                salvar.disabled = false;
+            })
+            .catch(function () {
+                if (meu !== pedidoMotivos) return;
+                el('kpiMotEstado').textContent = 'Não foi possível carregar os motivos deste período. Escolha o período de novo ou recarregue a página.';
+            });
     }
+    var pedidoMotivos = 0;
 
     window.kpiAbrirMotivo = function (pk, gran, iso) {
         motPk = String(pk);

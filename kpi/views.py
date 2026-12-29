@@ -9,7 +9,9 @@ from django.contrib import messages
 from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Max, Q
 from django.utils.http import urlencode
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -143,31 +145,86 @@ def _url_nav(get, ind_pk, setor_id, remover=(), **mudar):
     return '?' + p.urlencode()
 
 
-def _motivos(ind, inicio, fim, setor_id, get, rotulo_acum):
+def _referencia_motivos(gran, ultima, get):
+    """(acumulado?, período de referência) da tabela de motivos de uma granularidade.
+    Padrão: o período mais recente com motivos (`ultima` = data do último lançamento) ou o atual, se não houver."""
+    param = 'p_' + gran
+    if get.get(param) == 'acum':
+        return True, None
+    try:
+        ref = _normalizar(gran, datetime.date.fromisoformat(get.get(param, '')))
+    except ValueError:
+        ref = _normalizar(gran, ultima or timezone.localdate())
+    return False, ref
+
+
+def _faixa_do_periodo(gran, ref):
+    """Primeiro e último dia do período (dia/semana/mês) cuja data normalizada é `ref`."""
+    if gran == 'mensal':
+        return ref.replace(day=1), ref
+    if gran == 'semanal':
+        return ref, ref + datetime.timedelta(days=6)
+    return ref, ref
+
+
+def _setor_da_aba(ind, setores, ativo_req, get):
+    """Setor selecionado: só vale para o indicador da aba ativa; sem setor = acompanhamento geral."""
+    if str(ind.pk) == ativo_req and get.get('setor', '').isdigit():
+        return next((x for x in setores if x.pk == int(get['setor'])), None)
+    return None
+
+
+def _motivos_da_tela(indicadores, setores_da_aba, inicio, fim, get):
+    """Lê só os motivos que a tela mostra, em vez do histórico inteiro de cada indicador.
+
+    Devolve ({pk do indicador: motivos}, {(pk, gran): (acumulado?, período de referência)}). Em cada tabela
+    vale o período navegado (ou o mais recente com lançamentos) ou, no acumulado, o filtro de período."""
+    ultimas = {}
+    for ind_id, setor_id, gran, ultima in (Motivo.objects.order_by().values_list('indicador_id', 'setor_id', 'granularidade')
+                                           .annotate(ultima=Max('data'))):
+        ultimas.setdefault((ind_id, gran), []).append((setor_id, ultima))
+    refs, filtro = {}, Q()
+    for ind in indicadores:
+        setor = setores_da_aba.get(ind.pk)
+        for gran in ('diaria', 'semanal', 'mensal'):
+            if not ind.permite_motivos(gran):
+                continue
+            do_escopo = [u for s, u in ultimas.get((ind.pk, gran), []) if setor is None or s == setor.pk]
+            acum, ref = _referencia_motivos(gran, max(do_escopo, default=None), get)
+            refs[(ind.pk, gran)] = (acum, ref)
+            de, ate = (inicio, fim) if acum else _faixa_do_periodo(gran, ref)
+            termo = Q(indicador_id=ind.pk, granularidade=gran)
+            if setor is not None:
+                termo &= Q(setor_id=setor.pk)
+            if de:
+                termo &= Q(data__gte=de)
+            if ate:
+                termo &= Q(data__lte=ate)
+            filtro |= termo
+    por_indicador = {}
+    if filtro:
+        for m in Motivo.objects.filter(filtro):
+            por_indicador.setdefault(m.indicador_id, []).append(m)
+    return por_indicador, refs
+
+
+def _motivos(ind, base, setor_id, get, rotulo_acum, refs):
     """Por granularidade: Top motivos (somados) de UM período navegável (dia/semana/mês) ou acumulado
     (filtro de período), e os lançamentos agrupados por período.
+    `base`: os motivos já lidos por _motivos_da_tela (só o que a tela mostra).
     Visão geral (setor_id=None) considera todos os motivos, de qualquer setor; com setor, só os dele."""
     nomes = {s.pk: s.nome for s in ind.setores.all()}
-    base = [m for m in ind.motivos.all() if setor_id is None or m.setor_id == setor_id]
+    base = [m for m in base if setor_id is None or m.setor_id == setor_id]
     for m in base:
         m.setor_nome = nomes.get(m.setor_id, '')
-    hoje = timezone.localdate()
     saida = []
     for gran, _ in Medicao.GRANULARIDADES[::-1]:  # diário, semanal, mensal
+        if (ind.pk, gran) not in refs:  # tabela desabilitada neste indicador
+            continue
         param = 'p_' + gran
         do_gran = [m for m in base if m.granularidade == gran]
-        acum = get.get(param) == 'acum'
-        ref = None
-        if not acum:
-            try:
-                ref = _normalizar(gran, datetime.date.fromisoformat(get.get(param, '')))
-            except ValueError:
-                ref = None
-            if ref is None:  # padrão: período mais recente com motivos (ou o atual, se não houver nenhum)
-                ref = max((_normalizar(gran, m.data) for m in do_gran), default=None) or _normalizar(gran, hoje)
-            itens = [m for m in do_gran if _normalizar(gran, m.data) == ref]
-        else:
-            itens = [m for m in do_gran if (not inicio or m.data >= inicio) and (not fim or m.data <= fim)]
+        acum, ref = refs[(ind.pk, gran)]
+        itens = do_gran
         agregados = OrderedDict()
         periodos = OrderedDict()
         for m in itens:
@@ -206,15 +263,17 @@ def _motivos(ind, inicio, fim, setor_id, get, rotulo_acum):
 @login_required
 def painel_view(request):
     inicio, fim, filtro = _filtro_motivos(request.GET)
-    abas, charts, motivos_js, campos_js, analises_js = [], {}, {}, {}, {}
+    abas, charts, campos_js, analises_js = [], {}, {}, {}
     ativo_req = request.GET.get('ind')
-    for ind in Indicador.objects.filter(ativo=True).prefetch_related('medicoes', 'motivos', 'setores', 'analises__itens'):
+    indicadores = list(Indicador.objects.filter(ativo=True).prefetch_related('medicoes', 'setores', 'analises__itens'))
+    # setor selecionado só vale para o indicador da aba ativa; sem setor = acompanhamento geral
+    setores_da_aba = {ind.pk: s for ind in indicadores
+                      if (s := _setor_da_aba(ind, list(ind.setores.all()), ativo_req, request.GET))}
+    motivos_lidos, refs_motivos = _motivos_da_tela(indicadores, setores_da_aba, inicio, fim, request.GET)
+    for ind in indicadores:
         todas = list(ind.medicoes.all())
         setores = list(ind.setores.all())
-        # setor selecionado só vale para o indicador da aba ativa; sem setor = acompanhamento geral
-        setor = None
-        if str(ind.pk) == ativo_req and request.GET.get('setor', '').isdigit():
-            setor = next((x for x in setores if x.pk == int(request.GET['setor'])), None)
+        setor = setores_da_aba.get(ind.pk)
         setor_id = setor.pk if setor else None
         meta = setor.meta_efetiva if setor else ind.meta
         meds = [m for m in todas if m.setor_id == setor_id]
@@ -222,8 +281,7 @@ def painel_view(request):
         ultima = mensais[0] if mensais else None
         gerais = sorted((m for m in todas if m.setor_id is None and m.granularidade == 'mensal'),
                         key=lambda m: m.periodo, reverse=True)
-        motivos_tabs = [t for t in _motivos(ind, inicio, fim, setor_id, request.GET, filtro['rotulo'])
-                        if ind.permite_motivos(t['gran'])]
+        motivos_tabs = _motivos(ind, motivos_lidos.get(ind.pk, []), setor_id, request.GET, filtro['rotulo'], refs_motivos)
         mtab = request.GET.get('mtab') if str(ind.pk) == ativo_req else None
         if motivos_tabs:
             ativa = mtab if mtab in [t['gran'] for t in motivos_tabs] else motivos_tabs[0]['gran']
@@ -242,10 +300,6 @@ def painel_view(request):
         for a in ind.analises.all():
             if a.setor_id == setor_id:
                 analises_js[str(ind.pk)].setdefault(a.granularidade, {})[a.periodo.isoformat()] = _resumo_registro(a)
-        motivos_js[str(ind.pk)] = [
-            {'g': m.granularidade, 'd': m.data.isoformat(), 'desc': m.descricao, 'qtd': str(m.quantidade)}
-            for m in ind.motivos.all() if m.setor_id == setor_id
-        ]
         abas.append({
             'ind': ind,
             'ultima': ultima,
@@ -263,7 +317,7 @@ def painel_view(request):
     ok = sum(1 for a in abas if a['atingiu'] is True)
     fora = sum(1 for a in abas if a['atingiu'] is False)
     return render(request, 'kpi/painel.html', {
-        'abas': abas, 'charts': charts, 'campos_js': campos_js, 'analises_js': analises_js, 'motivos_js': motivos_js, 'ativo_pk': ativo_pk, 'filtro': filtro, 'periodos_motivos': PERIODOS_MOTIVOS,
+        'abas': abas, 'charts': charts, 'campos_js': campos_js, 'analises_js': analises_js, 'ativo_pk': ativo_pk, 'filtro': filtro, 'periodos_motivos': PERIODOS_MOTIVOS,
         'total': total, 'ok': ok, 'fora': fora, 'sem_dado': total - ok - fora,
         'pode_editar_dados': has_view_access(request.user, 'kpi:medicao_salvar'),
         'pode_excluir_dados': has_view_access(request.user, 'kpi:medicao_excluir'),
@@ -401,6 +455,27 @@ def medicao_excluir_view(request, pk):
     consolidacao.consolidar(m.indicador, m.setor_id, m.granularidade, [m.periodo], request.user)
     messages.success(request, 'Informação excluída.')
     return _voltar(ind_pk, setor=setor)
+
+
+@login_required
+def motivos_periodo_view(request, pk):
+    """Motivos já lançados num período (dia/semana/mês) do indicador, para o pop-up de edição.
+    O painel não carrega o histórico inteiro: o pop-up busca só o período que vai editar."""
+    ind = get_object_or_404(Indicador, pk=pk)
+    gran = request.GET.get('granularidade')
+    try:
+        if gran not in dict(Medicao.GRANULARIDADES):
+            raise ValueError
+        data = _normalizar(gran, datetime.date.fromisoformat(request.GET.get('data', '')))
+    except ValueError:
+        return JsonResponse({'erro': 'Período inválido.'}, status=400)
+    bruto = (request.GET.get('setor') or '').strip()
+    setor = ind.setores.filter(pk=bruto).first() if bruto.isdigit() else None
+    if bruto and setor is None:
+        return JsonResponse({'erro': 'Setor inválido para este indicador.'}, status=400)
+    de, ate = _faixa_do_periodo(gran, data)
+    motivos = ind.motivos.filter(granularidade=gran, setor=setor, data__range=(de, ate)).values_list('descricao', 'quantidade')
+    return JsonResponse({'motivos': [{'desc': d, 'qtd': str(q)} for d, q in motivos]})
 
 
 @login_required
