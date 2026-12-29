@@ -60,8 +60,8 @@
             .catch(function () { conteudo.innerHTML = falha; });
     }
     document.querySelectorAll('.linha-acao').forEach(function (linha) {
-        linha.addEventListener('click', function () { abrir(linha); });
-        linha.addEventListener('keydown', function (e) { if (e.key === 'Enter') abrir(linha); });
+        linha.addEventListener('click', function (e) { if (!e.target.closest('a')) abrir(linha); });
+        linha.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target === linha) abrir(linha); });
     });
 
     // Salva sem sair da tela; com erro, o formulário volta com as mensagens.

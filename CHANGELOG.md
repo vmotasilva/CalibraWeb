@@ -11,6 +11,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 ### Adicionado (Controle de Registros: ordenação em Ações por colaborador)
 
 - Clique no cabeçalho para ordenar por qualquer coluna (e de novo para inverter). A escolha fica guardada no navegador; vale também para a lista de ações do colaborador.
+- Clicar num colaborador abre uma tela só com as ações dele, de todos os registros, com resumo e pop-up para ver e atualizar cada ação.
 
 ### Adicionado (Controle de Registros: ferramentas da qualidade do A3)
 
