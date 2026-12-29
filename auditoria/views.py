@@ -690,8 +690,11 @@ def _nomes_completos_topicos(modelo_id) -> dict:
     return nomes
 
 
-def _build_resumo_respostas_registro(registro: RegistroAuditoria) -> dict:
-    """Monta estrutura consolidada por pergunta para exibição em blocos e exportação."""
+def _build_resumo_respostas_registro(registro: RegistroAuditoria, com_ocorrencias: bool = True) -> dict:
+    """Monta estrutura consolidada por pergunta para exibição em blocos e exportação.
+
+    com_ocorrencias=False dispensa a leitura dos comentários/ocorrências (campos "comentarios" e
+    "ocorrencias" das linhas ficam vazios): para quem só usa os contadores e o resumo por bloco."""
     # Nome completo de todos os tópicos do modelo em uma consulta (get_full_name() subia a
     # hierarquia com uma consulta por nível, por pergunta e por chamada).
     nomes_topicos = _nomes_completos_topicos(registro.modelo_id)
@@ -708,7 +711,7 @@ def _build_resumo_respostas_registro(registro: RegistroAuditoria) -> dict:
     faltantes = {r.pergunta_id for r in respostas} - set(perguntas_por_id)
     if faltantes:  # respostas de perguntas hoje inativas
         perguntas_por_id.update(PerguntaAuditoria.objects.in_bulk(faltantes))
-    ocorrencias_por_pergunta = _build_ocorrencias_por_pergunta(registro)
+    ocorrencias_por_pergunta = _build_ocorrencias_por_pergunta(registro) if com_ocorrencias else {}
     comentarios_por_pergunta = {
         k: [o["texto"] for o in v] for k, v in ocorrencias_por_pergunta.items()
     }
@@ -2847,8 +2850,9 @@ def api_atualizar_resposta_inline(request, pk):
     registro.atualizar_progresso()
     cor = _resolve_cor_resposta(pergunta, novo_valor)
 
-    # Recalcular resumo rápido para atualizar contadores/legendas na tela
-    resumo = _build_resumo_respostas_registro(registro)
+    # Recalcular resumo rápido para atualizar contadores/legendas na tela. A resposta não leva
+    # comentários nem ocorrências: não precisam ser relidos a cada salvamento.
+    resumo = _build_resumo_respostas_registro(registro, com_ocorrencias=False)
 
     return JsonResponse({
         "success": True,

@@ -7,7 +7,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from auditoria.models import (
-    ModeloAuditoria, PerguntaAuditoria, RegistroAuditoria, RespostaAuditoria, TopicoAuditoria,
+    ComentarioRespostaAuditoria, ModeloAuditoria, PerguntaAuditoria, RegistroAuditoria, RespostaAuditoria, TopicoAuditoria,
 )
 from auditoria.views import _build_resumo_respostas_registro
 
@@ -16,7 +16,8 @@ class ResumoRegistroConsultasTests(TestCase):
     """Resumo do registro: nº de consultas fixo e nomes de tópicos iguais à hierarquia."""
 
     def setUp(self):
-        self.client.force_login(get_user_model().objects.create_superuser(username="aud.resumo", password="x"))
+        self.user = get_user_model().objects.create_superuser(username="aud.resumo", password="x")
+        self.client.force_login(self.user)
 
     def _registro(self, topicos, perguntas_por_topico):
         modelo = ModeloAuditoria.objects.create(
@@ -79,3 +80,30 @@ class ResumoRegistroConsultasTests(TestCase):
         pequeno = post(self._registro(1, 2))
         grande = post(self._registro(6, 8))
         self.assertEqual(pequeno, grande, f"{pequeno} -> {grande}")
+
+    def test_endpoint_inline_nao_le_comentarios_e_mantem_o_resumo(self):
+        registro = self._registro(2, 2)
+        pergunta = registro.modelo.perguntas.first()
+        ComentarioRespostaAuditoria.objects.create(registro=registro, pergunta=pergunta, texto="Um comentário", autor=self.user)
+        with CaptureQueriesContext(connection) as ctx:
+            resp = self.client.post(
+                reverse("auditoria:api_atualizar_resposta_inline", args=[registro.pk]),
+                {"pergunta_id": pergunta.pk, "valor": "Não"},
+            )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertFalse([q for q in ctx.captured_queries if "auditoria_comentariorespostaauditoria" in q["sql"]])
+        dados = resp.json()
+        completo = _build_resumo_respostas_registro(registro)
+        self.assertEqual(dados["preenchidas"], completo["preenchidas"])
+        self.assertEqual(dados["total_perguntas"], completo["total_perguntas"])
+        self.assertEqual(dados["percentual_preenchimento"], completo["percentual_preenchimento"])
+        self.assertEqual([b["total_respondido"] for b in dados["blocos_resumo"]], [b["total_respondido"] for b in completo["blocos"]])
+
+    def test_resumo_completo_continua_trazendo_comentarios(self):
+        registro = self._registro(1, 2)
+        pergunta = registro.modelo.perguntas.first()
+        ComentarioRespostaAuditoria.objects.create(registro=registro, pergunta=pergunta, texto="Visível", autor=self.user)
+        linhas = [l for b in _build_resumo_respostas_registro(registro)["blocos"] for l in b["linhas"]]
+        self.assertIn("Visível", [c for l in linhas for c in l["comentarios"]])
+        linhas = [l for b in _build_resumo_respostas_registro(registro, com_ocorrencias=False)["blocos"] for l in b["linhas"]]
+        self.assertEqual([c for l in linhas for c in l["comentarios"]], [])
