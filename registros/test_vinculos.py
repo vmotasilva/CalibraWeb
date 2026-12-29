@@ -163,6 +163,11 @@ class PopupDaAcaoTests(TestCase):
         self.assertTrue(comp.comentarios.startswith("antes\n"))
         self.assertIn("adm: Validado", comp.comentarios)
         self.assertEqual(list(acao.responsaveis.all()), [self.carla])
+        # Reabrindo o pop-up, o comentário aparece à vista, fora de "Mais detalhes".
+        html = self.client.get(self.url).content.decode()
+        visivel = html.split("<details")[0]
+        self.assertIn("Comentários anteriores", visivel)
+        self.assertIn("adm: Validado", visivel)
 
     def test_adiar_o_prazo_tira_o_atraso(self):
         self.salvar(prazo="2020-01-01", prazo_inicial="2020-01-01")
