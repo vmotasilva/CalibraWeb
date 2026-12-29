@@ -8,6 +8,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e us
 
 ## [Unreleased]
 
+### Adicionado (Controle de Registros: ferramentas da qualidade do A3)
+
+- A importação e a geração do FOR.114 passam a incluir Pareto, Check List, Gráfico Geral, Carta de Tendência e Antes x Depois. Fotos e o desenho do fluxograma continuam fora.
+
 ### Adicionado (Controle de Registros: formulário 8D)
 
 - **FOR.106 (8D)**: envio como template, ficha do 8D no registro, geração do formulário preenchido (também em Relatórios) e importação do 8D preenchido.

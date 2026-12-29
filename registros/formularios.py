@@ -633,7 +633,13 @@ def gerar(template, registro) -> bytes:
         return pl.salvar()
     if template.formulario == "FOR114":
         ferramentas = getattr(registro, "rnc", None) or DetalheRNC(registro=registro)
-        _escrever_abas(pl, wb, a3.preencher(wb, registro, outros.ficha_do(registro).dados, ferramentas))
+        por_aba = a3.preencher(wb, registro, outros.ficha_do(registro).dados, ferramentas, Logico)
+        nomes = {norm(w.title): w.title for w in wb.worksheets}
+        if "grafico de pareto" in nomes and ferramentas.pareto:
+            por_aba[nomes["grafico de pareto"]] = _celulas_pareto(ferramentas.pareto)
+        _escrever_abas(pl, wb, por_aba)
+        if (antes := nomes.get("antes x depois")) in por_aba:
+            _restilizar(pl, wb[antes], [r for r, v in por_aba[antes].items() if v], _estilo_com_quebra)
         _escrever_plano_fixo(pl, wb, registro, a3, a3.ABA)
         _ajustar_textos_do_a3(pl, wb[a3.ABA])
         return pl.salvar()
