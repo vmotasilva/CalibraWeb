@@ -542,6 +542,29 @@ def excluir_planejamentos_massa_view(request):
     return redirect('procedures:planejamentos_list')
 
 
+def _prefill_evento_agenda(request, planejamento):
+    """Dados do evento da Agenda (?evento=<id>) que conduz este planejamento: horário, duração e convidados já marcados."""
+    from agenda.models import Evento
+
+    ev_id = request.GET.get('evento', '')
+    if not ev_id.isdigit():
+        return {}
+    ev = Evento.visiveis_para(request.user).filter(pk=int(ev_id), planejamento=planejamento).first()
+    if not ev:
+        return {}
+    ini = timezone.localtime(ev.inicio)
+    minutos = int((ev.fim - ev.inicio).total_seconds() // 60) if ev.fim else None
+    ids = set(ev.convites.exclude(colaborador__isnull=True).values_list('colaborador_id', flat=True))
+    ids |= set(
+        Colaborador.objects.filter(user_django__in=ev.convites.exclude(usuario__isnull=True).values('usuario')).values_list('id', flat=True)
+    )
+    return {
+        'prefill_datetime': ini.strftime('%Y-%m-%dT%H:%M'),
+        'prefill_minutos': minutos,
+        'prefill_convidados': ids,
+    }
+
+
 @login_required
 def criar_registros_planejamento_view(request, planejamento_id):
     """
@@ -692,10 +715,12 @@ def criar_registros_planejamento_view(request, planejamento_id):
 
         return redirect('procedures:criar_registros_planejamento', planejamento_id=planejamento.id)
     
+    prefill = _prefill_evento_agenda(request, planejamento)
     context = {
         'planejamento': planejamento,
         'participantes_planejados': planejados_qs,
         'participantes_adicionais': colaboradores_disponiveis,
+        **prefill,
     }
     return render(request, 'procedures/planejamento_criar_registros.html', context)
 

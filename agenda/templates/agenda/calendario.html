@@ -112,6 +112,14 @@
             </div>
             <div class="col-md-6"><label class="form-label">Repetir até</label><input type="date" class="form-control" id="fRecAte"></div>
             <div class="col-12">
+                <label class="form-label">Treinamento planejado <span class="text-muted small">(preenche título, horário e convidados; depois você registra quem esteve presente)</span></label>
+                <select class="form-select" id="fPlan">
+                    <option value="">Nenhum</option>
+                    {% for t in treinamentos %}<option value="{{ t.id }}">{{ t.titulo }}</option>{% endfor %}
+                </select>
+                <a class="btn btn-sm btn-success mt-2 d-none" id="agRegistrarTreino" href="#"><i class="bi bi-clipboard-check me-1"></i>Registrar presença e concluir treinamento</a>
+            </div>
+            <div class="col-12">
                 <label class="form-label">Checklist associado <span class="text-muted small">(os itens aparecem no Meu checklist em cada ocorrência)</span></label>
                 <select class="form-select" id="fModelo">
                     <option value="">Nenhum</option>
@@ -150,6 +158,7 @@
 
 {% block extra_js %}
 {{ usuarios|json_script:"agUsuarios" }}
+{{ treinamentos|json_script:"agTreinos" }}
 <script>
 (function () {
     const URLS = {
@@ -260,12 +269,24 @@
     // --- modal ---
     let _modal = null;
     const modal = { show() { (_modal = _modal || new bootstrap.Modal($("agModal"))).show(); }, hide() { if (_modal) _modal.hide(); } };
+    const TREINOS = JSON.parse($("agTreinos").textContent);
     let convidados = new Set(), respostas = {};
+
+    $("fPlan").addEventListener("change", () => {
+        const t = TREINOS.find(x => String(x.id) === $("fPlan").value);
+        if (!t) return;
+        if (!$("fTitulo").value) $("fTitulo").value = t.titulo;
+        $("fInicio").value = t.inicio;
+        if (t.minutos) { const f = new Date(new Date(t.inicio).getTime() + t.minutos * 60000); $("fFim").value = iso(f) + "T" + String(f.getHours()).padStart(2, "0") + ":" + String(f.getMinutes()).padStart(2, "0"); }
+        if (t.local && !$("fLocal").value) $("fLocal").value = t.local;
+        t.colaboradores.forEach(c => convidados.add(c));
+        desenharParticipantes();
+    });
 
     function desenharParticipantes() {
         const q = $("fBuscaPart").value.toLowerCase();
         $("fPartLista").innerHTML = USUARIOS.filter(u => u.nome.toLowerCase().includes(q) || convidados.has(u.id)).map(u =>
-            `<div class="form-check"><input class="form-check-input" type="checkbox" id="u${u.id}" value="${u.id}" ${convidados.has(u.id) ? "checked" : ""}><label class="form-check-label" for="u${u.id}">${esc(u.nome)}</label></div>`).join("") || '<span class="text-muted small">Nenhum usuário</span>';
+            `<div class="form-check"><input class="form-check-input" type="checkbox" id="u${u.id}" value="${u.id}" ${convidados.has(u.id) ? "checked" : ""}><label class="form-check-label" for="u${u.id}">${esc(u.nome)}${u.sem_usuario ? ' <span class="badge text-bg-secondary" title="Colaborador sem usuário vinculado: aparece como convidado, mas não recebe o evento na própria agenda.">sem usuário</span>' : ""}</label></div>`).join("") || '<span class="text-muted small">Nenhum colaborador/usuário</span>';
     }
 
     function abrir(ev, diaPadrao) {
@@ -276,6 +297,9 @@
         $("fEscopo").value = ev ? ev.escopo : "pessoal";
         $("fDiaInteiro").checked = ev ? ev.dia_inteiro : false;
         $("fChecklist").checked = ev ? ev.checklist : false;
+        $("fPlan").value = ev && ev.planejamento ? String(ev.planejamento) : "";
+        if ($("fPlan").value !== (ev && ev.planejamento ? String(ev.planejamento) : "")) $("fPlan").value = "";  // já realizado: fora da lista
+        const reg = $("agRegistrarTreino"); reg.classList.toggle("d-none", !(ev && ev.planejamento_url)); reg.href = ev && ev.planejamento_url ? ev.planejamento_url : "#";
         $("fModelo").value = ev && ev.checklist_modelo ? String(ev.checklist_modelo) : "";
         const d0 = diaPadrao || iso(new Date());
         $("fInicio").value = ev ? ev.inicio : d0 + "T09:00";
@@ -308,13 +332,13 @@
         return r.json().catch(() => ({success: false, error: "Erro inesperado."}));
     }
 
-    $("fPartLista").addEventListener("change", e => { const id = Number(e.target.value); e.target.checked ? convidados.add(id) : convidados.delete(id); });
+    $("fPartLista").addEventListener("change", e => { const id = e.target.value; e.target.checked ? convidados.add(id) : convidados.delete(id); });
     $("fBuscaPart").addEventListener("input", desenharParticipantes);
 
     $("agSalvar").addEventListener("click", async () => {
         const j = await post(URLS.salvar, {
             id: $("fId").value || null, usuario: ALVO || null, titulo: $("fTitulo").value, escopo: $("fEscopo").value,
-            dia_inteiro: $("fDiaInteiro").checked, checklist: $("fChecklist").checked, checklist_modelo: $("fModelo").value || null,
+            dia_inteiro: $("fDiaInteiro").checked, checklist: $("fChecklist").checked, checklist_modelo: $("fModelo").value || null, planejamento: $("fPlan").value || null,
             inicio: $("fInicio").value, fim: $("fFim").value, recorrencia: $("fRec").value, recorrencia_ate: $("fRecAte").value,
             lembrete_minutos: $("fLembrete").value, cor: $("fCor").value, local: $("fLocal").value,
             descricao: $("fDescricao").value, participantes: [...convidados],

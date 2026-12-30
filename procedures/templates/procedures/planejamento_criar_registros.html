@@ -38,12 +38,12 @@
                         <div class="row g-3">
                             <div class="col-md-4">
                                 <label class="form-label"><strong>Data de Conclusão *</strong></label>
-                                <input type="datetime-local" name="data_horario_realizado" class="form-control" required>
+                                <input type="datetime-local" name="data_horario_realizado" class="form-control" value="{{ prefill_datetime|default:'' }}" required>
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label"><strong>Duração (minutos) *</strong></label>
                                 <input type="number" name="duracao_minutos" class="form-control" min="1"
-                                       value="{{ planejamento.carga_horaria|default:'' }}" required>
+                                       value="{{ prefill_minutos|default:planejamento.carga_horaria|default:'' }}" required>
                             </div>
                         </div>
 
@@ -79,7 +79,7 @@
                                         <input type="text" id="buscar-participantes-extras" class="form-control form-control-sm mb-2" placeholder="Buscar participante...">
                                         <select id="participantes-adicionais-select" class="form-select" multiple size="9">
                                             {% for colab in participantes_adicionais %}
-                                            <option value="{{ colab.id }}">{{ colab.nome_completo|default:"Sem nome" }}</option>
+                                            <option value="{{ colab.id }}"{% if colab.id in prefill_convidados %} data-convidado="1"{% endif %}>{{ colab.nome_completo|default:"Sem nome" }}</option>
                                             {% empty %}
                                             <option value="" disabled>Nenhum colaborador adicional disponível</option>
                                             {% endfor %}
@@ -194,6 +194,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 busca.dispatchEvent(new Event('input'));
             }
         });
+    }
+
+    // Convidados do evento da Agenda que não estavam no planejamento já entram como participantes.
+    if (btnAdicionar) {
+        const convidados = document.querySelectorAll('#participantes-adicionais-select option[data-convidado]');
+        if (convidados.length) {
+            convidados.forEach(function (opt) { opt.selected = true; });
+            btnAdicionar.click();
+        }
     }
 });
 </script>
